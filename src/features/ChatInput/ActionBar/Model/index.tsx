@@ -18,6 +18,7 @@ import MinimaxOptions from './providers/MinimaxOptions';
 import MimoOptions from './providers/MimoOptions';
 import MoonshotOptions from './providers/MoonshotOptions';
 import OpenAIOptions from './providers/OpenAIOptions';
+import StepfunOptions from './providers/StepfunOptions';
 import XaiOptions from './providers/XaiOptions';
 import ZhipuOptions from './providers/ZhipuOptions';
 
@@ -104,6 +105,8 @@ const ModelSwitch = memo(() => {
                 <MimoOptions />
               ) : provider === 'openai' || provider === 'openaicompatible' ? (
                 <OpenAIOptions />
+              ) : provider === 'stepfun' ? (
+                <StepfunOptions />
               ) : provider === 'xai' ? (
                 <XaiOptions />
               ) : provider === 'zhipu' ? (
@@ -120,6 +123,7 @@ const ModelSwitch = memo(() => {
               provider === 'mimo' ||
               provider === 'openai' ||
               provider === 'openaicompatible' ||
+              provider === 'stepfun' ||
               provider === 'xai' ||
               provider === 'zhipu'
                 ? 320

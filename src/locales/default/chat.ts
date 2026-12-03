@@ -129,6 +129,9 @@ export default {
         '在自适应思考开启且使用 adaptive 模式时，对应 Claude API 的 output_config.effort（低 / 中 / 高）。',
       title: '推理强度',
     },
+    stepfunReasoningEffort: {
+      title: '推理强度（Step）',
+    },
     textVerbosity: {
       title: '输出文本详细程度',
     },

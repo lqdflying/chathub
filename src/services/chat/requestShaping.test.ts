@@ -585,4 +585,37 @@ describe('buildModelExtendParams', () => {
       }),
     ).toEqual({ reasoning_effort: 'none' });
   });
+
+  it('sends default step-5 medium when stepfunReasoningEffort is unset', () => {
+    expect(
+      buildModelExtendParams({
+        chatConfig: {},
+        model: 'step-5',
+        modelExtendParams: ['stepfunReasoningEffort'],
+        provider: ModelProvider.Stepfun,
+      }),
+    ).toEqual({ reasoning_effort: 'medium' });
+  });
+
+  it('sends the selected step-5 max effort', () => {
+    expect(
+      buildModelExtendParams({
+        chatConfig: { stepfunReasoningEffort: 'max' },
+        model: 'step-5',
+        modelExtendParams: ['stepfunReasoningEffort'],
+        provider: ModelProvider.Stepfun,
+      }),
+    ).toEqual({ reasoning_effort: 'max' });
+  });
+
+  it('sends no StepFun effort when the model lacks stepfunReasoningEffort', () => {
+    expect(
+      buildModelExtendParams({
+        chatConfig: { stepfunReasoningEffort: 'max' },
+        model: 'step-5',
+        modelExtendParams: ['textVerbosity'],
+        provider: ModelProvider.Stepfun,
+      }),
+    ).toEqual({});
+  });
 });

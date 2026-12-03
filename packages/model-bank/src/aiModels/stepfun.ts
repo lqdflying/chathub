@@ -26,6 +26,9 @@ const stepfunChatModels: AIChatModelCard[] = [
         { name: 'textOutput', rate: 2.7, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
+    settings: {
+      extendParams: ['stepfunReasoningEffort'],
+    },
     type: 'chat',
   },
 ];

@@ -139,6 +139,10 @@ const inferProviderExtendParams = (
     if (modelId === 'kimi-k2.6') return ['enableReasoning', 'moonshotPreservedReasoning'];
   }
 
+  if (providerId === ModelProvider.Stepfun && modelId === 'step-5') {
+    return ['stepfunReasoningEffort'];
+  }
+
   if (providerId === ModelProvider.Xai) {
     if (modelId.includes('non-reasoning')) return undefined;
     if (

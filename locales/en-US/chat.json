@@ -127,6 +127,9 @@
       "descAnthropic": "When extended thinking is on and the request uses Claude adaptive thinking, maps to API `output_config.effort` (low / medium / high).",
       "title": "Reasoning Intensity"
     },
+    "stepfunReasoningEffort": {
+      "title": "Reasoning intensity (Step)"
+    },
     "textVerbosity": {
       "title": "Output Text Detail Level"
     },

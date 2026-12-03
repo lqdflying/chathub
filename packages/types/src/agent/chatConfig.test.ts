@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { AgentChatConfigSchema, resolveGPT5ReasoningEffort, resolveXaiReasoningEffort } from './chatConfig';
+import {
+  AgentChatConfigSchema,
+  resolveGPT5ReasoningEffort,
+  resolveStepfunReasoningEffort,
+  resolveXaiReasoningEffort,
+} from './chatConfig';
 
 describe('GPT-5 reasoning effort contract', () => {
   it('preserves legacy reasoning efforts through persisted config validation', () => {
@@ -215,5 +220,34 @@ describe('xAI Grok reasoning effort contract', () => {
   it('defaults Grok 4.3 to low and keeps none', () => {
     expect(resolveXaiReasoningEffort('grok-4.3', undefined).effort).toBe('low');
     expect(resolveXaiReasoningEffort('grok-4.3', 'none').effort).toBe('none');
+  });
+});
+
+describe('StepFun reasoning effort contract', () => {
+  it('accepts documented StepFun efforts and rejects unknown values', () => {
+    expect(AgentChatConfigSchema.parse({ stepfunReasoningEffort: 'max' })).toMatchObject({
+      stepfunReasoningEffort: 'max',
+    });
+    expect(AgentChatConfigSchema.safeParse({ stepfunReasoningEffort: 'none' }).success).toBe(false);
+  });
+
+  it('defaults step-5 to medium and keeps xhigh', () => {
+    expect(resolveStepfunReasoningEffort('step-5', undefined)).toEqual({
+      effort: 'medium',
+      effortValues: ['low', 'medium', 'high', 'xhigh', 'max'],
+      sendWhenUnset: true,
+    });
+    expect(resolveStepfunReasoningEffort('step-5', 'xhigh').effort).toBe('xhigh');
+  });
+
+  it('falls back to medium for an invalid step-5 value', () => {
+    expect(resolveStepfunReasoningEffort('step-5', 'none' as any).effort).toBe('medium');
+  });
+
+  it('exposes no effort for other StepFun ids', () => {
+    expect(resolveStepfunReasoningEffort('step-5-preview', 'high')).toEqual({
+      effort: undefined,
+      effortValues: [],
+    });
   });
 });

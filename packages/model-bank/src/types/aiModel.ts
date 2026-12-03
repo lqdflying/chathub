@@ -244,6 +244,7 @@ export type ExtendParamsType =
   | 'disableContextCaching'
   | 'reasoningEffort'
   | 'gpt5ReasoningEffort'
+  | 'stepfunReasoningEffort'
   | 'textVerbosity'
   | 'thinking'
   | 'thinkingBudget'

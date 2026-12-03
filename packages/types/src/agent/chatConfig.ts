@@ -73,6 +73,45 @@ export const resolveXaiReasoningEffort = (
   return { effort: undefined, effortValues: [] };
 };
 
+export type StepfunReasoningEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+export interface StepfunReasoningEffortResolution {
+  effort: StepfunReasoningEffort | undefined;
+  effortValues: readonly StepfunReasoningEffort[];
+  sendWhenUnset?: boolean;
+}
+
+const STEP5_REASONING_EFFORTS: readonly StepfunReasoningEffort[] = [
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+];
+
+/**
+ * StepFun `step-5` reasoning effort: low|medium (recommended)|high|xhigh|max. Other ids get none.
+ * Unset resolves to `medium`, StepFun's documented default recommendation, so the slider
+ * position equals the value sent.
+ * @see https://platform.stepfun.ai/docs/en/guides/developer/reasoning
+ */
+export const resolveStepfunReasoningEffort = (
+  model: string,
+  requestedEffort: StepfunReasoningEffort | undefined,
+): StepfunReasoningEffortResolution => {
+  if (model.trim().toLowerCase() !== 'step-5') {
+    return { effort: undefined, effortValues: [] };
+  }
+
+  return {
+    effort: STEP5_REASONING_EFFORTS.includes(requestedEffort as StepfunReasoningEffort)
+      ? (requestedEffort as StepfunReasoningEffort)
+      : 'medium',
+    effortValues: STEP5_REASONING_EFFORTS,
+    sendWhenUnset: true,
+  };
+};
+
 export interface GPT5ReasoningEffortResolution {
   effort: GPT5ReasoningEffort;
   effortValues: readonly GPT5ReasoningEffort[];
@@ -241,6 +280,10 @@ export interface LobeAgentChatConfig {
    */
   xaiReasoningEffort?: XaiReasoningEffort;
   /**
+   * StepFun reasoning effort, `step-5` only: low|medium|high|xhigh|max.
+   */
+  stepfunReasoningEffort?: StepfunReasoningEffort;
+  /**
    * 输出文本详细程度控制
    */
   textVerbosity?: 'low' | 'medium' | 'high';
@@ -363,6 +406,7 @@ export const AgentChatConfigSchema = z.object({
     })
     .optional(),
   searchMode: z.enum(['off', 'on', 'auto']).optional(),
+  stepfunReasoningEffort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
   textVerbosity: z.enum(['low', 'medium', 'high']).optional(),
   xaiReasoningEffort: z.enum(['none', 'low', 'medium', 'high', 'xhigh']).optional(),
   zhipuPreservedThinking: z.boolean().optional(),

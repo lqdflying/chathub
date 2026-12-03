@@ -199,6 +199,23 @@ describe('injectModelSettings', () => {
     },
   );
 
+  it('infers StepFun reasoning effort for fetched step-5 only', () => {
+    expect(
+      injectModelSettings('stepfun', {
+        abilities: { functionCall: true, reasoning: true, video: true, vision: true },
+        id: 'step-5',
+        type: 'chat',
+      }).settings,
+    ).toEqual({ extendParams: ['stepfunReasoningEffort'] });
+    expect(
+      injectModelSettings('stepfun', {
+        abilities: { functionCall: true, reasoning: true, video: true, vision: true },
+        id: 'step-5-preview',
+        type: 'chat',
+      }).settings?.extendParams,
+    ).toBeUndefined();
+  });
+
   it('keeps xAI native search on fetched Grok cards and honors an explicit search disable', () => {
     expect(
       injectModelSettings('xai', {
