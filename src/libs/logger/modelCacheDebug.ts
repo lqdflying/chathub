@@ -23,6 +23,7 @@ const CACHE_DEBUG_ENV_BY_PROVIDER: Readonly<Record<string, string>> = {
   moonshot: 'DEBUG_MOONSHOT_CACHE',
   openai: 'DEBUG_OPENAI_CACHE',
   openaicompatible: 'DEBUG_OPENAICOMPATIBLE_CACHE',
+  stepfun: 'DEBUG_STEPFUN_CACHE',
   vertexai: 'DEBUG_GOOGLE_CACHE',
   xai: 'DEBUG_XAI_CACHE',
   zhipu: 'DEBUG_ZHIPU_CACHE',
@@ -187,6 +188,7 @@ export const resolveModelCacheRuntimeFamily = (provider: string): ModelCacheRunt
     case 'mimo':
     case 'moonshot':
     case 'openaicompatible':
+    case 'stepfun':
     case 'xai':
     case 'zhipu': {
       return 'openai-compatible';

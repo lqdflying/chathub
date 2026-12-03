@@ -29,17 +29,21 @@ export const convertMessageContent = async (
  *
  * @param messages - The raw messages from the payload.
  * @param provider - The runtime provider id (e.g. `openai`, `openaicompatible`,
- *   `deepseek`, `moonshot`). When `openaicompatible`, the DeepSeek-specific
- *   `reasoning_content` field is NOT injected into assistant messages because it
- *   is not part of the OpenAI Chat Completions schema and can pollute the
- *   prompt-cache key on strict gateways. All other providers keep the existing
- *   behavior so DeepSeek/Moonshot multi-turn reasoning continuity is preserved.
+ *   `deepseek`, `moonshot`, `stepfun`). For `openaicompatible` and `stepfun`, the
+ *   DeepSeek-specific `reasoning_content` field is NOT injected into assistant messages:
+ *   - `openaicompatible`: the field is not part of the OpenAI Chat Completions
+ *     schema and can pollute the prompt-cache key on strict gateways.
+ *   - `stepfun`: its Chat Completions schema has no reasoning field for assistant
+ *     messages, it bills replayed reasoning as uncached input, and the model works
+ *     without it.
+ *   All other providers keep the existing behavior so DeepSeek/Moonshot multi-turn
+ *   reasoning continuity is preserved.
  */
 export const convertOpenAIMessages = async (
   messages: OpenAI.ChatCompletionMessageParam[],
   provider?: string,
 ) => {
-  const skipReasoningContent = provider === 'openaicompatible';
+  const skipReasoningContent = provider === 'openaicompatible' || provider === 'stepfun';
 
   return (await Promise.all(
     messages.map(async (message) => {
@@ -81,7 +85,9 @@ export const convertOpenAIMessages = async (
 
       // `reasoning_content` is a DeepSeek/Moonshot-specific field. For the
       // `openaicompatible` provider (gpt-6.1-sol etc.), skip it entirely so it does
-      // not leak into the gateway request and pollute the prompt-cache key.
+      // not leak into the gateway request and pollute the prompt-cache key. For
+      // `stepfun`, skip it because StepFun bills replayed reasoning as uncached
+      // input on every tool round and does not need it to continue the turn.
       if (!skipReasoningContent) {
         // it's compatible for DeepSeek
         if (msg.reasoning_content !== undefined) result.reasoning_content = msg.reasoning_content;

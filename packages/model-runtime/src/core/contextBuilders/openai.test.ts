@@ -273,6 +273,38 @@ describe('convertOpenAIMessages', () => {
     expect((result[0] as any).reasoning_content).toBeUndefined();
   });
 
+  it('should strip reasoning for stepfun and keep tool fields, while deepseek still replays it', async () => {
+    const toolCalls = [
+      { function: { arguments: '{"q":1}', name: 'search' }, id: 'call_1', type: 'function' },
+    ];
+    const messages = [
+      {
+        content: '',
+        reasoning: { content: 'plan the search', duration: 100 },
+        role: 'assistant',
+        tool_calls: toolCalls,
+      },
+      { content: 'result', role: 'tool', tool_call_id: 'call_1' },
+      {
+        content: 'Done',
+        reasoning: { content: 'summarize' },
+        reasoning_content: 'summarize',
+        role: 'assistant',
+      },
+    ] as any;
+
+    const result = await convertOpenAIMessages(messages, 'stepfun');
+
+    expect(result).toEqual([
+      { content: '', role: 'assistant', tool_calls: toolCalls },
+      { content: 'result', role: 'tool', tool_call_id: 'call_1' },
+      { content: 'Done', role: 'assistant' },
+    ]);
+
+    const deepseekResult = await convertOpenAIMessages(messages, 'deepseek');
+    expect((deepseekResult[0] as any).reasoning_content).toBe('plan the search');
+  });
+
   it('should preserve reasoning_content for deepseek provider', async () => {
     const messages = [
       {

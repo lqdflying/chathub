@@ -256,6 +256,34 @@ describe('model cache diagnostic logging', () => {
     expect(context?.runtimeFamily).toBe('openai-compatible');
   });
 
+  it('creates a stepfun cache diagnostic context and maps it to the openai-compatible family', () => {
+    vi.stubEnv('DEBUG_STEPFUN_CACHE', '1');
+    const context = createModelCacheDiagnosticContext({
+      provider: 'stepfun',
+      runtimeFamily: resolveModelCacheRuntimeFamily('stepfun'),
+    });
+
+    expect(context).toBeDefined();
+    expect(context?.provider).toBe('stepfun');
+    expect(context?.runtimeFamily).toBe('openai-compatible');
+
+    context?.emit({
+      apiType: 'chat-completions',
+      cacheStatus: 'hit',
+      cacheSupport: 'supported',
+      requestHash: '0123456789abcdef0123456789abcdef',
+      responseHash: 'abcdef0123456789abcdef0123456789',
+      type: 'usage',
+      usage: { inputCachedTokens: 2048, totalInputTokens: 2681 },
+    });
+
+    expect(consoleLogSpy.mock.calls[0][0]).toBe('[model-cache-debug:usage]');
+    expect(JSON.parse(consoleLogSpy.mock.calls[0][1] as string)).toMatchObject({
+      provider: 'stepfun',
+      usage: { inputCachedTokens: 2048, totalInputTokens: 2681 },
+    });
+  });
+
   it('creates a zhipu cache diagnostic context and maps it to the openai-compatible family', () => {
     vi.stubEnv('DEBUG_ZHIPU_CACHE', '1');
     const context = createModelCacheDiagnosticContext({

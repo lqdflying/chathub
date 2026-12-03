@@ -538,6 +538,52 @@ describe('PlaceholderVariablesProcessor', () => {
       expect(result.messages[1].content).toBe('Latest user at 14:30:45 with 12345');
     });
 
+    it('should skip volatile placeholders in system messages for stepfun provider', async () => {
+      const generators = {
+        date: () => '2023-12-25',
+        datetime: () => '2023-12-25 14:30:45',
+      };
+
+      const processor = new PlaceholderVariablesProcessor({
+        provider: 'stepfun',
+        variableGenerators: generators,
+      });
+
+      const context = {
+        initialState: {
+          messages: [],
+          model: 'step-5',
+          provider: 'stepfun',
+          systemRole: '',
+          tools: [],
+        },
+        messages: [
+          {
+            id: 'sys',
+            role: 'system',
+            content: 'System at {{datetime}} on {{date}}',
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          },
+          {
+            id: '1',
+            role: 'user',
+            content: 'Latest user at {{datetime}}',
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          },
+        ],
+        metadata: { model: 'step-5', maxTokens: 4096 },
+        isAborted: false,
+        executedProcessors: [],
+      };
+
+      const result = await processor.process(context as any);
+
+      expect(result.messages[0].content).toBe('System at {{datetime}} on 2023-12-25');
+      expect(result.messages[1].content).toBe('Latest user at 2023-12-25 14:30:45');
+    });
+
     it('should keep the zhipu system prompt byte-stable across successive runs', async () => {
       // Simulates two consecutive requests: volatile generators change value each
       // call, but the system message must stay byte-identical so GLM implicit
