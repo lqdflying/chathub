@@ -109,6 +109,7 @@ export const getLLMConfig = () => {
 
       ENABLED_STEPFUN: z.boolean(),
       STEPFUN_API_KEY: z.string().optional(),
+      STEPFUN_PROXY_URL: z.string().optional(),
 
       ENABLED_NEBIUS: z.boolean(),
       NEBIUS_API_KEY: z.string().optional(),
@@ -342,6 +343,7 @@ export const getLLMConfig = () => {
 
       ENABLED_STEPFUN: !!process.env.STEPFUN_API_KEY,
       STEPFUN_API_KEY: process.env.STEPFUN_API_KEY,
+      STEPFUN_PROXY_URL: process.env.STEPFUN_PROXY_URL,
 
       ENABLED_NOVITA: !!process.env.NOVITA_API_KEY,
       NOVITA_API_KEY: process.env.NOVITA_API_KEY,

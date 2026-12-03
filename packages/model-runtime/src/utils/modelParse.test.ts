@@ -144,6 +144,7 @@ describe('modelParse', () => {
       expect(detectModelProvider('glm-4')).toBe('zhipu');
       expect(detectModelProvider('deepseek-coder')).toBe('deepseek');
       expect(detectModelProvider('mimo-v2.5-pro')).toBe('mimo');
+      expect(detectModelProvider('step-3.5-flash')).toBe('stepfun');
       expect(detectModelProvider('doubao-pro')).toBe('volcengine');
       expect(detectModelProvider('yi-large')).toBe('zeroone');
       expect(detectModelProvider('comfyui/flux-dev')).toBe('comfyui');
@@ -453,6 +454,33 @@ describe('modelParse', () => {
         expect(out[1]).toMatchObject({
           functionCall: false,
           reasoning: false,
+        });
+      });
+
+      it('stepfun: Step 3.x ids infer tools and reasoning; only 3.7 adds vision', async () => {
+        const [flash37, flash35, preview] = await processModelList(
+          [{ id: 'step-3.7-flash' }, { id: 'step-3.5-flash-2603' }, { id: 'step-5-preview' }],
+          MODEL_LIST_CONFIGS.stepfun,
+          'stepfun',
+        );
+
+        expect(flash37).toMatchObject({
+          functionCall: true,
+          reasoning: true,
+          video: false,
+          vision: true,
+        });
+        expect(flash35).toMatchObject({
+          functionCall: true,
+          reasoning: true,
+          video: false,
+          vision: false,
+        });
+        expect(preview).toMatchObject({
+          functionCall: true,
+          reasoning: true,
+          video: true,
+          vision: true,
         });
       });
 

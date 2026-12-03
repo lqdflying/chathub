@@ -242,6 +242,8 @@ Moonshot supports `MOONSHOT_PROXY_URL` for a custom OpenAI-compatible base URL. 
 
 Xiaomi MiMo uses `MIMO_API_KEY` (enables `ENABLED_MIMO`) and optional `MIMO_PROXY_URL`. The built-in Chat Completions host is `https://api.xiaomimimo.com/v1`. Token Plan keys (`tp-...`) need `MIMO_PROXY_URL=https://token-plan-cn.xiaomimimo.com/v1`. Request/user-provider `baseURL` overrides the env proxy URL. Put these in the **container** env (Compose / systemd), not only the host `~/.bashrc`. Token Plan omits native `{ type: web_search }` and keeps ChatHub/MCP search even if the native-search toggle was on. The search panel hides that toggle when Settings has a Token Plan base URL **or** when only `MIMO_PROXY_URL` is Token Plan (`serverConfig.mimoTokenPlanEnv`). Structured-output jobs use Xiaomi `json_object` mode (not OpenAI `json_schema`); the tools/`generateObject` path uses the same JSON mode so group supervisors cannot silently no-op on a text reply. Cache-hit telemetry (`usage.prompt_tokens_details.cached_tokens`) needs `DEBUG_MIMO_CACHE=1` on the same container to emit `model-cache-debug`.
 
+StepFun uses `STEPFUN_API_KEY` (enables `ENABLED_STEPFUN`) and optional `STEPFUN_PROXY_URL`. The built-in Chat Completions host is the international Step Plan subscription path `https://api.stepfun.ai/step_plan/v1`. Keys are per region and per product. Pay-as-you-go keys need `STEPFUN_PROXY_URL=https://api.stepfun.ai/v1` (China: `https://api.stepfun.com/v1`). China Step Plan keys need `STEPFUN_PROXY_URL=https://api.stepfun.com/step_plan/v1`. A Step Plan key returns HTTP 402 `quota_exceeded` on `/v1`. Request/user-provider `baseURL` overrides the env proxy URL.
+
 A notable recent change in `src/server/modules/ModelRuntime/index.ts` is special handling for Anthropic-compatible auth mode and proxy URL resolution. This makes provider configuration a live compatibility surface rather than a static list of keys.
 
 ## Knowledge Base embedding configuration
@@ -318,6 +320,7 @@ DEBUG_MOONSHOT_CHAT_COMPLETION=1
 DEBUG_MINIMAX_CHAT_COMPLETION=1
 DEBUG_DEEPSEEK_CHAT_COMPLETION=1
 DEBUG_MIMO_CHAT_COMPLETION=1
+DEBUG_STEPFUN_CHAT_COMPLETION=1
 DEBUG_ANTHROPICCOMPATIBLE_CHAT_COMPLETION=1
 DEBUG_ZHIPU_CHAT_COMPLETION=1
 ```

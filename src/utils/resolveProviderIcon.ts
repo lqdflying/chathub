@@ -35,6 +35,7 @@ const VENDORED_PROVIDER_AVATAR_IDS = [
   'minimax',
   'moonshot',
   'openai',
+  'stepfun',
   'xai',
   'zhipu',
 ] as const;

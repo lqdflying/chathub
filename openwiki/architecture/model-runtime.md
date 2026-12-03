@@ -41,6 +41,7 @@ Shipped counts (chat/image/embedding/TTS/STT/realtime as applicable):
 - Azure OpenAI / Azure AI: Foundry GPT-5.6 Sol/Terra/Luna, 5.5, 5.4 family, `gpt-image-2`. No `gpt-5.2` (Foundry version 2025-12-11). Azure pricing omitted.
 - Moonshot: `kimi-k3`, `kimi-k2.6`, `kimi-k2.7-code`, `kimi-k2.7-code-highspeed`. Check model `kimi-k2.6`. K2.5 sunset 2026-08-31.
 - Zhipu: seven GLM-5.x cards (no 4.7/4.6/4.5). MiniMax: M3, M2.7, M2.5, M2-Her (no M2.1/M2-Stable). DeepSeek/MiMo already 2026-only.
+- StepFun: `step-5` only. Check model `step-5`.
 
 GPT-6 Astra reasoning effort is `low|medium|high|xhigh|max` (unset / `none` / `minimal` send `high`; official `none` is HTTP 400). GPT-6.2 Astra and GPT-6.1 Sol use the same set, but unset / `none` / `minimal` send `xhigh` (the official starting point is `medium`, which ChatHub does not use when effort is unset). GPT-5.6 Terra/Luna reasoning effort is `none|low|medium|high|xhigh|max` (default `medium`). GPT-5.6 Sol stays `high|xhigh|max`. Fetched OpenAI/Azure `gpt-5.*`, `gpt-6-astra*`, `gpt-6.1-sol*`, and `gpt-6.2-astra*` ids infer `gpt5ReasoningEffort` + `textVerbosity` at read time.
 
@@ -224,6 +225,17 @@ The default model list ships 7 GLM-5.x cards (`glm-5.3`, `glm-5.3-flash`, `glm-5
 - **UI brand mark** — ChatHub provider id is `mimo`; `@lobehub/icons` v3+ uses `xiaomimimo`. While ChatHub pins icons 2.x, Settings/model pickers load vendored assets from `public/icons/providers/mimo*` via `resolveProviderLogoUrl` / `ProviderBrandIcon`.
 - **Request whitelist** — `buildMimoPayload` emits only documented Chat Completions fields (Token Plan has returned `400 Invalid request parameters` for ChatHub-internal keys). Also `excludeUsage` / `noUserId` so `stream_options` and `user` are not sent. Temperature is clamped to `[0, 1.5]` and `top_p` to `[0.01, 1.0]`. Omit `frequency_penalty` / `presence_penalty` unless they are numbers — JSON `null` is a Token Plan 400 with empty `param`. A connectivity check can still pass while chat fails: the check body has no tools and no out-of-range sampling. Other Token Plan 400s include temperature `> 1.5` (`param=temperature must be within [0, 1.5]`) and native `web_search` without the plugin.
 
+### StepFun
+
+`stepfun` is a first-class OpenAI Chat Completions provider (`packages/model-runtime/src/providers/stepfun/index.ts`). It uses the generic factory without payload shaping, because StepFun accepts the standard OpenAI body (including `user` and `stream_options`) and ignores unknown fields. Auth is Bearer `STEPFUN_API_KEY`. Official: [Chat Completions](https://platform.stepfun.ai/docs/en/api-reference/chat/chat-completion-create).
+
+- **Hosts** — the built-in default is the international Step Plan subscription path `https://api.stepfun.ai/step_plan/v1`. `STEPFUN_PROXY_URL` or the Settings base URL selects another host: international pay-as-you-go `https://api.stepfun.ai/v1`, China pay-as-you-go `https://api.stepfun.com/v1`, or China Step Plan `https://api.stepfun.com/step_plan/v1`. Keys are per region and per product. A Step Plan key returns HTTP 402 `quota_exceeded` on `/v1`.
+- **Stream** — deltas carry the same text in `reasoning` and `reasoning_content`. The shared stream parser reads `reasoning_content` first, so reasoning is not duplicated. Every chunk carries a zero `usage` placeholder. The real usage arrives in a last chunk with empty `choices`, and the last usage event wins.
+- **Search** — `step-5` has no built-in `web_search` tool ([tool call](https://platform.stepfun.ai/docs/en/api-reference/tool-call)). The card carries no `searchImpl`, so ChatHub browsing handles search.
+- **Fetch** — `client.models.list()` plus `MODEL_LIST_CONFIGS.stepfun`. The fetcher drops `stepaudio-*` and `dr-search-api` and maps `max_input_tokens` to the context window. Fetched `step-5*` and `step-3*` ids get function calling and reasoning. `step-5*` and `step-3.7*` ids get vision. `step-5*` ids get video.
+- **Reasoning effort** — StepFun documents `reasoning_effort` as `low|medium|high|xhigh|max`. ChatHub exposes no gear option for it, so requests run at the vendor default.
+- **Debug** — `DEBUG_STEPFUN_CHAT_COMPLETION=1`.
+
 ### MiniMax
 
 `minimax` is a first-class OpenAI-compatible Chat Completions provider (`packages/model-runtime/src/providers/minimax/index.ts`). Default base URL is `https://api.minimax.io/v1`. Auth is Bearer `MINIMAX_API_KEY`. On this maintainer host, live probes use **`MINIMAX_API_KEY`** and **`MINIMAX_PROXY_URL`** from `~/.bashrc` (same names as ChatHub env; see `.cursor/rules/minimax-live-probe.mdc`). `buildMinimaxOpenAIChatPayload` is the request shaper:
@@ -258,18 +270,19 @@ Responses API and Anthropic Messages exist on the Xiaomi platform but are out of
 
 Providers that expose `/models` can return new model ids before ChatHub's built-in model list is refreshed. The runtime still needs to normalize fetched ids through provider-specific capability rules so the UI can detect function calling, reasoning, vision, video, search, and image-output support.
 
-DeepSeek, MiniMax, Moonshot, Xiaomi MiMo, and Zhipu use provider-specific model fetchers rather than a raw generic list. The fetchers call the shared model parser with provider configs, and the database repository adds read-time-only `settings.extendParams` for fetched models where the remote model table cannot store option-panel settings. This keeps fetched DeepSeek V4, MiniMax M-series, Xiaomi MiMo V2.5 / V2.6, and OpenAI/Azure GPT-5.x models usable in the model option panel, while Moonshot Kimi K2.7 Code and Kimi K3 remain reasoning-capable without a toggle because the provider forces thinking/preserved reasoning. Fetched Zhipu GLM reasoning models infer `enableReasoning` + `zhipuPreservedThinking` (plus `zhipuReasoningEffort` for `glm-5.2` and above); fetched `glm-5.3*` ids get `zhipuReasoningEffort` + `zhipuPreservedThinking` only (thinking forced). Fetched leftover `glm-4.7*` infer Preserved Thinking only and still force thinking in the Zhipu adapter. Fetched `deepseek-flash` (and leftover `deepseek-v4-flash` / `deepseek-v4-flash-vision-exp`) gets vision from the DeepSeek `flash` / `vision` keywords. Fetched K3 / K2.7 variants receive reasoning, vision, and video capabilities from the Moonshot keyword normalizer when an exact built-in card is unavailable. Fetched leftover `kimi-k2.5` still infers `enableReasoning`.
+DeepSeek, MiniMax, Moonshot, StepFun, Xiaomi MiMo, and Zhipu use provider-specific model fetchers rather than a raw generic list. The fetchers call the shared model parser with provider configs, and the database repository adds read-time-only `settings.extendParams` for fetched models where the remote model table cannot store option-panel settings. This keeps fetched DeepSeek V4, MiniMax M-series, Xiaomi MiMo V2.5 / V2.6, and OpenAI/Azure GPT-5.x models usable in the model option panel, while Moonshot Kimi K2.7 Code and Kimi K3 remain reasoning-capable without a toggle because the provider forces thinking/preserved reasoning. Fetched Zhipu GLM reasoning models infer `enableReasoning` + `zhipuPreservedThinking` (plus `zhipuReasoningEffort` for `glm-5.2` and above); fetched `glm-5.3*` ids get `zhipuReasoningEffort` + `zhipuPreservedThinking` only (thinking forced). Fetched leftover `glm-4.7*` infer Preserved Thinking only and still force thinking in the Zhipu adapter. Fetched `deepseek-flash` (and leftover `deepseek-v4-flash` / `deepseek-v4-flash-vision-exp`) gets vision from the DeepSeek `flash` / `vision` keywords. Fetched K3 / K2.7 variants receive reasoning, vision, and video capabilities from the Moonshot keyword normalizer when an exact built-in card is unavailable. Fetched leftover `kimi-k2.5` still infers `enableReasoning`.
 
 Simple-completion sampling (`src/helpers/contextCompaction.ts`) reads `LOBE_DEFAULT_MODEL_LIST` independently of fetched DB cards. Native DeepSeek saved ids `deepseek-v4-flash` and `deepseek-v4-flash-vision-exp` reuse the `deepseek-flash` card for thinking-off and the 1M summarizer window; the request still sends the saved id. Foreign providers do not inherit that alias.
 
 ## Provider request debug
 
-Moonshot, MiniMax, DeepSeek, Xiaomi MiMo, Zhipu, and Anthropic-compatible troubleshooting can use provider-specific chat debug flags. In addition to the existing raw payload/stream logs, these flags emit a structured `[provider-debug:request]` summary with hashed endpoint origin/path, path depth, query-key names, upstream route, model, turn shape, tool count/fingerprint, and payload fingerprint. URL credentials, hosts, path segments, query values, authorization secrets, and tool names are omitted:
+Moonshot, MiniMax, DeepSeek, Xiaomi MiMo, StepFun, Zhipu, and Anthropic-compatible troubleshooting can use provider-specific chat debug flags. In addition to the existing raw payload/stream logs, these flags emit a structured `[provider-debug:request]` summary with hashed endpoint origin/path, path depth, query-key names, upstream route, model, turn shape, tool count/fingerprint, and payload fingerprint. URL credentials, hosts, path segments, query values, authorization secrets, and tool names are omitted:
 
 - `DEBUG_MOONSHOT_CHAT_COMPLETION=1`
 - `DEBUG_MINIMAX_CHAT_COMPLETION=1`
 - `DEBUG_DEEPSEEK_CHAT_COMPLETION=1`
 - `DEBUG_MIMO_CHAT_COMPLETION=1`
+- `DEBUG_STEPFUN_CHAT_COMPLETION=1`
 - `DEBUG_ANTHROPICCOMPATIBLE_CHAT_COMPLETION=1`
 - `DEBUG_ZHIPU_CHAT_COMPLETION=1`
 

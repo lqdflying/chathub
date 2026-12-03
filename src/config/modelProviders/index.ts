@@ -11,6 +11,7 @@ import MinimaxProvider from './minimax';
 import MoonshotProvider from './moonshot';
 import OpenAIProvider from './openai';
 import OpenAICompatibleProvider from './openaicompatible';
+import StepfunProvider from './stepfun';
 import XaiProvider from './xai';
 import ZhipuProvider from './zhipu';
 
@@ -35,6 +36,7 @@ export const DEFAULT_MODEL_PROVIDER_LIST = [
   MinimaxProvider,
   MoonshotProvider,
   OpenAICompatibleProvider,
+  StepfunProvider,
   XaiProvider,
   ZhipuProvider,
 ];
@@ -60,5 +62,6 @@ export { default as MinimaxProviderCard } from './minimax';
 export { default as MoonshotProviderCard } from './moonshot';
 export { default as OpenAIProviderCard } from './openai';
 export { default as OpenAICompatibleProviderCard } from './openaicompatible';
+export { default as StepfunProviderCard } from './stepfun';
 export { default as XaiProviderCard } from './xai';
 export { default as ZhipuProviderCard } from './zhipu';

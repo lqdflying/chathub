@@ -17,6 +17,7 @@ rounded-square webp). Avatar files come from `@lobehub/icons-static-avatar` (MIT
 | `google-avatar.webp` | `avatars/google.webp` |
 | `minimax-avatar.webp` | `avatars/minimax.webp` |
 | `moonshot-avatar.webp` | `avatars/moonshot.webp` |
+| `stepfun-avatar.webp` | `avatars/stepfun.webp` |
 | `zhipu-avatar.webp` | `avatars/zhipu.webp` |
 | `xai-avatar.webp` | Vendored xAI X mark on black (no `@lobehub/icons` 2.x key) |
 | `xai.svg` | Source for the inline `XaiMono` mark |

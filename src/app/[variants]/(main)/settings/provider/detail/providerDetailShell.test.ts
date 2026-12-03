@@ -23,6 +23,7 @@ describe('provider settings detail shell', () => {
       'minimax',
       'moonshot',
       'openaicompatible',
+      'stepfun',
       'xai',
       'zhipu',
     ]);

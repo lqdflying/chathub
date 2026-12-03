@@ -107,6 +107,13 @@ export const MODEL_LIST_CONFIGS = {
     reasoningKeywords: ['qvq', 'qwq', 'qwen3', '!-instruct-', '!-coder-', '!-max-'],
     visionKeywords: ['qvq', '-vl', '-omni'],
   },
+  stepfun: {
+    excludeKeywords: ['stepaudio', 'dr-search'],
+    functionCallKeywords: ['step-5', 'step-3'],
+    reasoningKeywords: ['step-5', 'step-3'],
+    videoKeywords: ['step-5'],
+    visionKeywords: ['step-5', 'step-3.7'],
+  },
   v0: {
     functionCallKeywords: ['v0'],
     reasoningKeywords: ['v0-1.5'],
@@ -149,6 +156,7 @@ export const MODEL_OWNER_DETECTION_CONFIG = {
   moonshot: ['moonshot', 'kimi'],
   openai: ['o1', 'o3', 'o4', 'gpt-'],
   qwen: ['qwen', 'qwq', 'qvq'],
+  stepfun: ['^step-'],
   v0: ['v0'],
   volcengine: ['doubao'],
   xai: ['grok'],

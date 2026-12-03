@@ -49,6 +49,7 @@ describe('resolveProviderLogoUrl', () => {
       '/icons/providers/anthropic-avatar.webp',
     );
     expect(resolveProviderLogoUrl('deepseek')).toBe('/icons/providers/deepseek-avatar.webp');
+    expect(resolveProviderLogoUrl('stepfun')).toBe('/icons/providers/stepfun-avatar.webp');
   });
 
   it('ships the webp files referenced by builtin providers', () => {

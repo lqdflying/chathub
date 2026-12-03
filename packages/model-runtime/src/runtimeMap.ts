@@ -9,6 +9,7 @@ import { LobeMinimaxAI } from './providers/minimax';
 import { LobeMoonshotAI } from './providers/moonshot';
 import { LobeOpenAI } from './providers/openai';
 import { LobeOpenAICompatibleAI } from './providers/openaicompatible';
+import { LobeStepfunAI } from './providers/stepfun';
 import { LobeXaiAI } from './providers/xai';
 import { LobeZhipuAI } from './providers/zhipu';
 
@@ -24,6 +25,7 @@ export const providerRuntimeMap = {
   moonshot: LobeMoonshotAI,
   openai: LobeOpenAI,
   openaicompatible: LobeOpenAICompatibleAI,
+  stepfun: LobeStepfunAI,
   xai: LobeXaiAI,
   zhipu: LobeZhipuAI,
 };
