@@ -604,6 +604,7 @@ export default {
     tokensTotal: '{{total}} Token',
     unit: {
       calls: '次',
+      credits: 'Credit',
       tokens: 'Token',
     },
     unofficial: '非官方',

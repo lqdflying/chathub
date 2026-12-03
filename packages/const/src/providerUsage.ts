@@ -7,6 +7,7 @@ export const PROVIDER_USAGE_API_KEY_PROVIDERS = [
   'deepseek',
   'minimax',
   'moonshot',
+  'stepfun',
   'zhipu',
 ] as const;
 

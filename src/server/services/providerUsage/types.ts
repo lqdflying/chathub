@@ -15,7 +15,7 @@ export type ProviderUsageBalance = {
 
 export type ProviderUsageWindowKind = 'custom' | 'daily' | 'fiveHour' | 'monthly' | 'weekly';
 
-export type ProviderUsageWindowUnit = 'calls' | 'tokens';
+export type ProviderUsageWindowUnit = 'calls' | 'credits' | 'tokens';
 
 export type ProviderUsageWindow = {
   kind: ProviderUsageWindowKind;

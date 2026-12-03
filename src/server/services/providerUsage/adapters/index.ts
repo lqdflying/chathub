@@ -4,6 +4,7 @@ import { deepseekUsageAdapter } from './deepseek';
 import { minimaxUsageAdapter } from './minimax';
 import { moonshotUsageAdapter } from './moonshot';
 import { openaiUsageAdapter } from './openai';
+import { stepfunUsageAdapter } from './stepfun';
 import { xaiUsageAdapter } from './xai';
 import { zhipuUsageAdapter } from './zhipu';
 
@@ -13,6 +14,7 @@ const ADAPTERS: ProviderUsageAdapter[] = [
   minimaxUsageAdapter,
   moonshotUsageAdapter,
   openaiUsageAdapter,
+  stepfunUsageAdapter,
   xaiUsageAdapter,
   zhipuUsageAdapter,
 ];

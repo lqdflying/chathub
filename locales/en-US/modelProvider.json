@@ -618,6 +618,7 @@
     "tokensTotal": "{{total}} tokens",
     "unit": {
       "calls": "calls",
+      "credits": "credits",
       "tokens": "tokens"
     },
     "unofficial": "Unofficial",

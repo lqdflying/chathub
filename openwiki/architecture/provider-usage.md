@@ -44,7 +44,7 @@ The provider list lives in `packages/const/src/providerUsage.ts`;
 
 | Kind | Providers | Source order |
 | --- | --- | --- |
-| API key | DeepSeek, Moonshot / Kimi, Zhipu, MiniMax | user key vault (legacy settings vault merged with `ai_providers.key_vaults`, first of a comma list) → `{PROVIDER}_API_KEY` **only if** `ENABLE_PROVIDER_USAGE_SERVER_KEYS` is on |
+| API key | DeepSeek, Moonshot / Kimi, Zhipu, MiniMax, StepFun | user key vault (legacy settings vault merged with `ai_providers.key_vaults`, first of a comma list) → `{PROVIDER}_API_KEY` **only if** `ENABLE_PROVIDER_USAGE_SERVER_KEYS` is on |
 | Admin key | OpenAI, Anthropic, xAI | user row in `provider_usage_credentials` → `OPENAI_ADMIN_API_KEY` / `ANTHROPIC_ADMIN_API_KEY` / `XAI_MANAGEMENT_API_KEY` + `XAI_MANAGEMENT_TEAM_ID` **only if** the same switch is on |
 
 - A user endpoint is used only with that user's own key. A server key uses
@@ -79,13 +79,14 @@ ciphertext reads as "no saved key".
 | Kimi Code | host `api.kimi.com` → `GET https://api.kimi.com/coding/v1/usages` even when the saved base is only the host (`limits[]` 5 h + weekly `usage`) | Unofficial (kimi-cli `usage.py`; payload field is `usage`, not `usages`) |
 | Zhipu / Z.ai | `GET {origin}/api/monitor/usage/quota/limit` (Coding Plan 5 h, weekly, MCP monthly); retries once without `Bearer` after 401 | Unofficial (community clients) |
 | MiniMax | `GET https://www.minimax.io` or `www.minimaxi.com` + `/v1/token_plan/remains`; China site only when the hostname is `minimaxi.com` or ends with `.minimaxi.com`; legacy `coding_plan/remains` only after 404 | Endpoint in the official FAQ; fields unofficial |
+| StepFun | `GET {origin}/step_plan/v1/usage` with the chat key, whatever path the saved base has → `plan.name` and `quota.credit_buckets[]`; the `subscription` bucket is a monthly window, any other bucket type a custom window labelled with that type, unit `credits`; no bucket is `notOnPlan` | Official ([docs](https://platform.stepfun.com/docs/zh/step-plan/usage)) |
 | xAI | Management API `GET /v1/billing/teams/{team}/prepaid/balance`; team from the saved id or `/auth/management-keys/validation` | Official ([docs](https://docs.x.ai/developers/rest-api-reference/management/billing)) |
 | OpenAI | `GET /v1/organization/costs` (Admin key) → month-to-date spend | Official; no remaining-credit endpoint exists |
 | Anthropic | `GET /v1/organizations/cost_report` with `anthropic-version: 2026-10-21` and `Authorization: Bearer` (Admin key, cents strings, `starting_at` without fractional seconds) → month-to-date spend | Official but marked legacy in favor of the Analytics API |
 | Anthropic | `GET /v1/organizations/analytics/usage` (`group_by[]=model`) and `/analytics/cost` (`group_by[]=model&group_by[]=token_type`), last 7 days, `anthropic-beta: analytics-usage-cost-2026-08-24` → `tokens` (total, cache hit rate, cache savings) | Official, beta. Best effort: a failure leaves out `tokens` and keeps the spend status |
 
 Not supported: Google Gemini, Azure OpenAI, Azure AI, Xiaomi MiMo (no usable
-endpoint), and pay-as-you-go balances for Zhipu and MiniMax.
+endpoint), and pay-as-you-go balances for Zhipu, MiniMax, and StepFun.
 
 ### Parsing traps
 
@@ -108,6 +109,9 @@ endpoint), and pay-as-you-go balances for Zhipu and MiniMax.
 - Zhipu weekly rows appear as `unit: 6, number: 7`; both 6/1 and 6/7 are
   treated as one week, with the vendor `type` label as fallback.
 - Kimi numbers come back as strings and `used` may be missing.
+- StepFun `total` and `remaining` are integer strings. `resets_at_ms: null`
+  means the bucket does not reset, so the window has no reset time.
 
-None of these could be live-probed from the cloud sandbox; fixtures come from
-vendor examples and community captures cited in each adapter.
+Except for StepFun, whose test fixture is a live Step Plan response, none of
+these could be live-probed from the cloud sandbox; fixtures come from vendor
+examples and community captures cited in each adapter.
