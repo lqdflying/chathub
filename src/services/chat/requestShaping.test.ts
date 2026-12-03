@@ -586,7 +586,7 @@ describe('buildModelExtendParams', () => {
     ).toEqual({ reasoning_effort: 'none' });
   });
 
-  it('sends default step-5 medium when stepfunReasoningEffort is unset', () => {
+  it('sends default step-5 xhigh when stepfunReasoningEffort is unset', () => {
     expect(
       buildModelExtendParams({
         chatConfig: {},
@@ -594,7 +594,7 @@ describe('buildModelExtendParams', () => {
         modelExtendParams: ['stepfunReasoningEffort'],
         provider: ModelProvider.Stepfun,
       }),
-    ).toEqual({ reasoning_effort: 'medium' });
+    ).toEqual({ reasoning_effort: 'xhigh' });
   });
 
   it('sends the selected step-5 max effort', () => {

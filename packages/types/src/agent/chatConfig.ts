@@ -90,9 +90,9 @@ const STEP5_REASONING_EFFORTS: readonly StepfunReasoningEffort[] = [
 ];
 
 /**
- * StepFun `step-5` reasoning effort: low|medium (recommended)|high|xhigh|max. Other ids get none.
- * Unset resolves to `medium`, StepFun's documented default recommendation, so the slider
- * position equals the value sent.
+ * StepFun `step-5` reasoning effort: low|medium|high|xhigh|max. Other ids get none.
+ * Unset resolves to `xhigh`: ChatHub favors answer quality over StepFun's recommended
+ * `medium`. The slider position equals the value sent.
  * @see https://platform.stepfun.ai/docs/en/guides/developer/reasoning
  */
 export const resolveStepfunReasoningEffort = (
@@ -106,7 +106,7 @@ export const resolveStepfunReasoningEffort = (
   return {
     effort: STEP5_REASONING_EFFORTS.includes(requestedEffort as StepfunReasoningEffort)
       ? (requestedEffort as StepfunReasoningEffort)
-      : 'medium',
+      : 'xhigh',
     effortValues: STEP5_REASONING_EFFORTS,
     sendWhenUnset: true,
   };

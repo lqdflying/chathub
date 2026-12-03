@@ -231,17 +231,18 @@ describe('StepFun reasoning effort contract', () => {
     expect(AgentChatConfigSchema.safeParse({ stepfunReasoningEffort: 'none' }).success).toBe(false);
   });
 
-  it('defaults step-5 to medium and keeps xhigh', () => {
+  it('defaults step-5 to xhigh and keeps a chosen value', () => {
     expect(resolveStepfunReasoningEffort('step-5', undefined)).toEqual({
-      effort: 'medium',
+      effort: 'xhigh',
       effortValues: ['low', 'medium', 'high', 'xhigh', 'max'],
       sendWhenUnset: true,
     });
-    expect(resolveStepfunReasoningEffort('step-5', 'xhigh').effort).toBe('xhigh');
+    expect(resolveStepfunReasoningEffort('step-5', 'max').effort).toBe('max');
+    expect(resolveStepfunReasoningEffort('step-5', 'low').effort).toBe('low');
   });
 
-  it('falls back to medium for an invalid step-5 value', () => {
-    expect(resolveStepfunReasoningEffort('step-5', 'none' as any).effort).toBe('medium');
+  it('falls back to xhigh for an invalid step-5 value', () => {
+    expect(resolveStepfunReasoningEffort('step-5', 'none' as any).effort).toBe('xhigh');
   });
 
   it('exposes no effort for other StepFun ids', () => {
