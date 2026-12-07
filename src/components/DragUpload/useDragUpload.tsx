@@ -67,6 +67,16 @@ const getFileListFromDataTransferItems = async (items: DataTransferItem[]) => {
   return fileArrays.flat();
 };
 
+// Two instances can be mounted at once (the main composer and a group DM portal), each with
+// its own window listeners. Only the first to see an event uploads its files.
+const claimedEvents = new WeakSet<Event>();
+const claimEvent = (event: Event) => {
+  if (claimedEvents.has(event)) return false;
+
+  claimedEvents.add(event);
+  return true;
+};
+
 export const useDragUpload = (onUploadFiles: (files: File[]) => Promise<void>) => {
   const { t } = useTranslation('chat');
   const { message } = App.useApp();
@@ -119,6 +129,8 @@ export const useDragUpload = (onUploadFiles: (files: File[]) => Promise<void>) =
     dragCounter.current = 0;
 
     setIsDragging(false);
+    // claimed after the reset above so every instance still clears its own overlay
+    if (!claimEvent(e)) return;
     const items = Array.from(e.dataTransfer?.items);
 
     const files = await getFileListFromDataTransferItems(items);
@@ -139,6 +151,7 @@ export const useDragUpload = (onUploadFiles: (files: File[]) => Promise<void>) =
   const handlePaste = async (event: ClipboardEvent) => {
     // get files from clipboard
     if (!event.clipboardData) return;
+    if (!claimEvent(event)) return;
     const items = Array.from(event.clipboardData?.items);
 
     const files = await getFileListFromDataTransferItems(items);

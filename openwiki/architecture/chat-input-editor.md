@@ -289,3 +289,27 @@ the threshold (including Shift-inline pastes), not paste-origin metadata. Click
 opens the existing message-detail portal. `EditableMessage` still shows full
 text when editing. Do not collapse assistant messages.
 
+## Image and file pastes
+
+`useDragUpload` (`src/components/DragUpload/useDragUpload.tsx`) owns the upload
+path for pasted and dropped files. Each mounted `DragUpload` adds `window`
+`paste` and `drop` listeners and passes the files to `uploadChatFiles`. Desktop
+mounts it in `src/features/ChatInput/Desktop/FilePreview`. V1Mobile mounts one
+as a sibling of `InputArea`. It must stay out of `topAddons`, which `InputArea`
+renders twice while expanded. A group DM portal mounts a second instance beside
+the main composer, so the hook claims each event in a module-level `WeakSet`
+and only the first listener uploads. `handleDrop` claims the event after it
+resets its drag state, so every instance still clears its own overlay.
+
+iOS offers Paste in a plain `<textarea>` only when the clipboard holds text or
+a URL (`WKContentView` `canPerformActionForWebView:` checks the plain-text
+pasteboard types). A copied screenshot therefore fires no `paste` event in
+V1Mobile. The upload menu (`src/features/ChatInput/ActionBar/Upload/ServerMode.tsx`)
+shows a mobile-only item that calls `navigator.clipboard.read()` from the tap
+(`readClipboardImages.ts`). That call must stay the first statement so it runs
+inside the user gesture. WebKit exposes only `image/png` and `image/svg+xml`
+through this API, so a JPEG or HEIC photo reads as an empty clipboard. Each
+file gets a unique name because the chat upload list keys entries by file name.
+The desktop Lexical composer is a rich `contenteditable`, for which WebKit's
+paste types include images, so it has no menu item.
+

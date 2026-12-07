@@ -233,6 +233,70 @@ describe('useDragUpload', () => {
     expect(mockOnUploadFiles).toHaveBeenCalledWith([mockImageFile]);
     expect(App.useApp().message.warning).not.toHaveBeenCalled();
   });
+
+  it('should upload a pasted file once when two instances are mounted', async () => {
+    const secondOnUploadFiles = vi.fn();
+    renderHook(() => useDragUpload(mockOnUploadFiles));
+    renderHook(() => useDragUpload(secondOnUploadFiles));
+
+    const mockFile = new File([''], 'test.txt', { type: 'text/plain' });
+    const pasteEvent = new Event('paste') as ClipboardEvent;
+    Object.defineProperty(pasteEvent, 'clipboardData', {
+      value: {
+        items: [
+          {
+            kind: 'file',
+            getAsFile: () => mockFile,
+            webkitGetAsEntry: () => null,
+          },
+        ],
+      },
+    });
+
+    await act(async () => {
+      window.dispatchEvent(pasteEvent);
+    });
+
+    expect(mockOnUploadFiles.mock.calls.length + secondOnUploadFiles.mock.calls.length).toBe(1);
+  });
+
+  it('should upload a dropped file once and clear both overlays when two instances are mounted', async () => {
+    const secondOnUploadFiles = vi.fn();
+    const first = renderHook(() => useDragUpload(mockOnUploadFiles));
+    const second = renderHook(() => useDragUpload(secondOnUploadFiles));
+
+    const mockFile = new File([''], 'test.txt', { type: 'text/plain' });
+    const dataTransfer = {
+      items: [
+        {
+          kind: 'file',
+          getAsFile: () => mockFile,
+          webkitGetAsEntry: () => null,
+        },
+      ],
+      types: ['Files'],
+    };
+
+    act(() => {
+      const dragEnterEvent = new Event('dragenter') as DragEvent;
+      Object.defineProperty(dragEnterEvent, 'dataTransfer', { value: dataTransfer });
+      window.dispatchEvent(dragEnterEvent);
+    });
+
+    expect(first.result.current).toBe(true);
+    expect(second.result.current).toBe(true);
+
+    const dropEvent = new Event('drop') as DragEvent;
+    Object.defineProperty(dropEvent, 'dataTransfer', { value: dataTransfer });
+
+    await act(async () => {
+      window.dispatchEvent(dropEvent);
+    });
+
+    expect(mockOnUploadFiles.mock.calls.length + secondOnUploadFiles.mock.calls.length).toBe(1);
+    expect(first.result.current).toBe(false);
+    expect(second.result.current).toBe(false);
+  });
 });
 
 describe('getContainer', () => {
