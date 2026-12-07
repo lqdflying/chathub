@@ -563,12 +563,14 @@
   "updateAgent": "Update Assistant Information",
   "upload": {
     "action": {
+      "clipboardImage": "Paste Image from Clipboard",
       "fileUpload": "Upload File",
       "folderUpload": "Upload Folder",
       "imageDisabled": "The current model does not support visual recognition. Please switch models to use this feature.",
       "imageUpload": "Upload Image",
       "tooltip": "Upload"
     },
+    "clipboardEmpty": "No image found in the clipboard.",
     "preview": {
       "prepareTasks": "Preparing chunks...",
       "status": {

@@ -2,7 +2,7 @@ import { validateVideoFileSize } from '@lobechat/utils/client';
 import { MenuProps, Tooltip } from '@lobehub/ui';
 import { Upload } from 'antd';
 import { css, cx } from 'antd-style';
-import { FileUp, FolderUp, ImageUp, Paperclip } from 'lucide-react';
+import { ClipboardPaste, FileUp, FolderUp, ImageUp, Paperclip } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -11,8 +11,10 @@ import { useModelSupportVision } from '@/hooks/useModelSupportVision';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 import { useFileStore } from '@/store/file';
+import { useServerConfigStore } from '@/store/serverConfig';
 
 import Action from '../components/Action';
+import { readClipboardImages } from './readClipboardImages';
 
 const hotArea = css`
   &::before {
@@ -32,6 +34,25 @@ const FileUpload = memo(() => {
   const provider = useAgentStore(agentSelectors.currentAgentModelProvider);
 
   const canUploadImage = useModelSupportVision(model, provider);
+  const mobile = useServerConfigStore((s) => s.isMobile);
+  const canReadClipboard = typeof navigator !== 'undefined' && !!navigator.clipboard?.read;
+
+  const pasteClipboardImage = async () => {
+    let files: File[];
+    try {
+      files = await readClipboardImages();
+    } catch {
+      // the user dismissed the browser's paste prompt or denied clipboard access
+      return;
+    }
+
+    if (files.length === 0) {
+      message.info(t('upload.clipboardEmpty'));
+      return;
+    }
+
+    await upload(files);
+  };
 
   const items: MenuProps['items'] = [
     {
@@ -120,6 +141,17 @@ const FileUpload = memo(() => {
         </Upload>
       ),
     },
+    ...(mobile && canReadClipboard
+      ? [
+          {
+            disabled: !canUploadImage,
+            icon: ClipboardPaste,
+            key: 'paste-clipboard-image',
+            label: t('upload.action.clipboardImage'),
+            onClick: pasteClipboardImage,
+          },
+        ]
+      : []),
   ];
 
   return (

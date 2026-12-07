@@ -6,6 +6,7 @@ import { TextAreaRef } from 'antd/es/input/TextArea';
 import { memo, useRef, useState } from 'react';
 import { Flexbox } from 'react-layout-kit';
 
+import DragUpload from '@/components/DragUpload';
 import { ActionKeys } from '@/features/ChatInput/ActionBar/config';
 import { MOBILE_CHAT_LEFT_ACTIONS } from '@/features/ChatInput/ActionBar/presets';
 import { useClearPastedTextsOnChatChange } from '@/features/ChatInput/pastedText';
@@ -13,6 +14,7 @@ import PastedTextList from '@/features/ChatInput/pastedText/PastedTextList';
 import { useInitAgentConfig } from '@/hooks/useInitAgentConfig';
 import { useChatStore } from '@/store/chat';
 import { aiChatSelectors, chatSelectors } from '@/store/chat/selectors';
+import { useFileStore } from '@/store/file';
 
 import ActionBar from './ActionBar';
 import Files from './Files';
@@ -37,46 +39,51 @@ const MobileChatInput = memo(() => {
     s.updateInputMessage,
     s.stopGenerateMessage,
   ]);
+  const uploadChatFiles = useFileStore((s) => s.uploadChatFiles);
 
   return (
-    <InputArea
-      expand={expand}
-      onInput={onInput}
-      onSend={() => {
-        setExpand(false);
+    <>
+      {/* kept out of topAddons: they render twice when expanded, so each paste would upload twice */}
+      <DragUpload onUploadFiles={uploadChatFiles} />
+      <InputArea
+        expand={expand}
+        onInput={onInput}
+        onSend={() => {
+          setExpand(false);
 
-        sendMessage();
-      }}
-      pastedAddons={<PastedTextList />}
-      ref={ref}
-      setExpand={setExpand}
-      style={{
-        background: theme.colorBgContainer,
-        top: expand ? 0 : undefined,
-        width: '100%',
-        zIndex: 101,
-      }}
-      textAreaRightAddons={
-        <SendButton disabled={!canSend} loading={loading} onSend={sendMessage} onStop={onStop} />
-      }
-      topAddons={
-        isLoading ? (
-          <Flexbox paddingInline={8}>
-            <Skeleton.Button active block size={'small'} />
-          </Flexbox>
-        ) : (
-          <>
-            <Files />
-            <ActionBar
-              leftActions={MOBILE_CHAT_LEFT_ACTIONS}
-              padding={'0 8px'}
-              rightActions={defaultRightActions}
-            />
-          </>
-        )
-      }
-      value={value}
-    />
+          sendMessage();
+        }}
+        pastedAddons={<PastedTextList />}
+        ref={ref}
+        setExpand={setExpand}
+        style={{
+          background: theme.colorBgContainer,
+          top: expand ? 0 : undefined,
+          width: '100%',
+          zIndex: 101,
+        }}
+        textAreaRightAddons={
+          <SendButton disabled={!canSend} loading={loading} onSend={sendMessage} onStop={onStop} />
+        }
+        topAddons={
+          isLoading ? (
+            <Flexbox paddingInline={8}>
+              <Skeleton.Button active block size={'small'} />
+            </Flexbox>
+          ) : (
+            <>
+              <Files />
+              <ActionBar
+                leftActions={MOBILE_CHAT_LEFT_ACTIONS}
+                padding={'0 8px'}
+                rightActions={defaultRightActions}
+              />
+            </>
+          )
+        }
+        value={value}
+      />
+    </>
   );
 });
 
