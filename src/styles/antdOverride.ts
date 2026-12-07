@@ -40,6 +40,28 @@ export default ({ token }: { prefixCls: string; token: Theme }) => css`
   }
 
   /*
+   * The scrim above follows the theme, but antd and @lobehub/ui draw the
+   * lightbox close button, arrows and toolbar in white. A dark backing keeps
+   * them visible on the light-theme scrim.
+   */
+  .${token.prefixCls}-image-preview-close,
+    .${token.prefixCls}-image-preview-switch-left,
+    .${token.prefixCls}-image-preview-switch-right,
+    .${token.prefixCls}-image-preview-footer
+    > :not(.${token.prefixCls}-image-preview-progress) {
+    background: ${rgba('#000', 0.6)} !important;
+  }
+
+  .${token.prefixCls}-image-preview-progress {
+    color: ${token.colorText};
+  }
+
+  /* viewport-fit=cover puts the page under the phone status bar, so the close button moves below it */
+  .${token.prefixCls}-image-preview-operations-wrapper .${token.prefixCls}-image-preview-close {
+    inset-block-start: max(${token.marginXL}px, env(safe-area-inset-top) + ${token.marginXS}px);
+  }
+
+  /*
    * Settings switches: only the control toggles — not the full row label.
    * Ant Design associates horizontal Form.Item labels with the switch input.
    * Keep native Form.Item tooltips (.ant-form-item-tooltip) interactive and
