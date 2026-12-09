@@ -52,6 +52,8 @@ const sanitizeMinimaxVisionMessages = (messages: any[]) =>
 /** Exported for unit tests — MiniMax OpenAI-compatible `/v1/chat/completions` body. */
 export const buildMinimaxOpenAIChatPayload = (payload: ChatStreamPayload) => {
   const { max_tokens, messages, temperature, tools, top_p, ...params } = payload;
+  const isMinimaxM4 = payload.model === 'MiniMax-M4';
+  const { thinking, ...paramsWithoutThinking } = params;
 
   // Interleaved thinking, then drop OpenAI-only vision `detail` values.
   const processedMessages = sanitizeMinimaxVisionMessages(
@@ -102,10 +104,11 @@ export const buildMinimaxOpenAIChatPayload = (payload: ChatStreamPayload) => {
       ? undefined
       : resolvedParams.temperature;
 
-  const reasoning_split = payload.reasoning_split !== false;
+  // M4 forces adaptive thinking and rejects reasoning_split=false.
+  const reasoning_split = isMinimaxM4 || payload.reasoning_split !== false;
 
   return {
-    ...params,
+    ...(isMinimaxM4 && thinking?.type === 'disabled' ? paramsWithoutThinking : params),
     max_tokens: resolvedParams.max_tokens,
     messages: processedMessages,
     reasoning_split,

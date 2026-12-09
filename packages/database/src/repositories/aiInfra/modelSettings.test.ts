@@ -90,16 +90,29 @@ describe('injectModelSettings', () => {
     });
   });
 
-  it('injects MiniMax reasoning_split controls for fetched M-series models', () => {
+  it.each(['MiniMax-M3', 'MiniMax-M2.7'])(
+    'injects MiniMax reasoning_split controls for fetched %s',
+    (modelId) => {
+      const model = injectModelSettings('minimax', {
+        abilities: { functionCall: true, reasoning: true, video: true, vision: true },
+        id: modelId,
+        type: 'chat',
+      });
+
+      expect(model.settings).toEqual({
+        extendParams: ['minimaxReasoningSplit'],
+      });
+    },
+  );
+
+  it('does not infer MiniMax reasoning_split for fetched M4', () => {
     const model = injectModelSettings('minimax', {
       abilities: { functionCall: true, reasoning: true, video: true, vision: true },
-      id: 'MiniMax-M3',
+      id: 'MiniMax-M4',
       type: 'chat',
     });
 
-    expect(model.settings).toEqual({
-      extendParams: ['minimaxReasoningSplit'],
-    });
+    expect(model.settings).toBeUndefined();
   });
 
   it('injects Xiaomi MiMo enableReasoning for fetched V2.5 and V2.6 models', () => {

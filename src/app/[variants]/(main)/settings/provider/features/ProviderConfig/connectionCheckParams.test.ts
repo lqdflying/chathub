@@ -59,6 +59,15 @@ describe('connectionCheckParams', () => {
     },
   );
 
+  it('omits MiniMax-M4 thinking and keeps the JSON token-capped probe', () => {
+    const params = buildConnectionCheckParams('minimax', 'MiniMax-M4');
+
+    expect(params).not.toHaveProperty('thinking');
+    expect(params.responseMode).toBe('json');
+    expect(params.stream).toBe(false);
+    expect(params.max_tokens).toBe(CONNECTION_CHECK_MAX_TOKENS);
+  });
+
   it('disables MiniMax thinking for connectivity probes and leaves reasoning_split unset', () => {
     const params = buildConnectionCheckParams('minimax', 'MiniMax-M3');
 

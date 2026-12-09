@@ -129,6 +129,8 @@ const inferProviderExtendParams = (
 
   if (
     providerId === ModelProvider.Minimax &&
+    // M4 rejects reasoning_split=false, so it must not expose this toggle.
+    modelId !== 'minimax-m4' &&
     (modelId.includes('minimax-m') || item.abilities?.reasoning)
   ) {
     return ['minimaxReasoningSplit'];

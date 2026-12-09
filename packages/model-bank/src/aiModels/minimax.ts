@@ -10,6 +10,30 @@ const minimaxChatModels: AIChatModelCard[] = [
     },
     contextWindowTokens: 1_000_000,
     description:
+      'Frontier multimodal coding model with 1M context, forced adaptive reasoning, tool use, and image/video input.',
+    displayName: 'MiniMax M4',
+    enabled: true,
+    id: 'MiniMax-M4',
+    maxOutput: 131_072,
+    pricing: {
+      units: [
+        { name: 'textInput', rate: 0.8, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.05, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 3.1, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-12-03',
+    type: 'chat',
+  },
+  {
+    abilities: {
+      functionCall: true,
+      reasoning: true,
+      video: true,
+      vision: true,
+    },
+    contextWindowTokens: 1_000_000,
+    description:
       'Native multimodal Frontier Coding model with 1M context for agent reasoning, tool use, coding, long context, image input, and video input.',
     displayName: 'MiniMax M3',
     enabled: true,

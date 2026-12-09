@@ -83,6 +83,9 @@ export const buildConnectionCheckParams = (provider: string, model: string) => {
       };
     }
     case 'minimax':
+      // M4 forces adaptive thinking and rejects thinking.type=disabled.
+      if (model === 'MiniMax-M4') return cappedBase;
+
       // MiniMax-M3 thinking is on by default when `thinking` is omitted.
       // `reasoning_split` only changes output format (content <think> tags vs
       // reasoning_content) — it does NOT disable thinking. The old probe set
