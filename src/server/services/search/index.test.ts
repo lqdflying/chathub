@@ -1,3 +1,4 @@
+// @vitest-environment node
 import type { SearchParams } from '@lobechat/types';
 import { Crawler } from '@lobechat/web-crawler';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

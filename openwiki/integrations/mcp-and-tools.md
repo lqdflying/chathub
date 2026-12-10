@@ -340,8 +340,10 @@ which runs inside a chat request.
   it and no URL rule matches.
 - **Key**: both read the server `DEEPSEEK_API_KEY`. The value may be a
   comma-separated pool: Search picks a key through `apiKeyManager.pick`
-  (`API_KEY_SELECT_MODE`); the crawler package cannot import the app alias and
-  uses the first key. A key a user saved in Settings is not used.
+  (`API_KEY_SELECT_MODE`); the crawler package cannot import the app alias,
+  trims empty pool segments itself, and applies the same `API_KEY_SELECT_MODE`
+  rule: random by default, rotating in `turn` mode. A key a user saved in
+  Settings is not used.
 - **Endpoint**: fixed at `https://api.deepseek.com`. `DEEPSEEK_PROXY_URL` does
   not apply.
 - **Per-request crawler override**: the `crawlPages` input enum in

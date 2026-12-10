@@ -48,8 +48,10 @@ export const deepseek: CrawlImpl = async (url) => {
     throw new Error(INVALID_URL_MESSAGE);
   }
 
+  const normalizedUrl = parsedUrl.href;
+
   if (
-    url.length > MAX_URL_LENGTH ||
+    normalizedUrl.length > MAX_URL_LENGTH ||
     !['http:', 'https:'].includes(parsedUrl.protocol) ||
     !parsedUrl.host ||
     parsedUrl.username ||
@@ -64,7 +66,7 @@ export const deepseek: CrawlImpl = async (url) => {
 
   try {
     res = await fetch('https://api.deepseek.com/v1/tools/fetch', {
-      body: JSON.stringify({ url }),
+      body: JSON.stringify({ url: normalizedUrl }),
       headers: {
         'Authorization': !apiKey ? '' : `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
@@ -118,6 +120,6 @@ export const deepseek: CrawlImpl = async (url) => {
     length: data.content.length,
     siteName: parsedUrl.hostname,
     title: data.title || parsedUrl.hostname,
-    url,
+    url: normalizedUrl,
   } satisfies CrawlSuccessResult;
 };

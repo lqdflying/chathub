@@ -32,6 +32,10 @@ describe('deepseek crawler', () => {
     { name: 'a username and password', url: 'https://user:password@example.com/article' },
     { name: 'a password without a username', url: 'https://:password@example.com/article' },
     { name: 'a URL over 8192 characters', url: `https://example.com/${'a'.repeat(8173)}` },
+    {
+      name: 'a normalized URL over 8192 characters',
+      url: `https://example.com/${'a'.repeat(8170)} x`,
+    },
   ])('rejects $name without fetching', async ({ url }) => {
     const fetchMock = mockFetch({ json: async () => ({ content, title: '' }), ok: true });
 
@@ -73,6 +77,22 @@ describe('deepseek crawler', () => {
       title: 'Example article',
       url: 'https://example.com/article',
     });
+  });
+
+  it('normalizes the URL before posting and returning it', async () => {
+    const fetchMock = mockFetch({
+      json: async () => ({ content, title: 'Example article' }),
+      ok: true,
+    });
+
+    const result = await deepseek(String.raw`https://example.com\@evil.com`, {
+      filterOptions: {},
+    });
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      url: 'https://example.com/@evil.com',
+    });
+    expect(result?.url).toBe('https://example.com/@evil.com');
   });
 
   it('selects a key randomly by default', async () => {
