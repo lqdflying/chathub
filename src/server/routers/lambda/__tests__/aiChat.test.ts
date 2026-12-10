@@ -99,7 +99,16 @@ describe('aiChatRouter', () => {
   it('should create a topic and user message while reserving the assistant id', async () => {
     const mockCreateTopic = vi.fn().mockResolvedValue({ id: 't1' });
     const mockCreateMessage = vi.fn().mockResolvedValueOnce({ id: 'm-user' });
-    const mockGet = vi.fn().mockResolvedValue({ messages: [{ id: 'm-user' }], topics: [{}] });
+    const toolMessage = {
+      content: 'full crawled page body',
+      id: 'tool-1',
+      metadata: { serverExecuted: true, serverToolSuccess: true },
+      role: 'tool',
+    };
+    const mockGet = vi.fn().mockResolvedValue({
+      messages: [{ id: 'm-user' }, toolMessage],
+      topics: [{}],
+    });
 
     vi.mocked(TopicModel).mockImplementation(() => ({ create: mockCreateTopic }) as any);
     vi.mocked(MessageModel).mockImplementation(() => ({ create: mockCreateMessage }) as any);
@@ -138,7 +147,12 @@ describe('aiChatRouter', () => {
     expect(res.userMessageId).toBe('m-user');
     expect(res.isCreateNewTopic).toBe(true);
     expect(res.topicId).toBe('t1');
-    expect(res.messages?.length).toBe(1);
+    expect(res.messages?.length).toBe(2);
+    expect(res.messages?.[1]).toMatchObject({
+      content: '',
+      pluginState: { success: true },
+    });
+    expect(toolMessage.content).toBe('full crawled page body');
     expect(res.topics?.length).toBe(1);
   });
 
@@ -490,7 +504,13 @@ describe('aiChatRouter', () => {
       id === parentMessage.id ? parentMessage : undefined,
     );
     const mockCreateMessage = vi.fn().mockResolvedValue({ id: 'msg_1234567890ABCD' });
-    const messages = [{ id: 'm-user' }, { id: 'msg_1234567890ABCD' }];
+    const toolMessage = {
+      content: 'full crawled page body',
+      id: 'tool-1',
+      metadata: { serverExecuted: true, serverToolSuccess: true },
+      role: 'tool',
+    };
+    const messages = [{ id: 'm-user' }, { id: 'msg_1234567890ABCD' }, toolMessage];
     const mockGet = vi.fn().mockResolvedValue({ messages });
 
     vi.mocked(MessageModel).mockImplementation(
@@ -521,7 +541,12 @@ describe('aiChatRouter', () => {
       }),
       'msg_1234567890ABCD',
     );
-    expect(result.messages).toEqual(messages);
+    expect(result.messages).toEqual([
+      { id: 'm-user' },
+      { id: 'msg_1234567890ABCD' },
+      { ...toolMessage, content: '', pluginState: { success: true } },
+    ]);
+    expect(toolMessage.content).toBe('full crawled page body');
   });
 
   it('creates an assistant placeholder when request and parent IDs are JSON/SQL null', async () => {

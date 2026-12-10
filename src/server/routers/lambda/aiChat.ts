@@ -28,6 +28,7 @@ import { ConversationGenerationService } from '@/server/services/conversationGen
 import { findUnsupportedConversationTool } from '@/server/services/conversationGeneration/tools';
 import { withConversationWriteLockOrThrow } from '@/server/services/conversationWriteLock';
 import { FileService } from '@/server/services/file';
+import { sanitizeServerToolMessagesForClient } from '@/server/services/serverToolMessage';
 import { contextExportRedactions, sanitizeContextExportValue } from '@/services/chat/contextExport';
 import { getXorPayload } from '@/utils/server';
 
@@ -123,7 +124,9 @@ export const aiChatRouter = router({
         topicId,
       });
 
-      return { messages } as CreateAssistantMessageServerResponse;
+      return {
+        messages: sanitizeServerToolMessagesForClient(messages),
+      } as CreateAssistantMessageServerResponse;
     }),
 
   outputJSON: aiChatProcedure.input(StructureOutputSchema).mutation(async ({ input }) => {
@@ -451,7 +454,7 @@ export const aiChatRouter = router({
         deferReason,
         deferredToolName,
         isCreateNewTopic: writeResult.isCreateNewTopic,
-        messages,
+        messages: sanitizeServerToolMessagesForClient(messages),
         operation: writeResult.operation,
         operationId: writeResult.operationId,
         topicId: writeResult.topicId,

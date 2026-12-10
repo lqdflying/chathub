@@ -68,5 +68,7 @@ export interface ModelPerformance {
 export interface MessageMetadata extends ModelUsage, ModelPerformance {
   /** Marks tool messages executed by the server so clients receive status only. */
   serverExecuted?: boolean;
+  /** Finished server-tool outcome for message reads that do not join plugin state. */
+  serverToolSuccess?: boolean;
   skills?: SkillMessageMetadata;
 }

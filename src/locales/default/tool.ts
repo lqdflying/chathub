@@ -125,6 +125,7 @@ export default {
   },
   serverTool: {
     failed: '失败。',
+    running: '处理中...',
     success: '已成功完成。',
   },
   skillLoader: {

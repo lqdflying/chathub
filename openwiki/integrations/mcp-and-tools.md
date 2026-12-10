@@ -345,7 +345,8 @@ which runs inside a chat request.
   model context. The generic tool renderer shows only a success or failure line;
   browser-run tools such as DALL·E keep their artifact UI. HTTP MCP rows are
   marked when the server creates them; older MCP rows are recognized by their
-  `chathubMcpResultRecovery` state.
+  `chathubMcpResultRecovery` state. Finished rows also persist
+  `metadata.serverToolSuccess` for message reads that do not join plugin state.
 - **Key**: both read the server `DEEPSEEK_API_KEY`. The value may be a
   comma-separated pool: Search picks a key through `apiKeyManager.pick`
   (`API_KEY_SELECT_MODE`); the crawler package cannot import the app alias,

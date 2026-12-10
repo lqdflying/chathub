@@ -124,6 +124,7 @@
   },
   "serverTool": {
     "failed": "Failed.",
+    "running": "Processing...",
     "success": "Completed successfully."
   },
   "skillLoader": {

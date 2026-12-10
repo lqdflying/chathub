@@ -361,6 +361,9 @@ describe('executeConversationToolStep', () => {
     expect(messageMocks.create).toHaveBeenCalledWith(
       expect.objectContaining({ metadata: { serverExecuted: true } }),
     );
+    expect(messageMocks.updatePluginState).toHaveBeenCalledWith('tool-message-1', {
+      success: false,
+    });
     expect(messageMocks.updatePluginError).toHaveBeenCalledWith(
       'tool-message-1',
       expect.objectContaining({ type: 'ToolExecutionError' }),
@@ -413,6 +416,28 @@ describe('executeConversationToolStep', () => {
     expect(JSON.parse(result.content)).toEqual({ exitCode: 2, stdout: '', success: false });
     expect(sandboxMocks.invokeSandboxTool).toHaveBeenCalledWith(
       expect.objectContaining({ apiName: 'runCommand', args: { command: 'git status' } }),
+    );
+  });
+
+  it('persists success for a no-state Sandbox result', async () => {
+    await executeConversationToolStep({
+      assistantMessage,
+      attempt: 1,
+      db: {} as any,
+      operationId: 'operation-1',
+      payload: payload({
+        apiName: 'runPython',
+        arguments: '{"code":"print(1)"}',
+        identifier: 'lobe-code-interpreter',
+      }),
+      userId: 'user-1',
+    });
+
+    expect(messageMocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: { serverExecuted: true, serverToolSuccess: true },
+        pluginState: { success: true },
+      }),
     );
   });
 
@@ -512,6 +537,8 @@ describe('executeConversationToolStep', () => {
   });
 
   it('keeps browsing after a failed web search and stores the tool message id', async () => {
+    searchMocks.search.mockResolvedValue({ content: '{"error":"search failed"}', success: false });
+
     const result = await executeConversationToolStep({
       assistantMessage,
       attempt: 1,
@@ -532,7 +559,8 @@ describe('executeConversationToolStep', () => {
     expect(messageMocks.create).toHaveBeenCalledWith(
       expect.objectContaining({
         content: '{"error":"search failed"}',
-        metadata: { serverExecuted: true },
+        metadata: { serverExecuted: true, serverToolSuccess: false },
+        pluginState: { success: false },
         sessionId: 'session-1',
         tool_call_id: 'tool-call-1',
       }),
@@ -584,6 +612,7 @@ describe('executeConversationToolStep', () => {
     );
     expect(messageMocks.updateMetadata).toHaveBeenCalledWith('tool-message-existing', {
       serverExecuted: true,
+      serverToolSuccess: false,
     });
   });
 

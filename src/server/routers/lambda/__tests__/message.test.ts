@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { MessageModel } from '@/database/models/message';
 import { FileService } from '@/server/services/file';
-import { WebBrowsingManifest } from '@/tools/web-browsing';
 
 import { messageRouter } from '../message';
 
@@ -101,17 +100,14 @@ describe('messageRouter', () => {
     expect(result).toEqual(groupMessage);
   });
 
-  it('strips web-browsing content from single-message reads', async () => {
-    const webBrowsingMessage = {
-      content: 'full page content',
-      id: 'web-tool-1',
-      plugin: { identifier: WebBrowsingManifest.identifier },
-      pluginState: {
-        results: [{ data: { content: 'full page content' }, originalUrl: 'https://example.com' }],
-      },
+  it('strips server-tool content from findById-shaped rows without a plugin join', async () => {
+    const serverToolMessage = {
+      content: 'full tool output',
+      id: 'server-tool-1',
+      metadata: { serverExecuted: true, serverToolSuccess: true },
       role: 'tool',
     };
-    const mockFindById = vi.fn().mockResolvedValue(webBrowsingMessage);
+    const mockFindById = vi.fn().mockResolvedValue(serverToolMessage);
     vi.mocked(MessageModel).mockImplementation(() => ({ findById: mockFindById }) as any);
     vi.mocked(FileService).mockImplementation(() => ({}) as any);
 
@@ -119,11 +115,11 @@ describe('messageRouter', () => {
       clerkAuth: { userId: 'user1' },
       userId: 'user1',
     } as never);
-    const result = await caller.getMessageById({ id: 'web-tool-1' });
+    const result = await caller.getMessageById({ id: 'server-tool-1' });
 
     expect(result).toMatchObject({
       content: '',
-      id: 'web-tool-1',
+      id: 'server-tool-1',
       pluginState: { success: true },
     });
   });

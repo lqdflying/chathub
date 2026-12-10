@@ -135,7 +135,17 @@ const persistConversationToolMessage = async ({
   const metadata =
     payload.identifier === DalleManifest.identifier
       ? result.metadata
-      : { ...result.metadata, serverExecuted: true };
+      : {
+          ...result.metadata,
+          serverExecuted: true,
+          serverToolSuccess: result.success !== false,
+        };
+  const pluginState =
+    result.state && typeof result.state === 'object'
+      ? (result.state as Record<string, any>)
+      : payload.identifier === DalleManifest.identifier
+        ? undefined
+        : { success: result.success !== false };
 
   if (existing?.id) {
     if (!result.messageId) {
@@ -143,10 +153,8 @@ const persistConversationToolMessage = async ({
         content: result.content,
         metadata,
       });
-      if (result.state && typeof result.state === 'object') {
-        await messageModel.updatePluginState(existing.id, result.state as Record<string, any>);
-      }
     }
+    if (pluginState) await messageModel.updatePluginState(existing.id, pluginState);
     if (metadata) await messageModel.updateMetadata(existing.id, metadata);
     return existing.id;
   }
@@ -157,10 +165,7 @@ const persistConversationToolMessage = async ({
     metadata,
     parentId: assistantMessage.id,
     plugin: payload,
-    pluginState:
-      result.state && typeof result.state === 'object'
-        ? (result.state as Record<string, any>)
-        : undefined,
+    pluginState,
     role: 'tool',
     sessionId: toPersistedConversationMessageSessionId(
       assistantMessage.sessionId,

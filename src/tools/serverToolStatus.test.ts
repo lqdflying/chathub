@@ -5,7 +5,7 @@ import { DalleManifest } from '@/tools/dalle';
 import { SandboxIdentifier } from '@/tools/sandbox/const';
 import { WebBrowsingManifest } from '@/tools/web-browsing';
 
-import { isServerExecutedToolMessage } from './serverToolStatus';
+import { isPendingServerToolMessage, isServerExecutedToolMessage } from './serverToolStatus';
 
 const message = (overrides: Partial<UIChatMessage> = {}) =>
   ({
@@ -20,6 +20,8 @@ const message = (overrides: Partial<UIChatMessage> = {}) =>
 describe('isServerExecutedToolMessage', () => {
   it('recognizes flagged server tools and legacy built-ins', () => {
     expect(isServerExecutedToolMessage(message())).toBe(true);
+    expect(isServerExecutedToolMessage(message({ plugin: undefined }))).toBe(true);
+    expect(isPendingServerToolMessage(message({ pluginState: undefined }))).toBe(true);
     expect(
       isServerExecutedToolMessage(
         message({ metadata: undefined, plugin: { identifier: WebBrowsingManifest.identifier } }),

@@ -30,6 +30,43 @@ describe('sanitizeServerToolMessageForClient', () => {
     expect(result.id).toBe('tool-1');
   });
 
+  it('uses persisted success when a finished tool has no plugin state', () => {
+    const result = sanitizeServerToolMessageForClient(
+      toolMessage({
+        content: '{"stdout":"ok","success":true}',
+        metadata: { serverExecuted: true, serverToolSuccess: true },
+        pluginState: undefined,
+      }),
+    );
+
+    expect(result.content).toBe('');
+    expect(result.pluginState).toEqual({ success: true });
+  });
+
+  it('sanitizes flagged rows that do not include a plugin join', () => {
+    const result = sanitizeServerToolMessageForClient(
+      toolMessage({
+        content: 'full crawled page body',
+        metadata: { serverExecuted: true, serverToolSuccess: true },
+        plugin: undefined,
+        pluginState: undefined,
+      }),
+    );
+
+    expect(result.content).toBe('');
+    expect(result.pluginState).toEqual({ success: true });
+  });
+
+  it('keeps an empty pending MCP row unsanitized', () => {
+    const pending = toolMessage({
+      content: '',
+      plugin: { identifier: 'mcp__example' },
+      pluginState: undefined,
+    });
+
+    expect(sanitizeServerToolMessageForClient(pending)).toBe(pending);
+  });
+
   it('sanitizes legacy built-in server tools without the metadata marker', () => {
     const result = sanitizeServerToolMessageForClient(
       toolMessage({
@@ -51,6 +88,17 @@ describe('sanitizeServerToolMessageForClient', () => {
 
     expect(result.content).toBe('');
     expect(result.pluginState).toEqual({ success: true });
+  });
+
+  it('honors a persisted failure even when plugin state is present', () => {
+    const result = sanitizeServerToolMessageForClient(
+      toolMessage({
+        metadata: { serverExecuted: true, serverToolSuccess: false },
+        pluginState: { results: [] },
+      }),
+    );
+
+    expect(result.pluginState).toEqual({ success: false });
   });
 
   it('strips error details and marks the tool failed', () => {

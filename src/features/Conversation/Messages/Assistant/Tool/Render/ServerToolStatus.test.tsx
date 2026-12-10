@@ -8,7 +8,11 @@ vi.stubGlobal('React', React);
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => (key === 'serverTool.success' ? 'Completed successfully.' : 'Failed.'),
+    t: (key: string) => {
+      if (key === 'serverTool.success') return 'Completed successfully.';
+      if (key === 'serverTool.running') return 'Processing...';
+      return 'Failed.';
+    },
   }),
 }));
 
@@ -16,6 +20,11 @@ describe('ServerToolStatus', () => {
   it('renders a compact success line', () => {
     render(<ServerToolStatus success />);
     expect(screen.getByText('Completed successfully.')).toBeTruthy();
+  });
+
+  it('renders a compact processing line', () => {
+    render(<ServerToolStatus loading />);
+    expect(screen.getByText('Processing...')).toBeTruthy();
   });
 
   it('renders a compact failure line', () => {

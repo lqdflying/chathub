@@ -14,14 +14,19 @@ const LEGACY_SERVER_TOOL_IDENTIFIERS = new Set([
 
 export const isServerExecutedToolMessage = (message: UIChatMessage) => {
   const identifier = message.plugin?.identifier;
-  if (!identifier || identifier === DalleManifest.identifier) return false;
+  if (identifier === DalleManifest.identifier) return false;
+  if (message.metadata?.serverExecuted === true) return true;
+  if (!identifier) return false;
 
   const pluginState = message.pluginState as { chathubMcpResultRecovery?: unknown } | undefined;
   if (pluginState?.chathubMcpResultRecovery) return true;
 
-  return (
-    message.metadata?.serverExecuted === true ||
-    LEGACY_SERVER_TOOL_IDENTIFIERS.has(identifier) ||
-    isSandboxToolIdentifier(identifier)
-  );
+  return LEGACY_SERVER_TOOL_IDENTIFIERS.has(identifier) || isSandboxToolIdentifier(identifier);
 };
+
+export const isPendingServerToolMessage = (message: UIChatMessage) =>
+  isServerExecutedToolMessage(message) &&
+  message.content === '' &&
+  !message.error &&
+  !message.pluginError &&
+  !message.pluginState;
