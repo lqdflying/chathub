@@ -123,6 +123,10 @@ export default {
     summaryTooltip: '总结当前内容',
     viewMoreResults: '查看更多 {{results}} 个结果',
   },
+  serverTool: {
+    failed: '失败。',
+    success: '已成功完成。',
+  },
   skillLoader: {
     loaded: '已加载技能：{{name}}',
   },
@@ -136,5 +140,11 @@ export default {
     formValidationFailed: '表单验证失败，请检查参数格式',
     keyRequired: '字段键不能为空',
     stringifyError: '无法序列化参数，请检查参数格式',
+  },
+  webBrowsing: {
+    failed: '在线搜索失败。',
+    reading: '正在读取页面...',
+    searching: '正在搜索...',
+    success: '在线搜索已成功完成。',
   },
 };

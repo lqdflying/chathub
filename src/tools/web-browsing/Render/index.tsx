@@ -1,56 +1,30 @@
-import {
-  BuiltinRenderProps,
-  CrawlMultiPagesQuery,
-  CrawlPluginState,
-  CrawlSinglePageQuery,
-  SearchContent,
-  SearchQuery,
-  UniformSearchResponse,
-} from '@lobechat/types';
+import { BuiltinRenderProps } from '@lobechat/types';
+import { Typography } from 'antd';
+import { CheckCircle2, XCircle } from 'lucide-react';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Flexbox } from 'react-layout-kit';
 
-import { WebBrowsingApiName } from '@/tools/web-browsing';
-import PageContent from '@/tools/web-browsing/Render/PageContent';
+import { isToolResultSuccessful } from '@/tools/status';
 
-import Search from './Search';
+const WebBrowsing = memo<BuiltinRenderProps>(({ pluginError, pluginState }) => {
+  const { t } = useTranslation('tool');
+  const success = isToolResultSuccessful(pluginState, pluginError);
+  const Icon = success ? CheckCircle2 : XCircle;
 
-const WebBrowsing = memo<BuiltinRenderProps<SearchContent[]>>(
-  ({ messageId, args, pluginState, pluginError, apiName }) => {
-    switch (apiName) {
-      case WebBrowsingApiName.search:
-      case 'searchWithSearXNG': {
-        return (
-          <Search
-            messageId={messageId}
-            pluginError={pluginError}
-            searchQuery={(args as SearchQuery) || {}}
-            searchResponse={pluginState as UniformSearchResponse}
-          />
-        );
-      }
-
-      case WebBrowsingApiName.crawlSinglePage: {
-        return (
-          <PageContent
-            messageId={messageId}
-            results={(pluginState as CrawlPluginState)?.results}
-            urls={[(args as CrawlSinglePageQuery)?.url]}
-          />
-        );
-      }
-
-      case WebBrowsingApiName.crawlMultiPages: {
-        return (
-          <PageContent
-            messageId={messageId}
-            results={(pluginState as CrawlPluginState)?.results}
-            urls={(args as CrawlMultiPagesQuery)?.urls}
-          />
-        );
-      }
-    }
-  },
-);
+  return (
+    <Flexbox align={'center'} gap={6} horizontal>
+      <Icon
+        aria-hidden
+        color={success ? 'var(--ant-color-success)' : 'var(--ant-color-error)'}
+        size={14}
+      />
+      <Typography.Text style={{ fontSize: 12 }} type={'secondary'}>
+        {t(success ? 'webBrowsing.success' : 'webBrowsing.failed')}
+      </Typography.Text>
+    </Flexbox>
+  );
+});
 
 WebBrowsing.displayName = 'WebBrowsing';
 

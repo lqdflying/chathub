@@ -2,12 +2,12 @@
 import type { ChatToolPayload, UIChatMessage } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { memoryEntryOriginKey } from '@/helpers/assistantMemory';
 import { ArtifactsManifest } from '@/tools/artifacts';
-import { SandboxIdentifier } from '@/tools/sandbox/const';
 import { DalleManifest } from '@/tools/dalle';
 import { MemoryApiName, MemoryManifest } from '@/tools/memory';
+import { SandboxIdentifier } from '@/tools/sandbox/const';
 import { WebBrowsingApiName, WebBrowsingManifest } from '@/tools/web-browsing';
-import { memoryEntryOriginKey } from '@/helpers/assistantMemory';
 
 import { executeConversationToolStep, findUnsupportedConversationTool } from './tools';
 
@@ -23,6 +23,7 @@ const messageMocks = vi.hoisted(() => ({
   persistMCPResult: vi.fn(),
   recoverPersistedMCPResult: vi.fn(),
   update: vi.fn(),
+  updateMetadata: vi.fn(),
   updatePluginError: vi.fn(),
   updatePluginState: vi.fn(),
 }));
@@ -51,6 +52,7 @@ vi.mock('@/database/models/message', () => ({
     persistMCPResult = messageMocks.persistMCPResult;
     recoverPersistedMCPResult = messageMocks.recoverPersistedMCPResult;
     update = messageMocks.update;
+    updateMetadata = messageMocks.updateMetadata;
     updatePluginError = messageMocks.updatePluginError;
     updatePluginState = messageMocks.updatePluginState;
   },
@@ -356,6 +358,9 @@ describe('executeConversationToolStep', () => {
       expect.stringMatching(/^mi_/),
       expect.stringContaining('remote tool failed'),
     );
+    expect(messageMocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({ metadata: { serverExecuted: true } }),
+    );
     expect(messageMocks.updatePluginError).toHaveBeenCalledWith(
       'tool-message-1',
       expect.objectContaining({ type: 'ToolExecutionError' }),
@@ -527,6 +532,7 @@ describe('executeConversationToolStep', () => {
     expect(messageMocks.create).toHaveBeenCalledWith(
       expect.objectContaining({
         content: '{"error":"search failed"}',
+        metadata: { serverExecuted: true },
         sessionId: 'session-1',
         tool_call_id: 'tool-call-1',
       }),
@@ -576,6 +582,9 @@ describe('executeConversationToolStep', () => {
       'tool-message-existing',
       expect.objectContaining({ content: '{"error":"search failed"}' }),
     );
+    expect(messageMocks.updateMetadata).toHaveBeenCalledWith('tool-message-existing', {
+      serverExecuted: true,
+    });
   });
 
   it('reuses a stable MCP invocation id across attempts so a pending fence can be stolen', async () => {

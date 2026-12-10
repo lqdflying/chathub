@@ -1,40 +1,25 @@
-import {
-  BuiltinPlaceholderProps,
-  CrawlMultiPagesQuery,
-  CrawlSinglePageQuery,
-  SearchQuery,
-} from '@lobechat/types';
-import { Skeleton } from 'antd';
+import { BuiltinPlaceholderProps } from '@lobechat/types';
+import { Spin, Typography } from 'antd';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Flexbox } from 'react-layout-kit';
 
 import { WebBrowsingApiName } from '@/tools/web-browsing';
 
-import PageContent from './PageContent';
-import { Search } from './Search';
+const Placeholder = memo<BuiltinPlaceholderProps>(({ apiName }) => {
+  const { t } = useTranslation('tool');
+  const searching = apiName === WebBrowsingApiName.search;
 
-const Placeholder = memo<BuiltinPlaceholderProps>(({ apiName, args }) => {
-  switch (apiName) {
-    case WebBrowsingApiName.search: {
-      const { query } = args as SearchQuery;
-      return <Search query={query} />;
-    }
-
-    case WebBrowsingApiName.crawlSinglePage: {
-      const { url } = args as CrawlSinglePageQuery;
-
-      return <PageContent urls={[url]} />;
-    }
-
-    case WebBrowsingApiName.crawlMultiPages: {
-      const { urls } = args as CrawlMultiPagesQuery;
-
-      return <PageContent urls={urls} />;
-    }
-
-    default: {
-      return <Skeleton.Button />;
-    }
-  }
+  return (
+    <Flexbox align={'center'} gap={6} horizontal>
+      <Spin size={'small'} />
+      <Typography.Text style={{ fontSize: 12 }} type={'secondary'}>
+        {t(searching ? 'webBrowsing.searching' : 'webBrowsing.reading')}
+      </Typography.Text>
+    </Flexbox>
+  );
 });
+
+Placeholder.displayName = 'WebBrowsingPlaceholder';
 
 export default Placeholder;

@@ -15,6 +15,10 @@ import {
 } from '@/server/services/conversationWriteLock';
 import { FileService } from '@/server/services/file';
 import { invalidateCompactionIfMutatedPrefix } from '@/server/services/memoryCompactionInvalidate';
+import {
+  sanitizeServerToolMessageForClient,
+  sanitizeServerToolMessagesForClient,
+} from '@/server/services/serverToolMessage';
 
 type ChatMessageList = UIChatMessage[];
 
@@ -143,7 +147,8 @@ export const messageRouter = router({
 
   // TODO: it will be removed in V2
   getAllMessages: messageProcedure.query(async ({ ctx }): Promise<ChatMessageList> => {
-    return ctx.messageModel.queryAll() as any;
+    const messages = (await ctx.messageModel.queryAll()) as unknown as UIChatMessage[];
+    return sanitizeServerToolMessagesForClient(messages);
   }),
 
   // TODO: it will be removed in V2
@@ -154,7 +159,10 @@ export const messageRouter = router({
       }),
     )
     .query(async ({ ctx, input }): Promise<ChatMessageList> => {
-      return ctx.messageModel.queryBySessionId(input.sessionId) as any;
+      const messages = (await ctx.messageModel.queryBySessionId(
+        input.sessionId,
+      )) as unknown as UIChatMessage[];
+      return sanitizeServerToolMessagesForClient(messages);
     }),
 
   getConversationVersion: messageProcedure.query(async ({ ctx }) => {
@@ -171,7 +179,8 @@ export const messageRouter = router({
   getMessageById: messageProcedure
     .input(z.object({ id: z.string() }))
     .query(async ({ input, ctx }) => {
-      return ctx.messageModel.findById(input.id);
+      const message = await ctx.messageModel.findById(input.id);
+      return message ? sanitizeServerToolMessageForClient(message as UIChatMessage) : message;
     }),
 
   // TODO: 未来这部分方法也需要使用 authedProcedure
@@ -192,9 +201,11 @@ export const messageRouter = router({
       const messageModel = new MessageModel(serverDB, ctx.userId);
       const fileService = new FileService(serverDB, ctx.userId);
 
-      return messageModel.query(input, {
+      const messages = await messageModel.query(input, {
         postProcessUrl: (path) => fileService.getUIFileUrl(path),
       });
+
+      return sanitizeServerToolMessagesForClient(messages as unknown as UIChatMessage[]);
     }),
 
   rankModels: messageProcedure.query(async ({ ctx }) => {
@@ -273,7 +284,10 @@ export const messageRouter = router({
   searchMessages: messageProcedure
     .input(z.object({ keywords: z.string() }))
     .query(async ({ input, ctx }) => {
-      return ctx.messageModel.queryByKeyword(input.keywords);
+      const messages = (await ctx.messageModel.queryByKeyword(
+        input.keywords,
+      )) as unknown as UIChatMessage[];
+      return sanitizeServerToolMessagesForClient(messages);
     }),
 
   update: messageProcedure

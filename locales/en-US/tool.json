@@ -122,6 +122,10 @@
     "summaryTooltip": "Summarize the current content",
     "viewMoreResults": "View {{results}} more results"
   },
+  "serverTool": {
+    "failed": "Failed.",
+    "success": "Completed successfully."
+  },
   "skillLoader": {
     "loaded": "Loaded skill: {{name}}"
   },
@@ -135,5 +139,11 @@
     "formValidationFailed": "Form validation failed, please check the parameter format",
     "keyRequired": "Field key cannot be empty",
     "stringifyError": "Unable to serialize parameters, please check the parameter format"
+  },
+  "webBrowsing": {
+    "failed": "Online search failed.",
+    "reading": "Reading pages...",
+    "searching": "Searching...",
+    "success": "Online search completed successfully."
   }
 }

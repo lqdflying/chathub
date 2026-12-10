@@ -15,11 +15,11 @@ import { PluginModel } from '@/database/models/plugin';
 import { SkillModel } from '@/database/models/skill';
 import { agents, agentsToSessions, messagePlugins, messages } from '@/database/schemas';
 import {
+  MEMORY_TAINT_WINDOW,
   appendFixedMemoryEntry,
   deleteFixedMemoryEntry,
   formatFixedMemoryEntries,
   isMemoryWriteTainted,
-  MEMORY_TAINT_WINDOW,
   mergeNewEntryOrigins,
   readAssistantMemory,
   readAssistantMemoryEntry,
@@ -132,23 +132,29 @@ const persistConversationToolMessage = async ({
   const existing = result.messageId
     ? { id: result.messageId }
     : await messageModel.findToolMessageByCall(assistantMessage.id, payload.id);
+  const metadata =
+    payload.identifier === DalleManifest.identifier
+      ? result.metadata
+      : { ...result.metadata, serverExecuted: true };
+
   if (existing?.id) {
     if (!result.messageId) {
       await messageModel.update(existing.id, {
         content: result.content,
-        metadata: result.metadata,
+        metadata,
       });
       if (result.state && typeof result.state === 'object') {
         await messageModel.updatePluginState(existing.id, result.state as Record<string, any>);
       }
     }
+    if (metadata) await messageModel.updateMetadata(existing.id, metadata);
     return existing.id;
   }
 
   const created = await messageModel.create({
     content: result.content,
     groupId: assistantMessage.groupId,
-    metadata: result.metadata,
+    metadata,
     parentId: assistantMessage.id,
     plugin: payload,
     pluginState:
@@ -473,7 +479,8 @@ export const invokeConversationTool = async ({
 
   const plugin = await new PluginModel(db, userId).findById(identifier);
   const mcp = plugin?.customParams?.mcp as
-    { auth?: any; headers?: Record<string, string>; type?: string; url?: string } | undefined;
+    | { auth?: any; headers?: Record<string, string>; type?: string; url?: string }
+    | undefined;
 
   if (mcp?.type === 'http' && mcp.url) {
     const invocationId = `mi_${inputHash}`;
@@ -486,6 +493,7 @@ export const invokeConversationTool = async ({
       (await messageModel.create({
         content: '',
         groupId: assistantMessage.groupId,
+        metadata: { serverExecuted: true },
         parentId: assistantMessage.id,
         plugin: payload,
         role: 'tool',

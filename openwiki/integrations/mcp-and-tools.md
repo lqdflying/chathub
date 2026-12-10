@@ -338,6 +338,14 @@ which runs inside a chat request.
   `content`. A 404 becomes `PageNotFoundError`. It is not in the default crawler
   list or in any URL rule, so the paid API runs only when `CRAWLER_IMPLS` names
   it and no URL rule matches.
+- **Client payloads**: `sanitizeServerToolMessageForClient` in
+  `src/server/services/serverToolMessage.ts` replaces completed server-executed
+  tool content and detailed state with an empty body and `{ success }` before
+  message reads return to the browser. Full content remains in the database for
+  model context. The generic tool renderer shows only a success or failure line;
+  browser-run tools such as DALL·E keep their artifact UI. HTTP MCP rows are
+  marked when the server creates them; older MCP rows are recognized by their
+  `chathubMcpResultRecovery` state.
 - **Key**: both read the server `DEEPSEEK_API_KEY`. The value may be a
   comma-separated pool: Search picks a key through `apiKeyManager.pick`
   (`API_KEY_SELECT_MODE`); the crawler package cannot import the app alias,

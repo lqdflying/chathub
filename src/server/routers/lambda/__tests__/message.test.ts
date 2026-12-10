@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { MessageModel } from '@/database/models/message';
 import { FileService } from '@/server/services/file';
+import { WebBrowsingManifest } from '@/tools/web-browsing';
 
 import { messageRouter } from '../message';
 
@@ -98,6 +99,33 @@ describe('messageRouter', () => {
     expect(modelConstructor).toHaveBeenCalledWith(expect.anything(), 'user1');
     expect(mockFindById).toHaveBeenCalledWith('msg-1');
     expect(result).toEqual(groupMessage);
+  });
+
+  it('strips web-browsing content from single-message reads', async () => {
+    const webBrowsingMessage = {
+      content: 'full page content',
+      id: 'web-tool-1',
+      plugin: { identifier: WebBrowsingManifest.identifier },
+      pluginState: {
+        results: [{ data: { content: 'full page content' }, originalUrl: 'https://example.com' }],
+      },
+      role: 'tool',
+    };
+    const mockFindById = vi.fn().mockResolvedValue(webBrowsingMessage);
+    vi.mocked(MessageModel).mockImplementation(() => ({ findById: mockFindById }) as any);
+    vi.mocked(FileService).mockImplementation(() => ({}) as any);
+
+    const caller = messageRouter.createCaller({
+      clerkAuth: { userId: 'user1' },
+      userId: 'user1',
+    } as never);
+    const result = await caller.getMessageById({ id: 'web-tool-1' });
+
+    expect(result).toMatchObject({
+      content: '',
+      id: 'web-tool-1',
+      pluginState: { success: true },
+    });
   });
 
   it('should handle count', async () => {
