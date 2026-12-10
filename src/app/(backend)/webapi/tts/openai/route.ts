@@ -10,7 +10,7 @@ import { createErrorResponse } from '@/utils/errorResponse';
 
 import { createOpenAIAudioClient } from '../../openaiAudio';
 
-export const runtime = 'edge';
+export const runtime = 'nodejs';
 
 export const preferredRegion = [
   'arn1',

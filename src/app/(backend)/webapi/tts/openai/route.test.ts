@@ -8,7 +8,7 @@ import { resolveWebApiAuthFromHeader } from '@/app/(backend)/middleware/auth/uti
 import { OAUTH_AUTHORIZED } from '@/const/auth';
 
 import { createOpenAIAudioClient } from '../../openaiAudio';
-import { POST } from './route';
+import { POST, runtime } from './route';
 
 vi.mock('@lobehub/tts/server', () => ({
   createOpenaiAudioSpeech: vi.fn(),
@@ -26,6 +26,10 @@ vi.mock('../../openaiAudio', () => ({
 describe('POST /webapi/tts/openai', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('uses the Node.js runtime for server-only auth dependencies', () => {
+    expect(runtime).toBe('nodejs');
   });
 
   it('rejects a forged OAuth marker before parsing input or creating an OpenAI client', async () => {
