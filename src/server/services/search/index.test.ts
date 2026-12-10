@@ -1,3 +1,4 @@
+import type { SearchParams } from '@lobechat/types';
 import { Crawler } from '@lobechat/web-crawler';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -23,6 +24,7 @@ describe('SearchService', () => {
   function createMockSearchImpl() {
     return {
       query: vi.fn(),
+      unsupportedSearchParams: undefined as ReadonlyArray<keyof SearchParams> | undefined,
     };
   }
 
@@ -95,6 +97,71 @@ describe('SearchService', () => {
   });
 
   describe('webSearch', () => {
+    it('should skip unsupported filters without duplicating the request', async () => {
+      const emptyResponse = {
+        costTime: 100,
+        query: 'test',
+        resultNumbers: 0,
+        results: [],
+      };
+      mockSearchImpl.unsupportedSearchParams = ['searchCategories', 'searchEngines'];
+      mockSearchImpl.query.mockResolvedValue(emptyResponse);
+
+      const result = await searchService.webSearch({
+        query: 'test',
+        searchCategories: ['general'],
+        searchEngines: ['google'],
+      });
+
+      expect(mockSearchImpl.query).toHaveBeenCalledTimes(1);
+      expect(result).toBe(emptyResponse);
+    });
+
+    it('should still remove a supported time range once', async () => {
+      const emptyResponse = {
+        costTime: 100,
+        query: 'test',
+        resultNumbers: 0,
+        results: [],
+      };
+      mockSearchImpl.unsupportedSearchParams = ['searchCategories', 'searchEngines'];
+      mockSearchImpl.query.mockResolvedValue(emptyResponse);
+
+      await searchService.webSearch({
+        query: 'test',
+        searchCategories: ['general'],
+        searchEngines: ['google'],
+        searchTimeRange: '1d',
+      });
+
+      expect(mockSearchImpl.query).toHaveBeenCalledTimes(2);
+      expect(mockSearchImpl.query).toHaveBeenNthCalledWith(1, 'test', {
+        searchCategories: ['general'],
+        searchEngines: ['google'],
+        searchTimeRange: '1d',
+      });
+      expect(mockSearchImpl.query).toHaveBeenNthCalledWith(2, 'test', undefined);
+    });
+
+    it('should not repeat an engines-only fallback', async () => {
+      const emptyResponse = {
+        costTime: 100,
+        query: 'test',
+        resultNumbers: 0,
+        results: [],
+      };
+      mockSearchImpl.query.mockResolvedValue(emptyResponse);
+
+      await searchService.webSearch({ query: 'test', searchEngines: ['google'] });
+
+      expect(mockSearchImpl.query).toHaveBeenCalledTimes(2);
+      expect(mockSearchImpl.query).toHaveBeenNthCalledWith(2, 'test', {
+        searchCategories: undefined,
+        searchEngines: undefined,
+        searchTimeRange: undefined,
+      });
+    });
+
     it('should return results on first attempt if results found', async () => {
       const mockResponse = {
         costTime: 100,

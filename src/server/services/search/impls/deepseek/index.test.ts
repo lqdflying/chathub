@@ -26,6 +26,80 @@ describe('DeepSeekImpl', () => {
     delete process.env.DEEPSEEK_API_KEY;
   });
 
+  it('rejects an empty query without fetching', async () => {
+    const fetchMock = mockFetch({ json: async () => ({ results: [] }), ok: true });
+
+    await expect(new DeepSeekImpl().query('')).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      message: 'Search query cannot be empty.',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects a whitespace-only query without fetching', async () => {
+    const fetchMock = mockFetch({ json: async () => ({ results: [] }), ok: true });
+
+    await expect(new DeepSeekImpl().query(' \n\t ')).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      message: 'Search query cannot be empty.',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('passes a 30-second timeout signal to fetch', async () => {
+    const controller = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
+    const fetchMock = mockFetch({ json: async () => ({ results: [] }), ok: true });
+
+    await new DeepSeekImpl().query('DeepSeek');
+
+    expect(timeout).toHaveBeenCalledWith(30_000);
+    expect(fetchMock.mock.calls[0][1].signal).toBe(controller.signal);
+  });
+
+  it('reports a clear timeout error', async () => {
+    const timeoutError = new Error('The operation timed out.');
+    timeoutError.name = 'TimeoutError';
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(timeoutError));
+
+    await expect(new DeepSeekImpl().query('DeepSeek')).rejects.toMatchObject({
+      code: 'TIMEOUT',
+      message: 'DeepSeek search request timed out.',
+    });
+  });
+
+  it('reports a timeout while reading the response body', async () => {
+    const timeoutError = new Error('The operation timed out.');
+    timeoutError.name = 'TimeoutError';
+    mockFetch({
+      json: async () => {
+        throw timeoutError;
+      },
+      ok: true,
+    });
+
+    await expect(new DeepSeekImpl().query('DeepSeek')).rejects.toMatchObject({
+      code: 'TIMEOUT',
+      message: 'DeepSeek search request timed out.',
+    });
+  });
+
+  it('keeps network failures as SERVICE_UNAVAILABLE', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')));
+
+    await expect(new DeepSeekImpl().query('DeepSeek')).rejects.toMatchObject({
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Failed to connect to DeepSeek.',
+    });
+  });
+
+  it('marks category and engine filters as unsupported', () => {
+    expect(new DeepSeekImpl().unsupportedSearchParams).toEqual([
+      'searchCategories',
+      'searchEngines',
+    ]);
+  });
+
   it('posts the query to the Search API and maps the results', async () => {
     const fetchMock = mockFetch({
       json: async () => ({

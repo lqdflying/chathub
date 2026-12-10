@@ -12,6 +12,7 @@ const log = debug('lobe-search:DeepSeek');
 
 // The API rejects a query longer than 128 Unicode characters.
 const MAX_QUERY_LENGTH = 128;
+const SEARCH_TIMEOUT_MS = 30_000;
 
 const timeRangeDays = {
   day: 1,
@@ -46,7 +47,16 @@ export class DeepSeekImpl implements SearchServiceImpl {
     return 'https://api.deepseek.com';
   }
 
+  readonly unsupportedSearchParams = ['searchCategories', 'searchEngines'] as const;
+
   async query(query: string, params: SearchParams = {}): Promise<UniformSearchResponse> {
+    if (!query.trim()) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'Search query cannot be empty.',
+      });
+    }
+
     log('Starting DeepSeek query with query: "%s", params: %o', query, params);
     const endpoint = urlJoin(this.baseUrl, '/v1/tools/search');
 
@@ -73,15 +83,19 @@ export class DeepSeekImpl implements SearchServiceImpl {
           'Content-Type': 'application/json',
         },
         method: 'POST',
+        signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
       });
       log('Received response with status: %d', response.status);
       costTime = Date.now() - startAt;
     } catch (error) {
       log.extend('error')('DeepSeek fetch error: %o', error);
+      const isTimeout = error instanceof Error && error.name === 'TimeoutError';
       throw new TRPCError({
         cause: error,
-        code: 'SERVICE_UNAVAILABLE',
-        message: 'Failed to connect to DeepSeek.',
+        code: isTimeout ? 'TIMEOUT' : 'SERVICE_UNAVAILABLE',
+        message: isTimeout
+          ? 'DeepSeek search request timed out.'
+          : 'Failed to connect to DeepSeek.',
       });
     }
 
@@ -125,10 +139,13 @@ export class DeepSeekImpl implements SearchServiceImpl {
       };
     } catch (error) {
       log.extend('error')('Error parsing DeepSeek response: %o', error);
+      const isTimeout = error instanceof Error && error.name === 'TimeoutError';
       throw new TRPCError({
         cause: error,
-        code: 'INTERNAL_SERVER_ERROR',
-        message: 'Failed to parse DeepSeek response.',
+        code: isTimeout ? 'TIMEOUT' : 'INTERNAL_SERVER_ERROR',
+        message: isTimeout
+          ? 'DeepSeek search request timed out.'
+          : 'Failed to parse DeepSeek response.',
       });
     }
   }

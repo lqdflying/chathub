@@ -55,24 +55,29 @@ export class SearchService {
   }
 
   async webSearch({ query, searchCategories, searchEngines, searchTimeRange }: SearchQuery) {
-    let data = await this.query(query, {
+    const supportsParam = (param: keyof SearchParams) =>
+      !this.searchImpl.unsupportedSearchParams?.includes(param);
+
+    let params: SearchParams = {
       searchCategories: searchCategories,
       searchEngines: searchEngines,
       searchTimeRange: searchTimeRange,
-    });
+    };
+    let data = await this.query(query, params);
 
-    // First retry: remove search engine restrictions if no results found
-    if (data.results.length === 0 && searchEngines && searchEngines?.length > 0) {
-      const paramsExcludeSearchEngines = {
-        searchCategories: searchCategories,
-        searchEngines: undefined,
-        searchTimeRange: searchTimeRange,
-      };
-      data = await this.query(query, paramsExcludeSearchEngines);
+    // First retry: remove search engine restrictions if the provider uses them.
+    if (data.results.length === 0 && searchEngines?.length && supportsParam('searchEngines')) {
+      params = { ...params, searchEngines: undefined };
+      data = await this.query(query, params);
     }
 
-    // Second retry: remove all restrictions if still no results found
-    if (data?.results.length === 0) {
+    // Second retry: remove the remaining supported restrictions.
+    const hasRemainingParams =
+      Boolean(params.searchCategories?.length && supportsParam('searchCategories')) ||
+      Boolean(params.searchEngines?.length && supportsParam('searchEngines')) ||
+      Boolean(params.searchTimeRange && supportsParam('searchTimeRange'));
+
+    if (data.results.length === 0 && hasRemainingParams) {
       data = await this.query(query);
     }
 
