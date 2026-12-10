@@ -80,6 +80,33 @@ export class MessageModel {
     this.db = db;
   }
 
+  private attachPluginData = async (rows: DBMessageItem[]) => {
+    const toolIds = rows.filter((row) => row.role === 'tool').map((row) => row.id);
+    if (toolIds.length === 0) return rows;
+
+    const plugins = await this.db.query.messagePlugins.findMany({
+      where: inArray(messagePlugins.id, toolIds),
+    });
+    const pluginsById = new Map(plugins.map((plugin) => [plugin.id, plugin]));
+
+    return rows.map((row) => {
+      const plugin = pluginsById.get(row.id);
+      if (!plugin) return row;
+
+      return {
+        ...row,
+        plugin: {
+          apiName: plugin.apiName,
+          arguments: plugin.arguments,
+          identifier: plugin.identifier,
+          type: plugin.type,
+        },
+        pluginError: plugin.error,
+        pluginState: plugin.state,
+      };
+    });
+  };
+
   // **************** Query *************** //
   query = async (
     {
@@ -311,7 +338,12 @@ export class MessageModel {
       where: and(eq(messages.id, id), eq(messages.userId, this.userId)),
     });
 
-    return message ? removeMessageOrder(message) : undefined;
+    if (!message) return undefined;
+
+    const [row] = await this.attachPluginData([
+      removeMessageOrder(message) as unknown as DBMessageItem,
+    ]);
+    return row;
   };
 
   findToolMessageByCall = async (parentId: string, toolCallId: string) => {
@@ -371,7 +403,8 @@ export class MessageModel {
       .orderBy(asc(messages.createdAt), asc(messages.messageOrder))
       .where(eq(messages.userId, this.userId));
 
-    return result.map(removeMessageOrder) as DBMessageItem[];
+    const rows = result.map(removeMessageOrder) as DBMessageItem[];
+    return this.attachPluginData(rows);
   };
 
   queryBySessionId = async (sessionId?: string | null) => {
@@ -380,7 +413,8 @@ export class MessageModel {
       where: and(eq(messages.userId, this.userId), this.matchSession(sessionId)),
     });
 
-    return result.map(removeMessageOrder) as DBMessageItem[];
+    const rows = result.map(removeMessageOrder) as DBMessageItem[];
+    return this.attachPluginData(rows);
   };
 
   queryByKeyword = async (keyword: string) => {
@@ -390,7 +424,8 @@ export class MessageModel {
       where: and(eq(messages.userId, this.userId), like(messages.content, `%${keyword}%`)),
     });
 
-    return result.map(removeMessageOrder) as DBMessageItem[];
+    const rows = result.map(removeMessageOrder) as DBMessageItem[];
+    return this.attachPluginData(rows);
   };
 
   /**

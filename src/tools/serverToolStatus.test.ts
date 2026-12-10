@@ -2,10 +2,16 @@ import { UIChatMessage } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import { DalleManifest } from '@/tools/dalle';
+import { MemoryManifest } from '@/tools/memory';
 import { SandboxIdentifier } from '@/tools/sandbox/const';
+import { SkillLoaderManifest } from '@/tools/skills';
 import { WebBrowsingManifest } from '@/tools/web-browsing';
 
-import { isPendingServerToolMessage, isServerExecutedToolMessage } from './serverToolStatus';
+import {
+  getServerToolSuccess,
+  isPendingServerToolMessage,
+  isServerExecutedToolMessage,
+} from './serverToolStatus';
 
 const message = (overrides: Partial<UIChatMessage> = {}) =>
   ({
@@ -22,6 +28,13 @@ describe('isServerExecutedToolMessage', () => {
     expect(isServerExecutedToolMessage(message())).toBe(true);
     expect(isServerExecutedToolMessage(message({ plugin: undefined }))).toBe(true);
     expect(isPendingServerToolMessage(message({ pluginState: undefined }))).toBe(true);
+    expect(
+      isPendingServerToolMessage(
+        message({
+          pluginState: { chathubMcpResultRecovery: { status: 'pending' } },
+        }),
+      ),
+    ).toBe(true);
     expect(
       isServerExecutedToolMessage(
         message({ metadata: undefined, plugin: { identifier: WebBrowsingManifest.identifier } }),
@@ -49,6 +62,59 @@ describe('isServerExecutedToolMessage', () => {
     expect(
       isServerExecutedToolMessage(
         message({ metadata: undefined, plugin: { identifier: 'browser-tool' } }),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('getServerToolSuccess', () => {
+  it('classifies historical Sandbox, memory, and skill results from content', () => {
+    expect(
+      getServerToolSuccess(
+        message({
+          content: '{"stdout":"ok","success":true}',
+          metadata: undefined,
+          plugin: { identifier: SandboxIdentifier },
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      getServerToolSuccess(
+        message({
+          content: '{"saved":true}',
+          metadata: undefined,
+          plugin: { identifier: MemoryManifest.identifier },
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      getServerToolSuccess(
+        message({
+          content: '{"status":"loaded"}',
+          metadata: undefined,
+          plugin: { identifier: SkillLoaderManifest.identifier },
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it('keeps historical failures and web-browsing errors failed', () => {
+    expect(
+      getServerToolSuccess(
+        message({
+          content: '{"success":false}',
+          metadata: undefined,
+          plugin: { identifier: SandboxIdentifier },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      getServerToolSuccess(
+        message({
+          content: 'DeepSeek request failed',
+          metadata: undefined,
+          plugin: { identifier: WebBrowsingManifest.identifier },
+        }),
       ),
     ).toBe(false);
   });

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { MessageModel } from '@/database/models/message';
 import { FileService } from '@/server/services/file';
+import { WebBrowsingManifest } from '@/tools/web-browsing';
 
 import { messageRouter } from '../message';
 
@@ -122,6 +123,26 @@ describe('messageRouter', () => {
       id: 'server-tool-1',
       pluginState: { success: true },
     });
+  });
+
+  it('strips legacy server-tool bodies when findById includes plugin identity', async () => {
+    const legacyToolMessage = {
+      content: 'full crawled page body',
+      id: 'legacy-web-tool-1',
+      plugin: { identifier: WebBrowsingManifest.identifier },
+      role: 'tool',
+    };
+    const mockFindById = vi.fn().mockResolvedValue(legacyToolMessage);
+    vi.mocked(MessageModel).mockImplementation(() => ({ findById: mockFindById }) as any);
+    vi.mocked(FileService).mockImplementation(() => ({}) as any);
+
+    const caller = messageRouter.createCaller({
+      clerkAuth: { userId: 'user1' },
+      userId: 'user1',
+    } as never);
+    const result = await caller.getMessageById({ id: 'legacy-web-tool-1' });
+
+    expect(result).toMatchObject({ content: '', id: 'legacy-web-tool-1' });
   });
 
   it('should handle count', async () => {

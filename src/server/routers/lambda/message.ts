@@ -180,7 +180,9 @@ export const messageRouter = router({
     .input(z.object({ id: z.string() }))
     .query(async ({ input, ctx }) => {
       const message = await ctx.messageModel.findById(input.id);
-      return message ? sanitizeServerToolMessageForClient(message as UIChatMessage) : message;
+      return message
+        ? sanitizeServerToolMessageForClient(message as unknown as UIChatMessage)
+        : message;
     }),
 
   // TODO: 未来这部分方法也需要使用 authedProcedure

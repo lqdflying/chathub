@@ -3,6 +3,7 @@ import { UIChatMessage } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import { DalleManifest } from '@/tools/dalle';
+import { SandboxIdentifier } from '@/tools/sandbox/const';
 import { WebBrowsingManifest } from '@/tools/web-browsing';
 
 import {
@@ -57,14 +58,58 @@ describe('sanitizeServerToolMessageForClient', () => {
     expect(result.pluginState).toEqual({ success: true });
   });
 
-  it('keeps an empty pending MCP row unsanitized', () => {
+  it('keeps an empty pending MCP row pending without exposing recovery state', () => {
     const pending = toolMessage({
       content: '',
       plugin: { identifier: 'mcp__example' },
       pluginState: undefined,
     });
+    const recovering = toolMessage({
+      content: '',
+      plugin: { identifier: 'mcp__example' },
+      pluginState: { chathubMcpResultRecovery: { status: 'pending' } },
+    });
 
-    expect(sanitizeServerToolMessageForClient(pending)).toBe(pending);
+    expect(sanitizeServerToolMessageForClient(pending)).toEqual(pending);
+    const result = sanitizeServerToolMessageForClient(recovering);
+    expect(result.content).toBe('');
+    expect(result.pluginState).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain('chathubMcpResultRecovery');
+  });
+
+  it('classifies historical no-state Sandbox results from content', () => {
+    const success = sanitizeServerToolMessageForClient(
+      toolMessage({
+        content: '{"stdout":"ok","success":true}',
+        metadata: undefined,
+        plugin: { identifier: SandboxIdentifier },
+        pluginState: undefined,
+      }),
+    );
+    const failure = sanitizeServerToolMessageForClient(
+      toolMessage({
+        content: '{"success":false}',
+        metadata: undefined,
+        plugin: { identifier: SandboxIdentifier },
+        pluginState: undefined,
+      }),
+    );
+
+    expect(success.pluginState).toEqual({ success: true });
+    expect(failure.pluginState).toEqual({ success: false });
+  });
+
+  it('keeps a historical web-browsing error failed', () => {
+    const result = sanitizeServerToolMessageForClient(
+      toolMessage({
+        content: 'DeepSeek request failed',
+        metadata: undefined,
+        plugin: { identifier: WebBrowsingManifest.identifier },
+        pluginState: undefined,
+      }),
+    );
+
+    expect(result.pluginState).toEqual({ success: false });
   });
 
   it('sanitizes legacy built-in server tools without the metadata marker', () => {

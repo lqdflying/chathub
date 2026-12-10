@@ -4,8 +4,11 @@ import { Suspense, memo } from 'react';
 
 import { useChatStore } from '@/store/chat';
 import { chatSelectors } from '@/store/chat/selectors';
-import { isPendingServerToolMessage, isServerExecutedToolMessage } from '@/tools/serverToolStatus';
-import { isToolResultSuccessful } from '@/tools/status';
+import {
+  getServerToolSuccess,
+  isPendingServerToolMessage,
+  isServerExecutedToolMessage,
+} from '@/tools/serverToolStatus';
 
 import CustomRender from './CustomRender';
 import ErrorResponse from './ErrorResponse';
@@ -42,16 +45,7 @@ const Render = memo<RenderProps>(
     if (isServerExecutedToolMessage(toolMessage)) {
       if (isPendingServerToolMessage(toolMessage)) return <ServerToolStatus loading />;
 
-      const success =
-        toolMessage.metadata?.serverToolSuccess === false
-          ? false
-          : toolMessage.pluginState
-            ? isToolResultSuccessful(
-                toolMessage.pluginState,
-                toolMessage.error ?? toolMessage.pluginError,
-              )
-            : toolMessage.metadata?.serverToolSuccess === true;
-      return <ServerToolStatus success={success} />;
+      return <ServerToolStatus success={getServerToolSuccess(toolMessage)} />;
     }
 
     if (!!toolMessage) {
