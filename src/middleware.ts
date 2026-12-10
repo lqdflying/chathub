@@ -27,6 +27,7 @@ const logClerk = debug('middleware:clerk');
 const OIDC_SESSION_HEADER = 'x-oidc-session-sync';
 
 export const config = {
+  runtime: 'nodejs',
   matcher: [
     // include any files in the api or trpc folders that might have an extension
     '/(api|trpc|webapi)(.*)',
@@ -204,7 +205,7 @@ const isProtectedRoute = createRouteMatcher([
   // ↓ cloud ↓
 ]);
 
-// Initialize an Edge compatible NextAuth middleware
+// Initialize the NextAuth middleware
 const nextAuthMiddleware = NextAuth.auth((req) => {
   logNextAuth('NextAuth middleware processing request: %s %s', req.method, req.url);
 

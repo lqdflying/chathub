@@ -88,6 +88,12 @@ const getCookieNames = (response: Response) =>
     .map((setCookieHeader) => setCookieHeader.slice(0, setCookieHeader.indexOf('=')));
 
 describe('Middleware route matching', () => {
+  it('uses the Node.js runtime for server-only auth dependencies', async () => {
+    const { config } = await import('./middleware');
+
+    expect(config.runtime).toBe('nodejs');
+  });
+
   it('matches Artifacts so its variant route is reachable', async () => {
     const { config } = await import('./middleware');
 
