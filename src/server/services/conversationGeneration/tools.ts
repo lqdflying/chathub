@@ -8,6 +8,7 @@ import type {
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, desc, eq } from 'drizzle-orm';
+import { ModelProvider } from 'model-bank';
 import { createHash } from 'node:crypto';
 
 import { ConversationGenerationModel } from '@/database/models/conversationGeneration';
@@ -826,7 +827,11 @@ export const findUnsupportedConversationTool = async ({
           userId,
         });
       } catch (error) {
-        if (error instanceof TRPCError && error.code === 'PRECONDITION_FAILED') {
+        if (
+          error instanceof TRPCError &&
+          error.code === 'PRECONDITION_FAILED' &&
+          imageGeneration.provider !== ModelProvider.OpenAIImage
+        ) {
           return {
             deferReason: 'fetch_on_client',
             identifier,

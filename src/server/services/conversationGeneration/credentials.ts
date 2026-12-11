@@ -142,6 +142,13 @@ export const resolveConversationRuntimePayload = async ({
   }
 
   const runtimeParams = getModelRuntimeParamsFromPayload(runtimeProvider, payload);
+  if (runtimeProvider === ModelProvider.OpenAIImage && !runtimeParams.apiKey?.trim()) {
+    throw new TRPCError({
+      code: 'PRECONDITION_FAILED',
+      message: 'OpenAI Image is not configured. Set OPENAIIMAGE_API_KEY to use it.',
+    });
+  }
+
   const hasCredential = payloadHasUserCredential(payload) || Boolean(runtimeParams.apiKey || runtimeParams.baseURL);
   if ((fetchOnClient || providerRuntime?.fetchOnClient) && !hasCredential) {
     throw new TRPCError({

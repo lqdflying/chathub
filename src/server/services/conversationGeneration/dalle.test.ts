@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { AsyncTaskErrorType, AsyncTaskStatus, AsyncTaskType } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ASYNC_TASK_TIMEOUT } from '@/database/models/asyncTask';
@@ -214,7 +215,10 @@ describe('durable Dalle orchestration', () => {
         chatImage: {
           items: Array.from({ length: 4 }, (_, index) => ({
             attempt: 0,
-            error: { errorType: AsyncTaskErrorType.ServerError },
+            error: {
+              errorType: AsyncTaskErrorType.ServerError,
+              message: 'No image generation model is configured for this user.',
+            },
             prompt: `prompt-${index}`,
             status: 'error',
             taskId: '',
@@ -230,7 +234,10 @@ describe('durable Dalle orchestration', () => {
     });
     expect(JSON.parse(result.content)).toEqual(
       Array.from({ length: 4 }, (_, index) => ({
-        error: { errorType: AsyncTaskErrorType.ServerError },
+        error: {
+          errorType: AsyncTaskErrorType.ServerError,
+          message: 'No image generation model is configured for this user.',
+        },
         prompt: `prompt-${index}`,
         status: 'error',
         taskAttempt: 0,
@@ -240,6 +247,35 @@ describe('durable Dalle orchestration', () => {
     expect(mocks.createMessage).not.toHaveBeenCalled();
     expect(mocks.createTask).not.toHaveBeenCalled();
     expect(mocks.resolvePayload).not.toHaveBeenCalled();
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
+
+  it('preserves a prepare-time TRPCError message on every compact error item', async () => {
+    const { db } = setup();
+    const message = 'OpenAI Image is not configured. Set OPENAIIMAGE_API_KEY to use it.';
+    mocks.resolveConfig.mockRejectedValue(new TRPCError({ code: 'PRECONDITION_FAILED', message }));
+
+    const result = await invoke(db, { payload: payload(2) });
+
+    expect(result.metadata?.chatImage).toMatchObject({
+      items: Array.from({ length: 2 }, (_, index) => ({
+        attempt: 0,
+        error: { errorType: AsyncTaskErrorType.ServerError, message },
+        prompt: `prompt-${index}`,
+        status: 'error',
+        taskId: '',
+      })),
+    });
+    expect(JSON.parse(result.content)).toMatchObject(
+      Array.from({ length: 2 }, (_, index) => ({
+        error: { errorType: AsyncTaskErrorType.ServerError, message },
+        prompt: `prompt-${index}`,
+        status: 'error',
+        taskAttempt: 0,
+        taskId: '',
+      })),
+    );
+    expect(mocks.createTask).not.toHaveBeenCalled();
     expect(mocks.execute).not.toHaveBeenCalled();
   });
 

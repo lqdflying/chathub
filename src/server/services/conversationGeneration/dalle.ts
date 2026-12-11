@@ -276,11 +276,15 @@ export const invokeDalleTool = async ({
   } catch (error) {
     if (signal?.aborted) throw error;
     const prompts = parsePrompts(payload);
+    const message = error instanceof Error ? error.message.slice(0, 500) : undefined;
     const metadata = toDalleInvocationMetadata(
       operationId,
       prompts.map((prompt) => ({
         attempt: 0,
-        error: { errorType: AsyncTaskErrorType.ServerError },
+        error: {
+          errorType: AsyncTaskErrorType.ServerError,
+          ...(message ? { message } : {}),
+        },
         prompt,
         status: 'error' as const,
         taskId: '',

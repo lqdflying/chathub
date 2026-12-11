@@ -889,6 +889,27 @@ describe('findUnsupportedConversationTool', () => {
     });
   });
 
+  it('rethrows a missing managed OpenAI Image key instead of deferring to the browser', async () => {
+    const error = new TRPCError({
+      code: 'PRECONDITION_FAILED',
+      message: 'OpenAI Image is not configured. Set OPENAIIMAGE_API_KEY to use it.',
+    });
+    imageMocks.resolvePayload.mockRejectedValueOnce(error);
+
+    await expect(
+      findUnsupportedConversationTool({
+        config: {
+          imageGeneration: { model: 'gpt-image-2', parameters: {}, provider: 'openaiimage' },
+          model: 'model-1',
+          plugins: [DalleManifest.identifier],
+          provider: 'provider-1',
+        },
+        db: {} as any,
+        userId: 'user-1',
+      }),
+    ).rejects.toBe(error);
+  });
+
   it('allows the code interpreter on enqueue for the sidecar runtime', async () => {
     await expect(
       findUnsupportedConversationTool({

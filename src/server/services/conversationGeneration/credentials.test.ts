@@ -51,6 +51,8 @@ import { resolveOpenAICodexChatPayload } from '@/server/services/openaiCodex/res
 
 describe('resolveConversationRuntimePayload', () => {
   const originalOpenAiKey = process.env.OPENAI_API_KEY;
+  const missingOpenAiImageKeyMessage =
+    'OpenAI Image is not configured. Set OPENAIIMAGE_API_KEY to use it.';
 
   beforeEach(() => {
     delete process.env.OPENAI_API_KEY;
@@ -80,6 +82,52 @@ describe('resolveConversationRuntimePayload', () => {
     ).rejects.toMatchObject({
       code: 'PRECONDITION_FAILED',
       message: FETCH_ON_CLIENT_ERROR,
+    } satisfies Partial<TRPCError>);
+  });
+
+  it('rejects a missing managed OpenAI Image key despite the default base URL', async () => {
+    llmConfig.get.mockReturnValue({ OPENAIIMAGE_API_KEY: '   ' });
+    runtimeState.getAiProviderRuntimeState.mockResolvedValue({
+      runtimeConfig: {
+        openaiimage: { fetchOnClient: true, keyVaults: {} },
+      },
+    });
+
+    await expect(
+      resolveConversationRuntimePayload({
+        db: {} as any,
+        fetchOnClient: true,
+        provider: 'openaiimage',
+        userId: 'user-1',
+      }),
+    ).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+      message: missingOpenAiImageKeyMessage,
+    } satisfies Partial<TRPCError>);
+  });
+
+  it('does not count client OpenAI Image credentials as the managed key', async () => {
+    llmConfig.get.mockReturnValue({ OPENAIIMAGE_API_KEY: '' });
+    runtimeState.getAiProviderRuntimeState.mockResolvedValue({
+      runtimeConfig: {
+        openaiimage: { fetchOnClient: true, keyVaults: {} },
+      },
+    });
+    vi.mocked(resolveOpenAICodexChatPayload).mockResolvedValueOnce({
+      apiKey: 'client-key',
+      baseURL: 'https://client.example/v1',
+    });
+
+    await expect(
+      resolveConversationRuntimePayload({
+        db: {} as any,
+        fetchOnClient: true,
+        provider: 'openaiimage',
+        userId: 'user-1',
+      }),
+    ).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+      message: missingOpenAiImageKeyMessage,
     } satisfies Partial<TRPCError>);
   });
 
