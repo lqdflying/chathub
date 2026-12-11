@@ -152,7 +152,7 @@ describe('executeChatImageGeneration', () => {
 
     const result = await executeChatImageGeneration({ ...input, signal: controller.signal });
 
-    expect(result.success).toBe(false);
+    expect(result).toMatchObject({ cancelled: true, success: false });
     expect(initModelRuntimeWithUserPayload).not.toHaveBeenCalled();
     expect(createFile).not.toHaveBeenCalled();
     expect(asyncTaskModel.updateChatImageTaskTerminal).toHaveBeenCalledWith(
@@ -199,7 +199,7 @@ describe('executeChatImageGeneration', () => {
 
     const result = await executeChatImageGeneration({ ...input, signal: controller.signal });
 
-    expect(result.success).toBe(false);
+    expect(result).toMatchObject({ cancelled: true, success: false });
     expect(createFile).toHaveBeenCalledOnce();
     expect(asyncTaskModel.updateChatImageTaskTerminal).toHaveBeenCalledWith(
       'task-1',

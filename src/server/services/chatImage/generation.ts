@@ -179,7 +179,9 @@ export const executeChatImageGeneration = async ({
   runtimePayload,
   signal,
   taskId,
-}: ChatImageGenerationInput): Promise<{ message?: string; success: boolean } | undefined> => {
+}: ChatImageGenerationInput): Promise<
+  { cancelled?: boolean; message?: string; success: boolean } | undefined
+> => {
   const claimToken = randomUUID();
   const task = await asyncTaskModel.claimPendingTaskWithToken(taskId, claimToken);
   if (!task) return;
@@ -295,7 +297,11 @@ export const executeChatImageGeneration = async ({
     }
 
     return cancelled
-      ? { message: `Chat image generation ${taskId} was cancelled.`, success: false }
+      ? {
+          cancelled: true,
+          message: `Chat image generation ${taskId} was cancelled.`,
+          success: false,
+        }
       : { success: true };
   } catch (error: any) {
     const current = await asyncTaskModel.findById(taskId).catch(() => undefined);
@@ -316,6 +322,7 @@ export const executeChatImageGeneration = async ({
     });
 
     return {
+      ...(cancelled ? { cancelled: true } : {}),
       message: `Chat image generation ${taskId} failed: ${errorMessage}`,
       success: false,
     };

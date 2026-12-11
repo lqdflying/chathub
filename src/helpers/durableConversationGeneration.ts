@@ -1,7 +1,8 @@
 import type {
   ConversationGenerationConfigSnapshot,
-  LobeAgentConfig,
+  ConversationImageGenerationSnapshot,
   LobeAgentChatConfig,
+  LobeAgentConfig,
 } from '@lobechat/types';
 
 import type { IFeatureFlagsState } from '@/config/featureFlags';
@@ -23,6 +24,7 @@ export const buildDurableConversationConfig = ({
   fetchOnClient,
   historySummary,
   historySummaryLastMessageId,
+  imageGeneration,
   isWelcomeQuestion,
   locale,
   ragQuery,
@@ -38,6 +40,7 @@ export const buildDurableConversationConfig = ({
   fetchOnClient?: boolean;
   historySummary?: string;
   historySummaryLastMessageId?: string;
+  imageGeneration?: ConversationImageGenerationSnapshot;
   isWelcomeQuestion?: boolean;
   locale?: string;
   ragQuery?: string;
@@ -55,6 +58,7 @@ export const buildDurableConversationConfig = ({
   fetchOnClient,
   historySummary,
   historySummaryLastMessageId,
+  imageGeneration,
   isWelcomeQuestion,
   locale,
   model: agentConfig.model,

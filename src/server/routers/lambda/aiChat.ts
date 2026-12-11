@@ -265,11 +265,11 @@ export const aiChatRouter = router({
           })
         : undefined;
       if (unsupportedTool) {
-        deferReason = 'unsupported_tool';
+        deferReason = unsupportedTool.deferReason || 'unsupported_tool';
         deferredToolName = unsupportedTool.identifier;
         logGenerationDebugSafe('enqueue_rejected', {
           kind: 'chat',
-          reason: 'unsupported_tool',
+          reason: deferReason,
           spanId: requestedDurableGeneration?.debugSpanId,
           toolName: unsupportedTool.identifier,
           trpcCode: 'UNPROCESSABLE_CONTENT',

@@ -65,7 +65,23 @@ export interface ModelPerformance {
   latency?: number;
 }
 
+export interface ChatImageMessageItemMetadata {
+  attempt: number;
+  error?: { message: string; type: string };
+  imageId?: string;
+  prompt: string;
+  status: 'pending' | 'success' | 'error' | 'cancelled';
+  taskId: string;
+}
+
+export interface ChatImageMessageMetadata {
+  items: ChatImageMessageItemMetadata[];
+  operationId: string;
+  version: 1;
+}
+
 export interface MessageMetadata extends ModelUsage, ModelPerformance {
+  chatImage?: ChatImageMessageMetadata;
   /** Marks tool messages executed by the server so clients receive status only. */
   serverExecuted?: boolean;
   /** Finished server-tool outcome for message reads that do not join plugin state. */

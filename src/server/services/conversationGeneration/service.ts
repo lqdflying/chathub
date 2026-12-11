@@ -11,6 +11,7 @@ import { TRPCError } from '@trpc/server';
 import { sql } from 'drizzle-orm';
 import { makeWorkerUtils } from 'graphile-worker';
 
+import { AsyncTaskModel } from '@/database/models/asyncTask';
 import { ConversationGenerationModel } from '@/database/models/conversationGeneration';
 import { MessageModel } from '@/database/models/message';
 import { attachPlanningPhaseEnteredAt } from '@/helpers/planningPhaseEnteredAt';
@@ -116,6 +117,25 @@ const describeEnqueueDebugError = (error: unknown) => {
   return { errorClass: describeToolsDebugError(error).errorClass, trpcCode };
 };
 
+const requestChatImageCancellation = async (
+  db: LobeChatDatabase,
+  userId: string,
+  operationId: string,
+) => {
+  const rows = await new MessageModel(db, userId).findChatImageMessagesByOperation(operationId);
+  const taskIds = new Set<string>();
+  for (const row of rows) {
+    const metadata = row.metadata as { chatImage?: { items?: Array<{ taskId?: string }> } } | null;
+    for (const item of metadata?.chatImage?.items || []) {
+      if (item.taskId) taskIds.add(item.taskId);
+    }
+  }
+  const asyncTaskModel = new AsyncTaskModel(db, userId);
+  await Promise.all(
+    [...taskIds].map((taskId) => asyncTaskModel.requestChatImageCancellation(taskId)),
+  );
+};
+
 export class ConversationGenerationService {
   constructor(
     private db: LobeChatDatabase,
@@ -145,7 +165,7 @@ export class ConversationGenerationService {
         });
         return {
           deferred: true,
-          reason: 'unsupported_tool',
+          reason: unsupportedTool.deferReason || 'unsupported_tool',
           toolName: unsupportedTool.identifier,
         };
       }
@@ -163,7 +183,14 @@ export class ConversationGenerationService {
             reason: 'fetch_on_client',
             spanId: parsed.debugSpanId,
           });
-          return { deferred: true, reason: 'fetch_on_client' };
+          const imageProvider = parsed.config.imageGeneration?.provider;
+          return {
+            deferred: true,
+            reason: 'fetch_on_client',
+            ...(parsed.config.plugins?.includes('lobe-image-designer') && imageProvider
+              ? { toolName: 'lobe-image-designer' }
+              : {}),
+          };
         }
         throw error;
       }
@@ -283,6 +310,7 @@ export class ConversationGenerationService {
       });
     }
     if (active && parsed.replaceActive) {
+      await requestChatImageCancellation(transaction, this.userId, active.id);
       await model.requestCancel(active.id);
     }
 
@@ -358,6 +386,7 @@ export class ConversationGenerationService {
     if (!operation) {
       return (await model.findById(operationId)) || current;
     }
+    await requestChatImageCancellation(this.db, this.userId, operationId);
 
     if (current.status === 'pending') {
       const cancelled = await finalizeOperationWithCleanup({

@@ -95,6 +95,7 @@ import {
 } from '@/server/services/sandbox/fileLinks';
 import { composeSystemRole } from '@/services/chat/composeSystemRole';
 import { resolveOpenAICompatibleChatRoute } from '@/services/chat/openAICompatibleRoute';
+import { DalleManifest } from '@/tools/dalle';
 import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
 
 import {
@@ -580,7 +581,11 @@ export const executeConversationGeneration = async ({
         break;
       }
       default: {
-        await executeChat(db, claimed, { runSignal: runAbortController.signal });
+        if (claimed.config.imageRetry) {
+          await executeImageRetry(db, claimed, { runSignal: runAbortController.signal });
+        } else {
+          await executeChat(db, claimed, { runSignal: runAbortController.signal });
+        }
       }
     }
   } catch (error) {
@@ -1760,7 +1765,15 @@ const executeChat = async (
             invocation = await executeConversationToolStep({
               assistantMessage: { ...assistantMessage, tools } as UIChatMessage,
               attempt: operation.attempt,
+              config: operation.config,
               db,
+              onPrepared: async ({ messageId }) => {
+                await emit(model, operation, 'snapshot', {
+                  assistantMessageId: assistantId,
+                  messageId,
+                  phase: 'tools',
+                });
+              },
               operationId: operation.id,
               payload: tool,
               signal: abortController.signal,
@@ -2015,6 +2028,60 @@ const executeChat = async (
   } finally {
     clearInterval(cancelWatcher);
   }
+};
+
+const executeImageRetry = async (
+  db: LobeChatDatabase,
+  operation: ConversationGenerationOperation,
+  options?: { runSignal?: AbortSignal },
+): Promise<ConversationExecutionOutcome> => {
+  const model = new ConversationGenerationModel(db, operation.userId);
+  const retry = operation.config.imageRetry;
+  if (!retry) {
+    throw new Error('Image retry is missing its tool message correlation.');
+  }
+  const messageModel = new MessageModel(db, operation.userId);
+  const message = await messageModel.findById(retry.messageId);
+  if (!message || message.role !== 'tool' || !message.metadata?.chatImage) {
+    throw new Error('The image tool message to retry was not found.');
+  }
+  const assistantMessage = message.parentId
+    ? await messageModel.findById(message.parentId)
+    : undefined;
+  if (!assistantMessage) throw new Error('The image retry assistant message was not found.');
+
+  await updateOperation(model, operation, { phase: 'tools' });
+  const result = await executeConversationToolStep({
+    assistantMessage: assistantMessage as unknown as UIChatMessage,
+    attempt: operation.attempt,
+    config: operation.config,
+    db,
+    onPrepared: async ({ messageId }) => {
+      await emit(model, operation, 'snapshot', {
+        assistantMessageId: assistantMessage.id,
+        messageId,
+        phase: 'tools',
+      });
+    },
+    operationId: operation.id,
+    payload: {
+      apiName: 'text2image',
+      arguments: '{}',
+      id: retry.toolCallId,
+      identifier: DalleManifest.identifier,
+      type: 'default',
+    },
+    signal: options?.runSignal,
+    userId: operation.userId,
+  });
+  const stopReason = await shouldStopGeneration(db, model, operation, options?.runSignal);
+  if (stopReason || !result.shouldContinue) {
+    const reason = stopReason || 'cancelled';
+    await finalizeIfStopped(model, operation, reason, db);
+    return { assistantMessageId: assistantMessage.id, status: 'cancelled' };
+  }
+  await finalize(model, operation, 'succeeded', undefined, db);
+  return { assistantMessageId: assistantMessage.id, status: 'succeeded' };
 };
 
 const injectRag = async (

@@ -32,6 +32,7 @@ import {
   buildDurableConversationConfig,
   isClientDurableConversationGenerationEnabled,
 } from '@/helpers/durableConversationGeneration';
+import { getDurableImageGenerationSnapshot } from '@/helpers/durableImageGenerationSnapshot';
 import {
   createEmptyCompletionAtContextCeilingError,
   isEmptyCompletionAtContextCeiling,
@@ -645,6 +646,7 @@ export const generateAIChat: StateCreator<
             historySummaryLastMessageId: enableHistoryCompaction
               ? activeTopic?.metadata?.historySummaryLastMessageId
               : undefined,
+            imageGeneration: getDurableImageGenerationSnapshot(sentAgentConfig.plugins),
             isWelcomeQuestion: params?.isWelcomeQuestion,
             locale: globalHelpers.getCurrentLanguage(),
             ragQuery: params?.ragQuery,
@@ -2065,6 +2067,7 @@ export const generateAIChat: StateCreator<
               historySummaryLastMessageId: enableHistoryCompaction
                 ? activeTopic?.metadata?.historySummaryLastMessageId
                 : undefined,
+              imageGeneration: getDurableImageGenerationSnapshot(agentConfig.plugins),
               locale: globalHelpers.getCurrentLanguage(),
               ragQuery: get().internal_shouldUseRAG() ? anchor.message.content : undefined,
               systemRole: agentSelectors.currentAgentSystemRole(getAgentStoreState()),

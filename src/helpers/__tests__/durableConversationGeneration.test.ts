@@ -1,11 +1,62 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   buildDurableConversationConfig,
   isClientDurableConversationGenerationEnabled,
 } from '../durableConversationGeneration';
+import { getDurableImageGenerationSnapshot } from '../durableImageGenerationSnapshot';
+
+const imageMocks = vi.hoisted(() => ({ state: vi.fn() }));
+vi.mock('@/store/image', () => ({ getImageStoreState: imageMocks.state }));
+vi.mock('@/store/aiInfra', () => ({
+  aiProviderSelectors: { enabledImageModelList: () => [] },
+  getAiInfraStoreState: vi.fn(),
+}));
+vi.mock('@/store/image/slices/generationConfig/modelConfig', () => ({
+  getModelAndDefaults: vi.fn(),
+  isImageModelConfigUsable: () => true,
+}));
+vi.mock('@/store/image/slices/generationConfig/selectors', () => ({
+  imageGenerationConfigSelectors: {
+    model: (state: any) => state.model,
+    parameters: (state: any) => state.parameters,
+    provider: (state: any) => state.provider,
+  },
+}));
 
 describe('buildDurableConversationConfig', () => {
+  beforeEach(() => {
+    imageMocks.state.mockReturnValue({
+      isInit: true,
+      model: 'image-model',
+      parameters: {
+        cfg: 4,
+        imageUrl: 'https://secret.test/ref',
+        imageUrls: ['ref'],
+        prompt: 'private',
+        seed: 42,
+      },
+      provider: 'image-provider',
+    });
+  });
+
+  it('captures only the live image settings when Image is enabled', () => {
+    expect(
+      buildDurableConversationConfig({
+        agentConfig: {
+          model: 'chat-model',
+          plugins: ['lobe-image-designer'],
+          provider: 'chat-provider',
+        },
+        imageGeneration: getDurableImageGenerationSnapshot(['lobe-image-designer']),
+      }).imageGeneration,
+    ).toEqual({
+      model: 'image-model',
+      parameters: { cfg: 4, seed: 42 },
+      provider: 'image-provider',
+    });
+    expect(getDurableImageGenerationSnapshot(['other-tool'])).toBeUndefined();
+  });
   it('captures the complete non-secret request state and deduplicates skills', () => {
     expect(
       buildDurableConversationConfig({

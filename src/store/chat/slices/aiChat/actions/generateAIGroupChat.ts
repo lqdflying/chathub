@@ -26,6 +26,7 @@ import {
   buildDurableConversationConfig,
   isClientDurableConversationGenerationEnabled,
 } from '@/helpers/durableConversationGeneration';
+import { getDurableImageGenerationSnapshot } from '@/helpers/durableImageGenerationSnapshot';
 import { formatSupervisorTodoContent } from '@/helpers/supervisorTodos';
 import { createGenerationDebugSpanId } from '@/libs/logger/generationDebugClient';
 import { composeSystemRole } from '@/services/chat/composeSystemRole';
@@ -1038,6 +1039,7 @@ export const chatAiGroupChat: StateCreator<
                   },
                   chatConfig: agentData.chatConfig || undefined,
                   enableMemoryTool: false,
+                  imageGeneration: getDurableImageGenerationSnapshot(agentData.plugins),
                   locale: globalHelpers.getCurrentLanguage(),
                   systemRole: groupChatSystemPrompt,
                 }),

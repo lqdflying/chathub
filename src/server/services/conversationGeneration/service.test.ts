@@ -15,6 +15,7 @@ import {
 } from './service';
 
 const modelMocks = vi.hoisted(() => ({
+  bumpRevision: vi.fn(),
   create: vi.fn(),
   finalizeActive: vi.fn(),
   findActiveByLane: vi.fn(),
@@ -40,8 +41,10 @@ const modelMocks = vi.hoisted(() => ({
 const messageMocks = vi.hoisted(() => ({
   create: vi.fn(),
   findById: vi.fn(),
+  findChatImageMessagesByOperation: vi.fn(),
   update: vi.fn(),
 }));
+const asyncTaskMocks = vi.hoisted(() => ({ requestChatImageCancellation: vi.fn() }));
 
 const graphileMocks = vi.hoisted(() => ({
   makeWorkerUtils: vi.fn(),
@@ -73,6 +76,7 @@ vi.mock('@/database/models/conversationGeneration', () => ({
     }
     db?: { ensureActive?: () => void; fail?: () => void };
     create = bindDbMethod(modelMocks.create);
+    bumpRevision = bindDbMethod(modelMocks.bumpRevision);
     finalizeActive = bindDbMethod(modelMocks.finalizeActive);
     findActiveByLane = bindDbMethod(modelMocks.findActiveByLane);
     findById = bindDbMethod(modelMocks.findById);
@@ -103,7 +107,13 @@ vi.mock('@/database/models/message', () => ({
     db?: { ensureActive?: () => void; fail?: () => void };
     create = bindDbMethod(messageMocks.create);
     findById = bindDbMethod(messageMocks.findById);
+    findChatImageMessagesByOperation = bindDbMethod(messageMocks.findChatImageMessagesByOperation);
     update = bindDbMethod(messageMocks.update);
+  },
+}));
+vi.mock('@/database/models/asyncTask', () => ({
+  AsyncTaskModel: class {
+    requestChatImageCancellation = asyncTaskMocks.requestChatImageCancellation;
   },
 }));
 
@@ -135,6 +145,8 @@ describe('sweepStaleConversationGenerationOperations', () => {
     modelMocks.listPendingWithoutJob.mockResolvedValue([]);
     modelMocks.listUncleanedFinished.mockResolvedValue([]);
     modelMocks.markPlaceholdersCleaned.mockResolvedValue({});
+    messageMocks.findChatImageMessagesByOperation.mockResolvedValue([]);
+    asyncTaskMocks.requestChatImageCancellation.mockResolvedValue(true);
     toolMocks.findUnsupportedConversationTool.mockResolvedValue(undefined);
   });
 
@@ -964,7 +976,33 @@ describe('ConversationGenerationService.enqueueInTransaction', () => {
 describe('ConversationGenerationService cancellation and event cursors', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    messageMocks.findChatImageMessagesByOperation.mockResolvedValue([]);
+    asyncTaskMocks.requestChatImageCancellation.mockResolvedValue(true);
     modelMocks.insertEvent.mockResolvedValue({ id: 1 });
+  });
+
+  it('requests cancellation for every correlated image task', async () => {
+    const pending = {
+      attempt: 1,
+      id: 'operation-images',
+      laneGeneration: 1,
+      revision: 0,
+      status: 'processing',
+    };
+    modelMocks.findById.mockResolvedValue(pending);
+    modelMocks.requestCancel.mockResolvedValue({ ...pending, status: 'cancelling' });
+    modelMocks.bumpRevision.mockResolvedValue({ ...pending, revision: 1, status: 'cancelling' });
+    messageMocks.findChatImageMessagesByOperation.mockResolvedValue([
+      { metadata: { chatImage: { items: [{ taskId: 'task-a' }, { taskId: 'task-b' }] } } },
+      { metadata: { chatImage: { items: [{ taskId: 'task-a' }] } } },
+    ]);
+
+    await new ConversationGenerationService({} as any, 'user-1').cancel(pending.id);
+
+    expect(messageMocks.findChatImageMessagesByOperation).toHaveBeenCalledWith(pending.id);
+    expect(asyncTaskMocks.requestChatImageCancellation).toHaveBeenCalledTimes(2);
+    expect(asyncTaskMocks.requestChatImageCancellation).toHaveBeenCalledWith('task-a');
+    expect(asyncTaskMocks.requestChatImageCancellation).toHaveBeenCalledWith('task-b');
   });
 
   it('finalizes a pending cancellation immediately and emits done', async () => {

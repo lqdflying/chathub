@@ -1,5 +1,6 @@
 /** @vitest-environment node */
 import type { ChatToolPayload, UIChatMessage } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { memoryEntryOriginKey } from '@/helpers/assistantMemory';
@@ -36,6 +37,10 @@ const pluginMocks = vi.hoisted(() => ({ findById: vi.fn() }));
 const skillMocks = vi.hoisted(() => ({ findById: vi.fn() }));
 const mcpMocks = vi.hoisted(() => ({ callTool: vi.fn() }));
 const sandboxMocks = vi.hoisted(() => ({ invokeSandboxTool: vi.fn() }));
+const imageMocks = vi.hoisted(() => ({
+  resolveConfig: vi.fn(),
+  resolvePayload: vi.fn(),
+}));
 
 vi.mock('@/database/models/conversationGeneration', () => ({
   ConversationGenerationModel: class {
@@ -71,6 +76,13 @@ vi.mock('@/server/services/mcp', () => ({ mcpService: { callTool: mcpMocks.callT
 vi.mock('@/server/services/sandbox', () => ({
   invokeSandboxTool: sandboxMocks.invokeSandboxTool,
 }));
+vi.mock('@/server/services/chatImage/config', () => ({
+  resolveChatImageGenerationConfig: imageMocks.resolveConfig,
+}));
+vi.mock('./credentials', () => ({
+  resolveConversationRuntimePayload: imageMocks.resolvePayload,
+}));
+vi.mock('./dalle', () => ({ invokeDalleTool: vi.fn(), retryDalleTool: vi.fn() }));
 vi.mock('@/server/services/mcp/oauth', () => ({
   McpOAuthService: class {
     getOAuthToken = vi.fn().mockResolvedValue(undefined);
@@ -84,6 +96,8 @@ vi.mock('@/tools/web-browsing/ExecutionRuntime', () => ({
     search = searchMocks.search;
   },
 }));
+
+const operationConfig = { model: 'model-1', provider: 'provider-1' };
 
 const assistantMessage = {
   id: 'assistant-1',
@@ -138,6 +152,7 @@ describe('executeConversationToolStep', () => {
 
     const result = await executeConversationToolStep({
       assistantMessage,
+      config: operationConfig,
       attempt: 2,
       db: {} as any,
       operationId: 'operation-1',
@@ -167,6 +182,7 @@ describe('executeConversationToolStep', () => {
 
     const result = await executeConversationToolStep({
       assistantMessage,
+      config: operationConfig,
       attempt: 3,
       db: {} as any,
       operationId: 'operation-1',
@@ -208,6 +224,7 @@ describe('executeConversationToolStep', () => {
 
     const result = await executeConversationToolStep({
       assistantMessage,
+      config: operationConfig,
       attempt: 1,
       db: db as any,
       operationId: 'operation-1',
@@ -266,6 +283,7 @@ describe('executeConversationToolStep', () => {
 
     const result = await executeConversationToolStep({
       assistantMessage,
+      config: operationConfig,
       attempt: 1,
       db: db as any,
       operationId: 'operation-1',
@@ -315,6 +333,7 @@ describe('executeConversationToolStep', () => {
 
     const result = await executeConversationToolStep({
       assistantMessage,
+      config: operationConfig,
       attempt: 1,
       db: db as any,
       operationId: 'operation-1',
@@ -341,6 +360,7 @@ describe('executeConversationToolStep', () => {
 
     const result = await executeConversationToolStep({
       assistantMessage,
+      config: operationConfig,
       attempt: 1,
       db: {} as any,
       operationId: 'operation-1',
@@ -382,6 +402,7 @@ describe('executeConversationToolStep', () => {
 
     const result = await executeConversationToolStep({
       assistantMessage,
+      config: operationConfig,
       attempt: 1,
       db: {} as any,
       operationId: 'operation-1',
@@ -401,6 +422,7 @@ describe('executeConversationToolStep', () => {
 
     const result = await executeConversationToolStep({
       assistantMessage,
+      config: operationConfig,
       attempt: 1,
       db: {} as any,
       operationId: 'operation-1',
@@ -422,6 +444,7 @@ describe('executeConversationToolStep', () => {
   it('persists success for a no-state Sandbox result', async () => {
     await executeConversationToolStep({
       assistantMessage,
+      config: operationConfig,
       attempt: 1,
       db: {} as any,
       operationId: 'operation-1',
@@ -449,6 +472,7 @@ describe('executeConversationToolStep', () => {
     await expect(
       executeConversationToolStep({
         assistantMessage,
+        config: operationConfig,
         attempt: 1,
         db: {} as any,
         operationId: 'operation-1',
@@ -475,6 +499,7 @@ describe('executeConversationToolStep', () => {
   it('runs a legacy python call on the sandbox and continues the model', async () => {
     const result = await executeConversationToolStep({
       assistantMessage,
+      config: operationConfig,
       attempt: 1,
       db: {} as any,
       operationId: 'operation-1',
@@ -525,6 +550,7 @@ describe('executeConversationToolStep', () => {
 
     const result = await executeConversationToolStep({
       assistantMessage,
+      config: operationConfig,
       attempt: 2,
       db: {} as any,
       operationId: 'operation-1',
@@ -541,6 +567,7 @@ describe('executeConversationToolStep', () => {
 
     const result = await executeConversationToolStep({
       assistantMessage,
+      config: operationConfig,
       attempt: 1,
       db: {} as any,
       operationId: 'operation-1',
@@ -570,6 +597,7 @@ describe('executeConversationToolStep', () => {
   it('persists inbox tool rows with sessionId null so queries match IS NULL', async () => {
     await executeConversationToolStep({
       assistantMessage: { ...assistantMessage, groupId: undefined, sessionId: '' },
+      config: operationConfig,
       attempt: 1,
       db: {} as any,
       operationId: 'operation-1',
@@ -594,6 +622,7 @@ describe('executeConversationToolStep', () => {
 
     const result = await executeConversationToolStep({
       assistantMessage,
+      config: operationConfig,
       attempt: 2,
       db: {} as any,
       operationId: 'operation-1',
@@ -627,6 +656,7 @@ describe('executeConversationToolStep', () => {
 
     await executeConversationToolStep({
       assistantMessage,
+      config: operationConfig,
       attempt: 1,
       db: {} as any,
       operationId: 'operation-1',
@@ -635,6 +665,7 @@ describe('executeConversationToolStep', () => {
     });
     await executeConversationToolStep({
       assistantMessage,
+      config: operationConfig,
       attempt: 4,
       db: {} as any,
       operationId: 'operation-1',
@@ -662,6 +693,7 @@ describe('executeConversationToolStep', () => {
     await expect(
       executeConversationToolStep({
         assistantMessage,
+        config: operationConfig,
         attempt: 1,
         db: {} as any,
         operationId: 'operation-1',
@@ -676,9 +708,11 @@ describe('executeConversationToolStep', () => {
 describe('findUnsupportedConversationTool', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    imageMocks.resolveConfig.mockResolvedValue({ provider: 'image-provider' });
+    imageMocks.resolvePayload.mockResolvedValue({ apiKey: 'server-key' });
   });
 
-  it('defers image generation to the browser', async () => {
+  it('allows image generation with server credentials', async () => {
     await expect(
       findUnsupportedConversationTool({
         config: {
@@ -689,7 +723,32 @@ describe('findUnsupportedConversationTool', () => {
         db: {} as any,
         userId: 'user-1',
       }),
-    ).resolves.toMatchObject({ identifier: DalleManifest.identifier });
+    ).resolves.toBeUndefined();
+    expect(imageMocks.resolvePayload).toHaveBeenCalledWith({
+      db: {},
+      provider: 'image-provider',
+      userId: 'user-1',
+    });
+  });
+
+  it('defers image generation when its provider requires browser credentials', async () => {
+    imageMocks.resolvePayload.mockRejectedValue(
+      new TRPCError({ code: 'PRECONDITION_FAILED', message: 'No server credentials' }),
+    );
+    await expect(
+      findUnsupportedConversationTool({
+        config: {
+          model: 'model-1',
+          plugins: [DalleManifest.identifier],
+          provider: 'provider-1',
+        },
+        db: {} as any,
+        userId: 'user-1',
+      }),
+    ).resolves.toMatchObject({
+      deferReason: 'fetch_on_client',
+      identifier: DalleManifest.identifier,
+    });
   });
 
   it('allows the code interpreter on enqueue for the sidecar runtime', async () => {
@@ -706,7 +765,7 @@ describe('findUnsupportedConversationTool', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('still defers image generation when code interpreter is also enabled', async () => {
+  it('allows image generation with server credentials when code interpreter is also enabled', async () => {
     await expect(
       findUnsupportedConversationTool({
         config: {
@@ -717,7 +776,7 @@ describe('findUnsupportedConversationTool', () => {
         db: {} as any,
         userId: 'user-1',
       }),
-    ).resolves.toMatchObject({ identifier: DalleManifest.identifier });
+    ).resolves.toBeUndefined();
   });
 
   it('allows prompt-only artifacts on the durable worker', async () => {
@@ -735,6 +794,7 @@ describe('findUnsupportedConversationTool', () => {
   });
 
   it('allows HTTP MCP and defers non-HTTP plugins', async () => {
+    pluginMocks.findById.mockReset();
     pluginMocks.findById
       .mockResolvedValueOnce({
         customParams: { mcp: { type: 'http', url: 'https://mcp.example.test' } },

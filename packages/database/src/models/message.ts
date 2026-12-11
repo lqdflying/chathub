@@ -1019,6 +1019,29 @@ export class MessageModel {
       .where(and(eq(messagePlugins.id, id), eq(messagePlugins.userId, this.userId)));
   };
 
+  findChatImageMessagesByOperation = async (operationId: string) => {
+    return this.db.query.messages.findMany({
+      where: and(
+        eq(messages.userId, this.userId),
+        sql`${messages.metadata}->'chatImage'->>'operationId' = ${operationId}`,
+      ),
+    });
+  };
+
+  replaceImageList = async (messageId: string, imageList: ChatImageItem[]) => {
+    return this.db.transaction(async (trx) => {
+      await trx
+        .delete(messagesFiles)
+        .where(and(eq(messagesFiles.messageId, messageId), eq(messagesFiles.userId, this.userId)));
+      if (imageList.length > 0) {
+        await trx
+          .insert(messagesFiles)
+          .values(imageList.map((file) => ({ fileId: file.id, messageId, userId: this.userId })))
+          .onConflictDoNothing();
+      }
+    });
+  };
+
   updateMetadata = async (id: string, metadata: Record<string, any>) => {
     const item = await this.db.query.messages.findFirst({
       where: and(eq(messages.id, id), eq(messages.userId, this.userId)),

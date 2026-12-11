@@ -6,6 +6,7 @@ import type {
   ConversationGenerationError,
   UIChatMessage,
 } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import { and, desc, eq } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 
@@ -26,7 +27,8 @@ import {
   searchAssistantMemory,
   updateFixedMemoryEntry,
 } from '@/helpers/assistantMemory';
-import { hashGenerationDebugValue, logGenerationDebugSafe } from '@/libs/logger/generationDebug';
+import { hashGenerationDebugValue } from '@/libs/logger/generationDebug';
+import { resolveChatImageGenerationConfig } from '@/server/services/chatImage/config';
 import { mcpService } from '@/server/services/mcp';
 import { McpOAuthService } from '@/server/services/mcp/oauth';
 import { invokeSandboxTool } from '@/server/services/sandbox';
@@ -39,6 +41,8 @@ import { SkillLoaderApiName, SkillLoaderManifest } from '@/tools/skills';
 import { WebBrowsingApiName, WebBrowsingManifest } from '@/tools/web-browsing';
 import { WebBrowsingExecutionRuntime } from '@/tools/web-browsing/ExecutionRuntime';
 
+import { resolveConversationRuntimePayload } from './credentials';
+import { invokeDalleTool, retryDalleTool } from './dalle';
 import { toPersistedConversationMessageSessionId } from './inboxSession';
 
 const searchRuntime = new WebBrowsingExecutionRuntime({ searchService: new SearchService() });
@@ -148,6 +152,10 @@ const persistConversationToolMessage = async ({
         : { success: result.success !== false };
 
   if (existing?.id) {
+    // The image executor owns its final row after write-first preparation.
+    if (payload.identifier === DalleManifest.identifier && result.messageId) {
+      return existing.id;
+    }
     if (!result.messageId) {
       await messageModel.update(existing.id, {
         content: result.content,
@@ -373,8 +381,10 @@ const invokeMemoryTool = async ({
 
 export const invokeConversationTool = async ({
   assistantMessage,
+  config,
   db,
   inputHash,
+  onPrepared,
   operationId,
   payload,
   signal,
@@ -382,8 +392,10 @@ export const invokeConversationTool = async ({
 }: {
   assistantMessage: UIChatMessage;
   attempt: number;
+  config: ConversationGenerationConfigSnapshot;
   db: LobeChatDatabase;
   inputHash: string;
+  onPrepared?: (prepared: { messageId: string }) => Promise<void>;
   operationId?: string;
   payload: ChatToolPayload;
   signal?: AbortSignal;
@@ -423,14 +435,19 @@ export const invokeConversationTool = async ({
   }
 
   if (identifier === DalleManifest.identifier) {
-    return {
-      content: JSON.stringify({
-        error: 'Image generation requires a connected browser for this conversation.',
-      }),
+    const invoke = config.imageRetry ? retryDalleTool : invokeDalleTool;
+    const result = await invoke({
+      assistantMessage,
+      config,
+      db,
       inputHash,
-      shouldContinue: false,
-      success: false,
-    };
+      onPrepared,
+      operationId: operationId || '',
+      payload,
+      signal,
+      userId,
+    });
+    return result;
   }
 
   if (isSandboxToolIdentifier(identifier)) {
@@ -642,7 +659,9 @@ export const resolveConversationToolHttpMcp = async ({
 export const executeConversationToolStep = async ({
   assistantMessage,
   attempt,
+  config,
   db,
+  onPrepared,
   operationId,
   payload,
   signal,
@@ -650,7 +669,9 @@ export const executeConversationToolStep = async ({
 }: {
   assistantMessage: UIChatMessage;
   attempt: number;
+  config: ConversationGenerationConfigSnapshot;
   db: LobeChatDatabase;
+  onPrepared?: (prepared: { messageId: string }) => Promise<void>;
   operationId: string;
   payload: ChatToolPayload;
   signal?: AbortSignal;
@@ -690,20 +711,15 @@ export const executeConversationToolStep = async ({
           : await invokeConversationTool({
               assistantMessage,
               attempt,
+              config,
               db: database as LobeChatDatabase,
               inputHash,
+              onPrepared,
               operationId,
               payload,
               signal,
               userId,
             });
-      if (payload.identifier === DalleManifest.identifier) {
-        logGenerationDebugSafe('browser_tool_stubbed', {
-          operationHash: hashGenerationDebugValue(operationId),
-          shouldContinue: result.shouldContinue,
-          toolName: payload.identifier,
-        });
-      }
       const messageId = await persistConversationToolMessage({
         assistantMessage,
         db: database,
@@ -742,7 +758,9 @@ export const findUnsupportedConversationTool = async ({
   config: ConversationGenerationConfigSnapshot;
   db: LobeChatDatabase;
   userId: string;
-}): Promise<{ identifier: string; reason: string } | undefined> => {
+}): Promise<
+  { deferReason?: 'fetch_on_client'; identifier: string; reason: string } | undefined
+> => {
   const allowedBuiltins = new Set([
     MemoryManifest.identifier,
     SkillLoaderManifest.identifier,
@@ -760,15 +778,32 @@ export const findUnsupportedConversationTool = async ({
     // Graphile runs it on OpenSandbox at invoke time.
     if (isSandboxToolIdentifier(identifier)) continue;
     if (identifier === DalleManifest.identifier) {
-      return {
-        identifier,
-        reason: 'This tool currently requires the browser execution runtime.',
-      };
+      const imageGeneration = config.imageGeneration;
+      const imageConfig = imageGeneration
+        ? await resolveChatImageGenerationConfig({ db, snapshot: imageGeneration, userId })
+        : await resolveChatImageGenerationConfig({ db, userId });
+      try {
+        await resolveConversationRuntimePayload({
+          db,
+          provider: imageConfig.provider,
+          userId,
+        });
+      } catch (error) {
+        if (error instanceof TRPCError && error.code === 'PRECONDITION_FAILED') {
+          return {
+            deferReason: 'fetch_on_client',
+            identifier,
+            reason: 'Image generation credentials are only available in the browser.',
+          };
+        }
+        throw error;
+      }
+      continue;
     }
 
     const plugin = await new PluginModel(db, userId).findById(identifier);
     const mcp = plugin?.customParams?.mcp as { type?: string; url?: string } | undefined;
-    if (mcp?.type !== 'http' || !mcp.url) {
+    if (mcp?.type !== 'http' || !mcp?.url) {
       return {
         identifier,
         reason: plugin

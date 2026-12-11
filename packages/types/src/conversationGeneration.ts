@@ -19,6 +19,12 @@ export const ConversationGenerationKinds = [
 
 export type ConversationGenerationKind = (typeof ConversationGenerationKinds)[number];
 
+export interface ConversationImageGenerationSnapshot {
+  model: string;
+  parameters: Record<string, unknown>;
+  provider: string;
+}
+
 export const ConversationGenerationStatuses = [
   'pending',
   'processing',
@@ -107,6 +113,8 @@ export interface ConversationGenerationConfigSnapshot {
   groupId?: string;
   historySummary?: string;
   historySummaryLastMessageId?: string;
+  imageGeneration?: ConversationImageGenerationSnapshot;
+  imageRetry?: { messageId: string; toolCallId: string };
   isWelcomeQuestion?: boolean;
   locale?: string;
   model: string;
@@ -123,16 +131,16 @@ export interface ConversationGenerationConfigSnapshot {
   supervisorChildMessageIds?: string[];
   systemRole?: string;
   targetId?: string;
+  title?: { force?: boolean; topicId: string };
   /**
    * Next-request token estimate before the per-model multiplier, captured at
    * enqueue. Numeric only. Absent when the send did not compute one.
    */
   tokenEstimateEligible?: boolean;
-  title?: { force?: boolean; topicId: string };
   translation?: { from?: string; messageId: string; to: string };
+  tts?: { messageId: string; voice?: string };
   /** Uncalibrated input-token estimate for the enqueued request. */
   uncalibratedInputTokens?: number;
-  tts?: { messageId: string; voice?: string };
 }
 
 export interface ConversationGenerationError {
@@ -245,6 +253,14 @@ export const ConversationGenerationConfigSchema = z.object({
   groupId: z.string().optional(),
   historySummary: z.string().optional(),
   historySummaryLastMessageId: z.string().optional(),
+  imageGeneration: z
+    .object({
+      model: z.string().min(1),
+      parameters: z.record(z.string(), z.unknown()),
+      provider: z.string().min(1),
+    })
+    .optional(),
+  imageRetry: z.object({ messageId: z.string().min(1), toolCallId: z.string().min(1) }).optional(),
   isWelcomeQuestion: z.boolean().optional(),
   locale: z.string().optional(),
   model: z.string().min(1),
@@ -255,8 +271,8 @@ export const ConversationGenerationConfigSchema = z.object({
   rewindFromMessageId: z.string().optional(),
   systemRole: z.string().optional(),
   targetId: z.string().optional(),
-  tokenEstimateEligible: z.boolean().optional(),
   title: z.object({ force: z.boolean().optional(), topicId: z.string() }).optional(),
+  tokenEstimateEligible: z.boolean().optional(),
   translation: z
     .object({
       from: z.string().optional(),
@@ -308,14 +324,14 @@ export const ConversationGenerationEnqueueSchema = z.object({
 export const ConversationGenerationLaneFamilies = {
   chat: 'chat',
   continue: 'chat',
-  regenerate: 'chat',
-  group_supervisor: 'chat',
   group_agent: 'chat',
+  group_supervisor: 'chat',
+  memory_compaction: 'memory_compaction',
+  rag: 'rag',
+  regenerate: 'chat',
   topic_title: 'topic_title',
   translation: 'translation',
-  memory_compaction: 'memory_compaction',
   tts: 'tts',
-  rag: 'rag',
 } as const satisfies Record<ConversationGenerationKind, string>;
 
 export const getConversationGenerationLaneFamily = (kind: ConversationGenerationKind = 'chat') =>

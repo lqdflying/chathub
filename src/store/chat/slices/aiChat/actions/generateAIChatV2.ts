@@ -34,6 +34,7 @@ import {
   buildDurableConversationConfig,
   isClientDurableConversationGenerationEnabled,
 } from '@/helpers/durableConversationGeneration';
+import { getDurableImageGenerationSnapshot } from '@/helpers/durableImageGenerationSnapshot';
 import { createEmptyCompletionAtContextCeilingError } from '@/helpers/emptyCompletionAtContextCeiling';
 import { buildHistorySummaryForRequest } from '@/helpers/memoryArchivePrompt';
 import { getModelContextWindowTokens } from '@/helpers/modelContextWindowTokens';
@@ -869,6 +870,7 @@ export const generateAIChatV2: StateCreator<
               historySummaryLastMessageId: enableHistoryCompaction
                 ? activeTopic?.metadata?.historySummaryLastMessageId
                 : undefined,
+              imageGeneration: getDurableImageGenerationSnapshot(agentConfig.plugins),
               isWelcomeQuestion,
               locale: globalHelpers.getCurrentLanguage(),
               ragQuery: get().internal_shouldUseRAG() ? message : undefined,
