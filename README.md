@@ -4,35 +4,33 @@
 
 > Self-hosted AI chat for Docker and PostgreSQL — a fork of [LobeChat](https://github.com/lobehub/lobe-chat) that grew into its own product.
 
-**ChatHub 2.0** is the current GA. v1.0.0 (May 2026) was a rebranded, self-hosted LobeChat: credentials login, an extended model bank, Tools Hub, MCP OAuth, and per-provider gear. Twenty-eight patch releases later, the runtime contract is different. Closing the tab does not cancel the turn. Knowledge Base is a real RAG stack with its own embedding keys. The Sandbox and document conversion are optional sidecars. There is no Electron app and no browser-local database — browsers and PWAs talk to the server; durable data lives in PostgreSQL.
+**ChatHub 2.1** is this GA. 2.0 made the server keep working after you leave, gave Knowledge Base its own embedding keys, and dropped the desktop app. 2.1 replaces the Dify interpreter with Sandbox Hub, runs chat pictures on the durable worker, and ships the current model bank (GPT-6.2 Astra, StepFun Step 5, Xiaomi MiMo, xAI Grok, MiniMax M4).
 
-Upgrade from any 1.x or 2.0.x image the same way as a patch: pull `:latest` or `2.0.16`, restart, let migrations run. **2.0.13** drops the Dify Code Interpreter sidecar. The Sandbox tool runs only on an OpenSandbox server you operate beside ChatHub. [Release notes](https://github.com/lqdflying/chathub/releases/tag/v2.0.16) · [OpenSandbox setup](https://github.com/lqdflying/chathub/wiki/Code-Interpreter-with-OpenSandbox) · [Wiki](https://github.com/lqdflying/chathub/wiki)
+Upgrade from 2.0.x the same way as a patch: pull `:latest` or `2.1.0`, restart, let migrations run. If the Compose file still has a Dify `code-interpreter` service, remove it. The Sandbox tool runs only on an OpenSandbox server you operate beside ChatHub. [Release notes](https://github.com/lqdflying/chathub/releases/tag/v2.1.0) · [OpenSandbox setup](https://github.com/lqdflying/chathub/wiki/Code-Interpreter-with-OpenSandbox) · [Wiki](https://github.com/lqdflying/chathub/wiki)
 
 ---
 
-## What 2.0 actually changed
+## What 2.1 changed
 
-These are the differences that matter if you used 1.0 or are choosing ChatHub over upstream.
+**Sandbox Hub is the interpreter.** Each profile is its own image, network, and instruction. Admins set environment variables and secret files. A profile can mount one persistent folder per user. Background jobs keep running after you leave. Persistent folders need `opensandbox/server:release-1.1.0` or later. [Code Interpreter with OpenSandbox](https://github.com/lqdflying/chathub/wiki/Code-Interpreter-with-OpenSandbox)
 
-**Leave is not Stop.** After Send, Graphile jobs in PostgreSQL keep the turn going — tools, Knowledge Base retrieve, then the model. Switching topic, mobile Back, or hiding the tab does not cancel. Stop, retry, rewind, clear, account switch, and topic delete do. Browser-only tools (in-chat Image, Kagi, non-HTTP MCP) still need that tab. You need a server-reachable provider API key for true background work. [Background Conversation Generation](https://github.com/lqdflying/chathub/wiki/Background-Conversation-Generation)
+**Chat pictures follow the turn.** In-chat Image generation runs in the durable worker, including after you switch topic. OpenAI Image is a separate managed provider: set `OPENAIIMAGE_API_KEY` (optional `OPENAIIMAGE_PROXY_URL`). The catalog is only `gpt-image-2`. It does not use `OPENAI_API_KEY` or the OpenAI-compatible gateway. A saved `openaicompatible` / `gpt-image-2` choice resolves to OpenAI Image the next time you generate. [Image Generation](https://github.com/lqdflying/chathub/wiki/Image-Generation)
 
-**Knowledge Base is no longer “whatever the chat key can embed.”** Indexing uses a dedicated OpenAI, Cohere, or Voyage provider (`RAG_EMBEDDING_*` or Settings → RAG Provider). Chat keys are never an implicit fallback. PostgreSQL must ship `pgvector` (the Compose example uses the pgvector image). An optional MarkItDown sidecar turns PDF/Office/HTML into structured Markdown before chunking. [Knowledge Base and RAG](https://github.com/lqdflying/chathub/wiki/Knowledge-Base-and-RAG) · [MarkItDown](https://github.com/lqdflying/chathub/wiki/MarkItDown-Sidecar)
+**The model bank is the 2026 set.** OpenAI and OpenAI Compatible lead with GPT-6.2 Astra and GPT-6.1 Sol. StepFun Step 5, Xiaomi MiMo, xAI Grok 4.7, and MiniMax M4 are built-in providers. DeepSeek can search from the model or as its own search-and-crawl provider. [Model Providers](https://github.com/lqdflying/chathub/wiki/Model-Providers)
 
-**The Sandbox runs beside ChatHub, not in the image.** The Sandbox builtin tool (formerly Code Interpreter) gives the model a Linux container per conversation on an OpenSandbox server: shell commands, git, Node.js, Python, file read/write/edit, background servers, and file export. Files, installs, and background processes carry over within the conversation. The tested runtime is `runc`; Kata is optional. OpenSandbox is the only backend — the DifySandbox backend was removed. The ChatHub image stays distroless; Graphile can run sandbox calls after you close the tab. Omit the server if you do not need it. [OpenSandbox setup](https://github.com/lqdflying/chathub/wiki/Code-Interpreter-with-OpenSandbox)
+**Settings shows what the key can spend.** Balance & usage covers DeepSeek, Moonshot, Zhipu, MiniMax, StepFun, OpenAI, Anthropic, and xAI. OpenAI can also sign in with ChatGPT and show the Codex 5-hour and weekly windows for chat. Images and embeddings still need a Platform key. [Model Providers](https://github.com/lqdflying/chathub/wiki/Model-Providers) · [ChatGPT Codex Subscription](https://github.com/lqdflying/chathub/wiki/ChatGPT-Codex-Subscription)
 
-**Images and documents outlived the chat bubble.** In-chat Image generation is a server task (slow 4K renders survive proxies). Finished pictures live in an Artifacts gallery, matched back to the prompt that created them. SVG, full HTML pages, and Mermaid in replies render inline. [Image Generation](https://github.com/lqdflying/chathub/wiki/Image-Generation) · [Artifacts](https://github.com/lqdflying/chathub/wiki/Artifacts) · [Inline diagrams](https://github.com/lqdflying/chathub/wiki/Inline-SVG-Diagrams)
+**Memory dream runs on the server.** Dynamic assistant memory updates on a UTC schedule in Graphile, as dated cards you can keep or regenerate. Compact stays under Chat Preference. No browser has to stay open. [Memory and Context Compaction](https://github.com/lqdflying/chathub/wiki/Memory-and-Context-Compaction)
 
-**Long context is operated, not hoped for.** Topic compaction waits for a high watermark; Assist preset and auto-compact live under Chat Preference. Assistants have two-tier memory (fixed cards you curate, dynamic memory the scheduled **memory dream** updates on the server at UTC time — no open browser). Compatible gateways (OpenAI- and Anthropic-style) are first-class, with a prompt-cache matrix so multi-turn hits stay stable. Skills are `SKILL.md` bundles with lazy `load_skill`. Huge pastes become compact **PASTED** chips instead of a wall of text. [Memory and compaction](https://github.com/lqdflying/chathub/wiki/Memory-and-Context-Compaction) · [Cache matrix](https://github.com/lqdflying/chathub/wiki/OpenAI-Compatible-Cache-Matrix) · [Skills](https://github.com/lqdflying/chathub/wiki/Skills) · [Pasted text](https://github.com/lqdflying/chathub/wiki/Pasted-Text)
-
-What 1.0 already was, and 2.0 still is: Docker + PostgreSQL only, built-in username/password login, Tools Hub (Picbed, API Tester), MCP OAuth 2.1, and per-provider model options. Those are table stakes now, not the 2.0 story. The full map is [wiki Home](https://github.com/lqdflying/chathub/wiki).
-
-| | Upstream LobeChat | ChatHub 2.0 |
+| | ChatHub 2.0 | ChatHub 2.1 |
 | --- | --- | --- |
-| Deploy | Vercel / Docker / Desktop | Docker + PostgreSQL only |
-| Chat after you leave | Cancels with the tab | Server worker continues |
-| Knowledge embeddings | Implicit chat-provider defaults | Dedicated RAG provider |
-| Sandbox tool | Not a first-class sidecar | Optional OpenSandbox sibling: shell, git, Node.js, Python |
-| Client | Includes desktop / local DB editions | Browser and PWA against the server |
+| Interpreter | Dify Code Interpreter sidecar | Sandbox Hub on OpenSandbox |
+| Chat images | Compatible `gpt-image-2` | Durable worker; managed OpenAI Image |
+| Lead models | GPT-5.x | GPT-6.2 Astra, Step 5, MiMo, Grok, M4 |
+| Spend | Token popover | Provider balance cards and Codex windows |
+| Assistant memory | Fixed cards and dynamic rollups | Server memory dream with dated cards |
+
+Leave is not Stop, dedicated Knowledge Base embeddings, Docker + PostgreSQL only, credentials login, Tools Hub, and MCP OAuth stay as they were in 2.0. The map is [wiki Home](https://github.com/lqdflying/chathub/wiki).
 
 ---
 
@@ -150,7 +148,7 @@ Repo layout: [Architecture Overview](https://github.com/lqdflying/chathub/wiki/A
 
 ## Docker Release
 
-GitHub Actions builds `docker.io/lqdflying/chathub` on version tags. GA `v*.*.*` updates `:latest`. Canaries (`v*.*.*-canary.*`) do not. Current GA is **v2.0.16**; the next canary is `v2.0.17-canary.N`. [Release Workflow](https://github.com/lqdflying/chathub/wiki/Release-Workflow)
+GitHub Actions builds `docker.io/lqdflying/chathub` on version tags. GA `v*.*.*` updates `:latest`. Canaries (`v*.*.*-canary.*`) do not. Current GA is **v2.1.0**; the next canary is `v2.1.1-canary.N`. [Release Workflow](https://github.com/lqdflying/chathub/wiki/Release-Workflow)
 
 ---
 
