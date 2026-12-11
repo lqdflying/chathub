@@ -1,5 +1,4 @@
-import { AgentRuntimeErrorType } from '@lobechat/model-runtime';
-import { AsyncTaskError, AsyncTaskErrorType, AsyncTaskStatus, FileSource } from '@lobechat/types';
+import { AsyncTaskError, AsyncTaskStatus } from '@lobechat/types';
 import { RuntimeImageGenParams } from 'model-bank';
 import { z } from 'zod';
 
@@ -14,6 +13,10 @@ import {
 } from '@/libs/logger/imageDebug';
 import { asyncAuthedProcedure, asyncRouter as router } from '@/libs/trpc/async';
 import { initModelRuntimeWithUserPayload } from '@/server/modules/ModelRuntime';
+import {
+  categorizeChatImageError,
+  executeChatImageGeneration,
+} from '@/server/services/chatImage/generation';
 import { GenerationService } from '@/server/services/generation';
 
 const FILENAME_MAX_LENGTH = 50;
@@ -75,111 +78,6 @@ const checkAbortSignal = (signal: AbortSignal) => {
   }
 };
 
-/**
- * Categorizes errors into appropriate AsyncTaskErrorType
- * Returns the original error message if available, otherwise returns the error type as message
- * Client should handle localization based on errorType
- */
-const categorizeError = (
-  error: any,
-  isAborted: boolean,
-): { errorMessage: string; errorType: AsyncTaskErrorType } => {
-  // Handle Comfy UI errors
-  if (error.errorType === AgentRuntimeErrorType.ComfyUIServiceUnavailable) {
-    return {
-      errorMessage:
-        error.error?.message || error.message || AgentRuntimeErrorType.ComfyUIServiceUnavailable,
-      errorType: AsyncTaskErrorType.InvalidProviderAPIKey,
-    };
-  }
-
-  if (error.errorType === AgentRuntimeErrorType.ComfyUIBizError) {
-    return {
-      errorMessage: error.error?.message || error.message || AgentRuntimeErrorType.ComfyUIBizError,
-      errorType: AsyncTaskErrorType.ServerError,
-    };
-  }
-
-  if (error.errorType === AgentRuntimeErrorType.ComfyUIWorkflowError) {
-    return {
-      errorMessage:
-        error.error?.message || error.message || AgentRuntimeErrorType.ComfyUIWorkflowError,
-      errorType: AsyncTaskErrorType.ServerError,
-    };
-  }
-
-  if (error.errorType === AgentRuntimeErrorType.ComfyUIModelError) {
-    return {
-      errorMessage:
-        error.error?.message || error.message || AgentRuntimeErrorType.ComfyUIModelError,
-      errorType: AsyncTaskErrorType.ModelNotFound,
-    };
-  }
-
-  if (error.errorType === AgentRuntimeErrorType.ConnectionCheckFailed) {
-    return {
-      errorMessage: error.message || AgentRuntimeErrorType.ConnectionCheckFailed,
-      errorType: AsyncTaskErrorType.ServerError,
-    };
-  }
-
-  if (error.errorType === AgentRuntimeErrorType.PermissionDenied) {
-    return {
-      errorMessage: error.error?.message || error.message || AgentRuntimeErrorType.PermissionDenied,
-      errorType: AsyncTaskErrorType.InvalidProviderAPIKey,
-    };
-  }
-
-  if (error.errorType === AgentRuntimeErrorType.ModelNotFound) {
-    return {
-      errorMessage: error.error?.message || error.message || AgentRuntimeErrorType.ModelNotFound,
-      errorType: AsyncTaskErrorType.ModelNotFound,
-    };
-  }
-
-  // FIXME: 401 的问题应该放到 agentRuntime 中处理会更好
-  if (error.errorType === AgentRuntimeErrorType.InvalidProviderAPIKey || error?.status === 401) {
-    return {
-      errorMessage:
-        error.error?.message || error.message || AgentRuntimeErrorType.InvalidProviderAPIKey,
-      errorType: AsyncTaskErrorType.InvalidProviderAPIKey,
-    };
-  }
-
-  if (error instanceof AsyncTaskError) {
-    return {
-      errorMessage: typeof error.body === 'string' ? error.body : error.body.detail,
-      errorType: error.name as AsyncTaskErrorType,
-    };
-  }
-
-  if (isAborted || error.message?.includes('aborted')) {
-    return {
-      errorMessage: AsyncTaskErrorType.Timeout,
-      errorType: AsyncTaskErrorType.Timeout,
-    };
-  }
-
-  if (error.message?.includes('timeout') || error.name === 'TimeoutError') {
-    return {
-      errorMessage: AsyncTaskErrorType.Timeout,
-      errorType: AsyncTaskErrorType.Timeout,
-    };
-  }
-
-  if (error.message?.includes('network') || error.name === 'NetworkError') {
-    return {
-      errorMessage: error.message || AsyncTaskErrorType.ServerError,
-      errorType: AsyncTaskErrorType.ServerError,
-    };
-  }
-
-  return {
-    errorMessage: error.message || AsyncTaskErrorType.ServerError,
-    errorType: AsyncTaskErrorType.ServerError,
-  };
-};
-
 export const imageRouter = router({
   /**
    * In-chat Image tool generation. Same provider runtime + server-side
@@ -206,100 +104,18 @@ export const imageRouter = router({
     .mutation(async ({ input, ctx }) => {
       const { taskId, provider, model, params } = input;
 
-      const taskClaimed = await ctx.asyncTaskModel.claimPendingTask(taskId);
-      if (!taskClaimed) return;
-
-      const abortController = new AbortController();
-      let timeoutId: ReturnType<typeof setTimeout> | null = null;
-
-      try {
-        const run = async (signal: AbortSignal) => {
-          const agentRuntime = await initModelRuntimeWithUserPayload(provider, ctx.jwtPayload);
-          checkAbortSignal(signal);
-
-          // ModelRuntime.createImage resolves to undefined when the provider's
-          // delegate has no image support — surface that as a clear task error
-          const response = await agentRuntime.createImage!({
-            model,
-            params: params as unknown as RuntimeImageGenParams,
-          });
-          if (!response) {
-            throw new Error(`Provider "${provider}" does not support image creation.`);
-          }
-          checkAbortSignal(signal);
-
-          const { imageUrl, width, height } = response;
-
-          // ComfyUI result URLs are auth-protected — forward its headers to the
-          // download, exactly like the workspace flow above does
-          let authHeaders: Record<string, string> | undefined;
-          if (provider === 'comfyui') {
-            authHeaders = agentRuntime.getAuthHeaders();
-          }
-
-          const { image, thumbnailImage } = await ctx.generationService.transformImageForGeneration(
-            imageUrl,
-            authHeaders,
-          );
-          checkAbortSignal(signal);
-
-          const uploaded = await ctx.generationService.uploadImageForGeneration(
-            image,
-            thumbnailImage,
-          );
-          checkAbortSignal(signal);
-
-          await ctx.fileModel.create(
-            {
-              fileHash: image.hash,
-              fileType: image.mime,
-              metadata: {
-                chatImageTaskId: taskId,
-                ...(input.correlation
-                  ? {
-                      chatImageAttempt: input.correlation.attempt ?? 0,
-                      chatImageIndex: input.correlation.index,
-                      chatImageMessageId: input.correlation.messageId,
-                    }
-                  : {}),
-                height: height ?? image.height,
-                path: uploaded.imageUrl,
-                width: width ?? image.width,
-              },
-              name: `${params.prompt.slice(0, FILENAME_MAX_LENGTH)}.${image.extension}`,
-              size: image.size,
-              source: FileSource.ImageGeneration,
-              url: uploaded.imageUrl,
-            },
-            true,
-          );
-
-          await ctx.asyncTaskModel.update(taskId, { status: AsyncTaskStatus.Success });
-          return { success: true };
-        };
-
-        timeoutId = setTimeout(() => abortController.abort(), ASYNC_TASK_TIMEOUT);
-        const result = await run(abortController.signal);
-        clearTimeout(timeoutId);
-        timeoutId = null;
-        return result;
-      } catch (error: any) {
-        if (timeoutId) {
-          clearTimeout(timeoutId);
-          timeoutId = null;
-        }
-
-        const { errorType, errorMessage } = categorizeError(error, abortController.signal.aborted);
-        await ctx.asyncTaskModel.update(taskId, {
-          error: new AsyncTaskError(errorType, errorMessage),
-          status: AsyncTaskStatus.Error,
-        });
-
-        return {
-          message: `Chat image generation ${taskId} failed: ${errorMessage}`,
-          success: false,
-        };
-      }
+      return executeChatImageGeneration({
+        asyncTaskModel: ctx.asyncTaskModel,
+        correlation: input.correlation,
+        fileModel: ctx.fileModel,
+        generationService: ctx.generationService,
+        model,
+        params,
+        provider,
+        runtimePayload: ctx.jwtPayload,
+        signal: new AbortController().signal,
+        taskId,
+      });
     }),
 
   createImage: imageProcedure.input(createImageInputSchema).mutation(async ({ input, ctx }) => {
@@ -505,7 +321,10 @@ export const imageRouter = router({
       }
 
       // Improved error categorization logic
-      const { errorType, errorMessage } = categorizeError(error, abortController.signal.aborted);
+      const { errorType, errorMessage } = categorizeChatImageError(
+        error,
+        abortController.signal.aborted,
+      );
 
       logImageDebugSafe('provider_call_settled', {
         ...taskFields,

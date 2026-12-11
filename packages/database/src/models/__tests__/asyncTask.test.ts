@@ -222,6 +222,209 @@ describe('AsyncTaskModel', () => {
     });
   });
 
+  describe('chat image task lifecycle', () => {
+    const insertTask = async (
+      status: AsyncTaskStatus = AsyncTaskStatus.Pending,
+      metadata?: Record<string, unknown>,
+    ) =>
+      serverDB
+        .insert(asyncTasks)
+        .values({
+          metadata,
+          status,
+          type: AsyncTaskType.ImageGeneration,
+          userId,
+        })
+        .returning()
+        .then((rows) => rows[0]);
+
+    it('persists metadata supplied at creation', async () => {
+      const id = await asyncTaskModel.create({
+        id: crypto.randomUUID(),
+        metadata: { chatImage: { stage: 'claimed' } },
+        status: AsyncTaskStatus.Pending,
+        type: AsyncTaskType.ImageGeneration,
+      });
+
+      expect(await asyncTaskModel.findById(id)).toMatchObject({
+        metadata: { chatImage: { stage: 'claimed' } },
+      });
+    });
+
+    it('claims a pending task once and stores the claim token and timing', async () => {
+      const task = await insertTask();
+
+      const claimed = await asyncTaskModel.claimPendingTaskWithToken(task.id, 'claim-1');
+      const reclaimed = await asyncTaskModel.claimPendingTaskWithToken(task.id, 'claim-2');
+
+      expect(claimed).toMatchObject({
+        metadata: {
+          chatImage: {
+            claimToken: 'claim-1',
+            heartbeatAt: expect.any(String),
+            stage: 'claimed',
+            startedAt: expect.any(String),
+          },
+        },
+        status: AsyncTaskStatus.Processing,
+      });
+      expect(reclaimed).toBeUndefined();
+    });
+
+    it('touches only a processing task owned by the current claim token', async () => {
+      const task = await insertTask();
+      await asyncTaskModel.claimPendingTaskWithToken(task.id, 'claim-1');
+
+      expect(await asyncTaskModel.touchChatImageTask(task.id, 'stale-claim')).toBe(false);
+      expect(await asyncTaskModel.touchChatImageTask(task.id, 'claim-1')).toBe(true);
+      expect(await asyncTaskModel.findById(task.id)).toMatchObject({
+        metadata: { chatImage: { claimToken: 'claim-1', heartbeatAt: expect.any(String) } },
+      });
+    });
+
+    it('transitions stages only from the expected stage with the current token', async () => {
+      const task = await insertTask();
+      await asyncTaskModel.claimPendingTaskWithToken(task.id, 'claim-1');
+
+      expect(
+        await asyncTaskModel.transitionChatImageTaskStage(
+          task.id,
+          'stale-claim',
+          'claimed',
+          'provider_started',
+        ),
+      ).toBe(false);
+      expect(
+        await asyncTaskModel.transitionChatImageTaskStage(
+          task.id,
+          'claim-1',
+          'uploading',
+          'persisting',
+        ),
+      ).toBe(false);
+      expect(
+        await asyncTaskModel.transitionChatImageTaskStage(
+          task.id,
+          'claim-1',
+          'claimed',
+          'provider_started',
+        ),
+      ).toBe(true);
+      expect(await asyncTaskModel.findById(task.id)).toMatchObject({
+        metadata: {
+          chatImage: {
+            claimToken: 'claim-1',
+            providerStartedAt: expect.any(String),
+            stage: 'provider_started',
+          },
+        },
+      });
+    });
+
+    it('allows post-provider persistence stages after cancellation is requested', async () => {
+      const task = await insertTask();
+      await asyncTaskModel.claimPendingTaskWithToken(task.id, 'claim-1');
+      await asyncTaskModel.transitionChatImageTaskStage(
+        task.id,
+        'claim-1',
+        'claimed',
+        'provider_started',
+      );
+      await asyncTaskModel.requestChatImageCancellation(task.id);
+
+      expect(
+        await asyncTaskModel.transitionChatImageTaskStage(
+          task.id,
+          'claim-1',
+          'provider_started',
+          'transforming',
+        ),
+      ).toBe(true);
+    });
+
+    it('records cancellation without overwriting a terminal task', async () => {
+      const task = await insertTask();
+
+      expect(await asyncTaskModel.requestChatImageCancellation(task.id)).toBe(true);
+      expect(await asyncTaskModel.findById(task.id)).toMatchObject({
+        metadata: { chatImage: { cancelRequestedAt: expect.any(String) } },
+      });
+
+      await asyncTaskModel.update(task.id, { status: AsyncTaskStatus.Success });
+      expect(await asyncTaskModel.requestChatImageCancellation(task.id)).toBe(false);
+    });
+
+    it('reclaims stale claimed work but never provider-started work', async () => {
+      const staleTask = await insertTask(AsyncTaskStatus.Processing, {
+        chatImage: { claimToken: 'old-claim', stage: 'claimed' },
+      });
+      await serverDB
+        .update(asyncTasks)
+        .set({ updatedAt: new Date(Date.now() - 60_000) })
+        .where(eq(asyncTasks.id, staleTask.id));
+
+      const reclaimed = await asyncTaskModel.reclaimStaleChatImageTask(
+        staleTask.id,
+        'new-claim',
+        new Date(),
+      );
+      expect(reclaimed).toMatchObject({
+        metadata: { chatImage: { claimToken: 'new-claim', stage: 'claimed' } },
+      });
+
+      const providerTask = await insertTask(AsyncTaskStatus.Processing, {
+        chatImage: { claimToken: 'old-claim', stage: 'provider_started' },
+      });
+      await serverDB
+        .update(asyncTasks)
+        .set({ updatedAt: new Date(Date.now() - 60_000) })
+        .where(eq(asyncTasks.id, providerTask.id));
+      expect(
+        await asyncTaskModel.reclaimStaleChatImageTask(providerTask.id, 'new-claim', new Date()),
+      ).toBeUndefined();
+    });
+
+    it('does not reclaim fresh or cancellation-requested work', async () => {
+      const freshTask = await insertTask(AsyncTaskStatus.Processing, {
+        chatImage: { stage: 'claimed' },
+      });
+      expect(
+        await asyncTaskModel.reclaimStaleChatImageTask(freshTask.id, 'new-claim', new Date()),
+      ).toBeUndefined();
+
+      const cancelledTask = await insertTask(AsyncTaskStatus.Processing, {
+        chatImage: { cancelRequestedAt: new Date().toISOString(), stage: 'claimed' },
+      });
+      await serverDB
+        .update(asyncTasks)
+        .set({ updatedAt: new Date(Date.now() - 60_000) })
+        .where(eq(asyncTasks.id, cancelledTask.id));
+      expect(
+        await asyncTaskModel.reclaimStaleChatImageTask(cancelledTask.id, 'new-claim', new Date()),
+      ).toBeUndefined();
+    });
+
+    it('terminalizes only with the active claim token', async () => {
+      const task = await insertTask();
+      await asyncTaskModel.claimPendingTaskWithToken(task.id, 'claim-1');
+
+      expect(
+        await asyncTaskModel.updateChatImageTaskTerminal(task.id, 'stale-claim', {
+          status: AsyncTaskStatus.Success,
+        }),
+      ).toBe(false);
+      expect(
+        await asyncTaskModel.updateChatImageTaskTerminal(task.id, 'claim-1', {
+          status: AsyncTaskStatus.Success,
+        }),
+      ).toBe(true);
+      expect(await asyncTaskModel.findById(task.id)).toMatchObject({
+        metadata: { chatImage: { claimToken: 'claim-1', terminalAt: expect.any(String) } },
+        status: AsyncTaskStatus.Success,
+      });
+    });
+  });
+
   describe('findByIds', () => {
     it('should find async tasks by ids and type', async () => {
       const tasks = await serverDB

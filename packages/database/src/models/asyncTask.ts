@@ -4,13 +4,28 @@ import {
   AsyncTaskStatus,
   AsyncTaskType,
 } from '@lobechat/types';
-import { and, eq, inArray, lt } from 'drizzle-orm';
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 
-import { AsyncTaskSelectItem, NewAsyncTaskItem, asyncTasks } from '../schemas';
+import {
+  AsyncTaskSelectItem,
+  ChatImageTaskMetadata,
+  NewAsyncTaskItem,
+  asyncTasks,
+} from '../schemas';
 import { LobeChatDatabase } from '../type';
 
 // set timeout to about 5 minutes, and give 2s padding time
 export const ASYNC_TASK_TIMEOUT = 298 * 1000;
+
+export type ChatImageTaskStage = NonNullable<ChatImageTaskMetadata['stage']>;
+
+const chatImageMetadata = (patch: Record<string, unknown>) => sql`
+  coalesce(${asyncTasks.metadata}, '{}'::jsonb) || jsonb_build_object(
+    'chatImage', coalesce(${asyncTasks.metadata}->'chatImage', '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb
+  )
+`;
+
+const chatImageField = (field: string) => sql`${asyncTasks.metadata}->'chatImage'->>${field}`;
 
 export class AsyncTaskModel {
   private userId: string;
@@ -21,7 +36,9 @@ export class AsyncTaskModel {
     this.db = db;
   }
 
-  create = async (params: Pick<NewAsyncTaskItem, 'id' | 'type' | 'status'>): Promise<string> => {
+  create = async (
+    params: Pick<NewAsyncTaskItem, 'id' | 'type' | 'status' | 'metadata'>,
+  ): Promise<string> => {
     // an explicit id makes creation idempotent (write-first client
     // correlation): re-submitting the same id is a no-op insert, and the
     // pending-claim step downstream dedups execution
@@ -67,6 +84,168 @@ export class AsyncTaskModel {
       .returning({ id: asyncTasks.id });
 
     return claimed.length > 0;
+  };
+
+  claimPendingTaskWithToken = async (
+    taskId: string,
+    claimToken: string,
+  ): Promise<AsyncTaskSelectItem | undefined> => {
+    const now = new Date().toISOString();
+    const [task] = await this.db
+      .update(asyncTasks)
+      .set({
+        metadata: chatImageMetadata({
+          claimToken,
+          heartbeatAt: now,
+          stage: 'claimed',
+          startedAt: now,
+        }),
+        status: AsyncTaskStatus.Processing,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(asyncTasks.id, taskId),
+          eq(asyncTasks.userId, this.userId),
+          eq(asyncTasks.status, AsyncTaskStatus.Pending),
+          sql`${chatImageField('cancelRequestedAt')} is null`,
+        ),
+      )
+      .returning();
+
+    return task;
+  };
+
+  reclaimStaleChatImageTask = async (
+    taskId: string,
+    claimToken: string,
+    staleBefore: Date,
+  ): Promise<AsyncTaskSelectItem | undefined> => {
+    const now = new Date().toISOString();
+    const [task] = await this.db
+      .update(asyncTasks)
+      .set({
+        metadata: chatImageMetadata({
+          claimToken,
+          heartbeatAt: now,
+          stage: 'claimed',
+          startedAt: now,
+        }),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(asyncTasks.id, taskId),
+          eq(asyncTasks.userId, this.userId),
+          eq(asyncTasks.status, AsyncTaskStatus.Processing),
+          eq(chatImageField('stage'), 'claimed'),
+          lt(asyncTasks.updatedAt, staleBefore),
+          sql`${chatImageField('cancelRequestedAt')} is null`,
+        ),
+      )
+      .returning();
+
+    return task;
+  };
+
+  touchChatImageTask = async (taskId: string, claimToken: string): Promise<boolean> => {
+    const now = new Date().toISOString();
+    const updated = await this.db
+      .update(asyncTasks)
+      .set({ metadata: chatImageMetadata({ heartbeatAt: now }), updatedAt: new Date() })
+      .where(
+        and(
+          eq(asyncTasks.id, taskId),
+          eq(asyncTasks.userId, this.userId),
+          eq(asyncTasks.status, AsyncTaskStatus.Processing),
+          eq(chatImageField('claimToken'), claimToken),
+        ),
+      )
+      .returning({ id: asyncTasks.id });
+
+    return updated.length > 0;
+  };
+
+  transitionChatImageTaskStage = async (
+    taskId: string,
+    claimToken: string,
+    fromStage: ChatImageTaskStage,
+    toStage: ChatImageTaskStage,
+  ): Promise<boolean> => {
+    const now = new Date().toISOString();
+    const updated = await this.db
+      .update(asyncTasks)
+      .set({
+        metadata: chatImageMetadata({
+          heartbeatAt: now,
+          stage: toStage,
+          stageChangedAt: now,
+          ...(toStage === 'provider_started' ? { providerStartedAt: now } : {}),
+        }),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(asyncTasks.id, taskId),
+          eq(asyncTasks.userId, this.userId),
+          eq(asyncTasks.status, AsyncTaskStatus.Processing),
+          eq(chatImageField('claimToken'), claimToken),
+          eq(chatImageField('stage'), fromStage),
+          ...(toStage === 'provider_started'
+            ? [sql`${chatImageField('cancelRequestedAt')} is null`]
+            : []),
+        ),
+      )
+      .returning({ id: asyncTasks.id });
+
+    return updated.length > 0;
+  };
+
+  requestChatImageCancellation = async (taskId: string): Promise<boolean> => {
+    const updated = await this.db
+      .update(asyncTasks)
+      .set({
+        metadata: chatImageMetadata({ cancelRequestedAt: new Date().toISOString() }),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(asyncTasks.id, taskId),
+          eq(asyncTasks.userId, this.userId),
+          inArray(asyncTasks.status, [AsyncTaskStatus.Pending, AsyncTaskStatus.Processing]),
+        ),
+      )
+      .returning({ id: asyncTasks.id });
+
+    return updated.length > 0;
+  };
+
+  updateChatImageTaskTerminal = async (
+    taskId: string,
+    claimToken: string,
+    value: {
+      error?: AsyncTaskSelectItem['error'];
+      status: AsyncTaskStatus.Success | AsyncTaskStatus.Error;
+    },
+  ): Promise<boolean> => {
+    const updated = await this.db
+      .update(asyncTasks)
+      .set({
+        ...value,
+        metadata: chatImageMetadata({ terminalAt: new Date().toISOString() }),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(asyncTasks.id, taskId),
+          eq(asyncTasks.userId, this.userId),
+          eq(asyncTasks.status, AsyncTaskStatus.Processing),
+          eq(chatImageField('claimToken'), claimToken),
+        ),
+      )
+      .returning({ id: asyncTasks.id });
+
+    return updated.length > 0;
   };
 
   updatePendingToError = async (

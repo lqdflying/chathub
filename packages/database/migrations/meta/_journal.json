@@ -518,6 +518,13 @@
       "when": 1788420000000,
       "tag": "0073_sandbox_hub_profile_persistent_folder",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1796956560838,
+      "tag": "0074_async_task_metadata",
+      "breakpoints": true
     }
   ],
   "version": "6"
