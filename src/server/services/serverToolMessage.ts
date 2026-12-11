@@ -16,6 +16,16 @@ export const sanitizeServerToolMessageForClient = (message: UIChatMessage): UICh
     return message;
   }
 
+  if (message.metadata?.chatImage) {
+    return {
+      ...message,
+      content: '',
+      error: undefined,
+      pluginError: undefined,
+      pluginState: undefined,
+    };
+  }
+
   if (isPendingServerToolMessage(message)) {
     return {
       ...message,

@@ -3,6 +3,7 @@ export type DallEImageStyle = 'vivid' | 'natural';
 export type DallEImageSize = '1792x1024' | '1024x1024' | '1024x1792';
 
 export interface DallEImageItem {
+  error?: { message: string; type: string };
   imageId?: string;
   previewUrl?: string;
   prompt: string;
@@ -11,6 +12,13 @@ export interface DallEImageItem {
   // messages still type-check.
   quality?: DallEImageQuality;
   size?: DallEImageSize;
+  /**
+   * Send-path generation-debug span (`gd_…`) copied from the deferred lane so
+   * reload/mount reconciliation can still join `chat_image_task_created` after
+   * the volatile lane is gone. Never a prompt, task UUID, or message id.
+   */
+  spanId?: string;
+  status?: 'pending' | 'success' | 'error' | 'cancelled';
   style?: DallEImageStyle;
   /**
    * Which deterministic attempt `taskId` is (0 = first generation; each
@@ -43,10 +51,4 @@ export interface DallEImageItem {
    * succeeded server-side).
    */
   taskId?: string;
-  /**
-   * Send-path generation-debug span (`gd_…`) copied from the deferred lane so
-   * reload/mount reconciliation can still join `chat_image_task_created` after
-   * the volatile lane is gone. Never a prompt, task UUID, or message id.
-   */
-  spanId?: string;
 }

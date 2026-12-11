@@ -52,8 +52,8 @@ turns, the **tab** is Claude’s “server.”
 
 | Constraint | Consequence |
 |------------|-------------|
-| Self-hosted Docker + PostgreSQL only | Jobs live in Graphile’s `graphile_worker` schema + ChatHub operation tables. No Redis, no `async_tasks` for chat. |
-| Some tools need the browser (image-designer canvas, Kagi, stdio MCP) | Worker must **refuse** those tools rather than invent a result. The client saves the user row and runs `internal_execAgentRuntime`. The Sandbox (formerly Code Interpreter) is **not** in this set: Graphile calls OpenSandbox. |
+| Self-hosted Docker + PostgreSQL only | Jobs live in Graphile’s `graphile_worker` schema + ChatHub operation tables. No Redis. Chat Image subtasks reuse `async_tasks`. |
+| Some tools need the browser (Kagi, stdio MCP) | Worker must **refuse** those tools rather than invent a result. The client saves the user row and runs `internal_execAgentRuntime`. The Sandbox (formerly Code Interpreter) is **not** in this set: Graphile calls OpenSandbox. |
 | Next.js `next build` | Worker code must not import the client AI-infra Zustand store (React hooks in a server graph). |
 | Multi-tab / mobile Back / PWA | Leave, hide, and Stop are different fences. Navigation bumps `conversationNavigationGeneration`. Stop / clear / account switch bump `conversationClearGeneration` (lane- or topic-scoped). |
 

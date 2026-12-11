@@ -2,6 +2,8 @@ import { render, screen } from '@testing-library/react';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DalleManifest } from '@/tools/dalle';
+
 import Tool from './index';
 
 const storeMocks = vi.hoisted(() => ({ message: undefined as any }));
@@ -110,6 +112,21 @@ describe('AssistantTool', () => {
     expect(screen.getByTestId('server-tool-title')).toBeTruthy();
     expect(screen.queryByTestId('inspector-plugin-render')).toBeNull();
     expect(screen.queryByTestId('render-plugin-render')).toBeNull();
+  });
+
+  it('renders server DALL·E tiles without the inspector controls', () => {
+    storeMocks.message = {
+      content: '',
+      metadata: { serverExecuted: true },
+      plugin: { identifier: DalleManifest.identifier },
+      role: 'tool',
+    };
+
+    render(<Tool {...base} identifier={DalleManifest.identifier} type="builtin" />);
+
+    expect(screen.getByTestId('server-tool-title')).toBeTruthy();
+    expect(screen.getByTestId('render-plugin-render')).toBeTruthy();
+    expect(screen.queryByTestId('inspector-plugin-render')).toBeNull();
   });
 
   it('keeps the inspector for browser-run tools', () => {

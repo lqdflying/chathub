@@ -5,6 +5,7 @@ import { Flexbox } from 'react-layout-kit';
 import AnimatedCollapsed from '@/components/AnimatedCollapsed';
 import { useChatStore } from '@/store/chat';
 import { chatSelectors } from '@/store/chat/selectors';
+import { DalleManifest } from '@/tools/dalle';
 import {
   getServerToolSuccess,
   isPendingServerToolMessage,
@@ -47,6 +48,30 @@ const Tool = memo<InspectorProps>(
     }, [isLoading]);
 
     if (toolMessage && isServerExecutedToolMessage(toolMessage)) {
+      if (toolMessage.plugin?.identifier === DalleManifest.identifier) {
+        return (
+          <Flexbox gap={8} style={style}>
+            <ToolTitle
+              apiName={apiName}
+              identifier={identifier}
+              index={index}
+              messageId={messageId}
+              toolCallId={id}
+            />
+            <Render
+              apiName={apiName}
+              identifier={identifier}
+              messageId={messageId}
+              requestArgs={requestArgs}
+              setShowPluginRender={setShowPluginRender}
+              showPluginRender
+              toolCallId={id}
+              toolIndex={index}
+            />
+          </Flexbox>
+        );
+      }
+
       const status = isPendingServerToolMessage(toolMessage) ? (
         <ServerToolStatus loading />
       ) : (

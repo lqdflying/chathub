@@ -809,8 +809,10 @@ provider exports are not restored.
 
 ## Chat Image tool (provider resolution + generation)
 
-The built-in chat **Image** tool (`lobe-image-designer`) shares the workspace's
-configurable model rather than a hard-coded one.
+The built-in chat **Image** tool (`lobe-image-designer`) shares the workspace's configurable model rather than a hard-coded one.
+
+- **Durable worker path.** In durable conversation mode, `src/server/services/conversationGeneration/dalle.ts` writes pending tool metadata and deterministic `async_tasks` before provider execution, then calls the shared `chatImage` executor. The worker owns waiting, file attachment, cancellation, Retry, and model continuation, so closing the browser does not stop the turn.
+- **Browser fallback.** The remaining subsections describe the legacy browser runtime used when durable generation is unavailable or the image provider has no server-reachable credentials.
 
 - **Preference resolution** — `resolveImageModel()`
   (`src/store/chat/slices/builtinTool/actions/dalle.ts`) reads the image store's
@@ -822,7 +824,7 @@ configurable model rather than a hard-coded one.
   to the first usable `enabledImageModelList` entry; if none, it surfaces a
   no-model error. Per-generation fields (`prompt`, `imageUrl`, `imageUrls`) are
   stripped so the tool is always text-only.
-- **Generation — async task + polling (same pattern as the workspace).**
+- **Browser fallback generation — async task + polling (same pattern as the workspace).**
   Generation can take 30–60 s (e.g. 4K `gpt-image-2`), so the chat tool never
   holds a synchronous request open: `imageGenerationService.createChatImageTask`
   → `POST /webapi/create-chat-image/[provider]` (a thin bridge on its own path

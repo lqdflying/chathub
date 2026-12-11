@@ -14,9 +14,11 @@ import {
   matchChatImageTaskIdScope,
   singletonLinkedChatImageId,
 } from '@/helpers/chatImageTaskId';
+import { getDurableImageGenerationSnapshot } from '@/helpers/durableImageGenerationSnapshot';
 import { logDeferredGenerationLane } from '@/libs/logger/generationDebugClient';
 import { useClientDataSWR } from '@/libs/swr';
 import { findRPCResponseError } from '@/libs/trpc/client/toolsResponse';
+import { tryEnqueueConversationGeneration } from '@/services/conversationGeneration';
 import { fileService } from '@/services/file';
 import { imageGenerationService } from '@/services/textToImage';
 import { aiProviderSelectors, getAiInfraStoreState } from '@/store/aiInfra';
@@ -40,6 +42,7 @@ import {
 import { imageGenerationConfigSelectors } from '@/store/image/slices/generationConfig/selectors';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
+import { DalleManifest } from '@/tools/dalle';
 import { DallEImageItem } from '@/types/tool/dalle';
 import { setNamespace } from '@/utils/storeDebug';
 
@@ -52,7 +55,8 @@ const SWR_FETCH_KEY = 'FetchImageItem';
 // Resolve the image model/provider the tool should use — the same configuration
 // as the main Image workspace — falling back to the first usable enabled model.
 const resolveImageModel = ():
-  { model: string; params: RuntimeImageGenParams; provider: string } | undefined => {
+  | { model: string; params: RuntimeImageGenParams; provider: string }
+  | undefined => {
   const s = getImageStoreState();
   // Only trust the store once the owner-aware image config has hydrated (mounted
   // globally in StoreInitialization). Before that it still holds the hard-coded
@@ -293,7 +297,8 @@ const recoverChatImageSlotAliases = async ({
     .map((snapshot) => snapshot.taskId);
   if (activeIds.length > 0) {
     let winner:
-      { file: { height?: number; id: string; width?: number }; taskId: string } | undefined;
+      | { file: { height?: number; id: string; width?: number }; taskId: string }
+      | undefined;
     const stillOpen = () => invocationIsCurrent() && !winner;
     const settled = await Promise.all(
       activeIds.map(async (taskId) => {
@@ -1262,7 +1267,7 @@ export const dalleSlice: StateCreator<
   },
   reconcileDallETasks: async (messageId) => {
     const origin = resolveOriginatingImageToolMessage(get(), messageId);
-    if (!origin) return;
+    if (!origin || origin.message.metadata?.serverExecuted) return;
     const conversationContext = origin.conversationContext;
     const invocationIsCurrent = () => isImageToolFenceCurrent(get(), conversationContext);
     const reconcileToken = Symbol('dalle-reconcile-run');
@@ -1590,6 +1595,45 @@ export const dalleSlice: StateCreator<
   retryDallEImages: async (messageId) => {
     const message = chatSelectors.getMessageById(messageId)(get());
     if (!message) return;
+
+    if (message.metadata?.serverExecuted) {
+      const generation =
+        message.metadata.chatImage?.generation ??
+        getDurableImageGenerationSnapshot([DalleManifest.identifier]);
+      if (!generation || !message.tool_call_id) return;
+
+      const operation = await tryEnqueueConversationGeneration({
+        config: {
+          imageGeneration: generation,
+          imageRetry: { messageId, toolCallId: message.tool_call_id },
+          model: generation.model,
+          plugins: [DalleManifest.identifier],
+          provider: generation.provider,
+        },
+        idempotencyKey: `image-retry:${messageId}:${message.tool_call_id}:${Date.now()}`,
+        kind: 'chat',
+        parentMessageId: message.parentId ?? undefined,
+        sessionId: message.sessionId ?? undefined,
+        threadId: message.threadId ?? undefined,
+        topicId: message.topicId ?? undefined,
+      });
+      if (operation && 'id' in operation) {
+        const state = get();
+        get().attachConversationGeneration({
+          assistantMessageId: operation.assistantMessageId ?? undefined,
+          clearGeneration: state.conversationClearGeneration,
+          generation: state.conversationNavigationGeneration,
+          kind: operation.kind,
+          lane: operation.lane || 'chat',
+          operationId: operation.id,
+          sessionId: operation.sessionId || message.sessionId || '',
+          threadId: operation.threadId || message.threadId || undefined,
+          topicId: operation.topicId || message.topicId || undefined,
+          userScope: authSelectors.currentUserScope(useUserStore.getState()) || '',
+        });
+      }
+      return;
+    }
 
     const items: DallEImageItem[] = JSON.parse(message.content);
     // clear prior errors, then regenerate only the items still missing an image

@@ -21,15 +21,9 @@ Log checks: **`.cursor/rules/debug-log-checks.mdc`**.
 | Graphile worker | Durable enqueue succeeded (`operationId`) | Yes |
 | Browser-fallback deferred lane | Enqueue returned `{ deferred: true }` (`unsupported_tool`, `fetch_on_client`) | **No** — the tab is the producer |
 
-Do not fake a server result for tools that still need the browser for the
-**whole turn** (DALL·E / image-designer chat tools, Kagi, non-HTTP MCP). Save
-the user message, mark `deferredBrowserGenerationLanes`, run
-`internal_execAgentRuntime` in the tab.
+Do not fake a server result for tools that still need the browser for the **whole turn** (Kagi, non-HTTP MCP). Save the user message, mark `deferredBrowserGenerationLanes`, run `internal_execAgentRuntime` in the tab.
 
-**Do not** add the Sandbox (`lobe-sandbox`, formerly Code Interpreter) to the
-enqueue defer list just because it is enabled. Treat it like Artifacts at
-enqueue; Graphile runs every Sandbox API on OpenSandbox (`shouldContinue: true`
-even on `not configured` or command errors). DALL·E stays stubbed with `shouldContinue: false`.
+**Do not** add the Sandbox (`lobe-sandbox`, formerly Code Interpreter) or the chat Image tool (`lobe-image-designer`) to the enqueue defer list just because it is enabled. Graphile runs Sandbox APIs on OpenSandbox and Image generation through the shared chat-image executor, then continues the model.
 
 ## Leave is not Stop
 
@@ -75,7 +69,7 @@ Pass captured `conversationContext` into fetch, tool continue, RAG persist, and
 - Treat navigation as `AbortController.abort('not fc')` / `MESSAGE_CANCEL_FLAT`
   for a deferred lane.
 - Toggle loading off a leftover `LOADING_FLAT` row in return-sync finalize.
-- Put chat generation on `async_tasks` or Redis. PostgreSQL + Graphile only.
+- Put the chat conversation lane on `async_tasks` or Redis. Graphile owns the lane; chat Image subtasks may reuse `async_tasks`. PostgreSQL + Graphile only.
 - Import the client AI-infra Zustand store into the worker (breaks `next build`).
 - Claim a browser-fallback turn survived closing the tab.
 

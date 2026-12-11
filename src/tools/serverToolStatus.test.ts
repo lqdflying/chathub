@@ -55,9 +55,14 @@ describe('isServerExecutedToolMessage', () => {
     ).toBe(true);
   });
 
-  it('excludes DALL·E and unmarked browser tools', () => {
+  it('recognizes server DALL·E rows but excludes unmarked browser rows', () => {
     expect(
       isServerExecutedToolMessage(message({ plugin: { identifier: DalleManifest.identifier } })),
+    ).toBe(true);
+    expect(
+      isServerExecutedToolMessage(
+        message({ metadata: undefined, plugin: { identifier: DalleManifest.identifier } }),
+      ),
     ).toBe(false);
     expect(
       isServerExecutedToolMessage(

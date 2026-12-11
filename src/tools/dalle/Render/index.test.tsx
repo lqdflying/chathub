@@ -102,6 +102,45 @@ describe('DallE render', () => {
     ]);
   });
 
+  it('renders server metadata without running browser reconciliation', () => {
+    const reconcileSpy = vi.fn();
+    useChatStore.setState({ reconcileDallETasks: reconcileSpy });
+    useChatStore.setState({
+      activeId: 'inbox',
+      activeTopicId: undefined,
+      messagesMap: {
+        [inboxKey]: [
+          {
+            content: '',
+            id: 'm-server',
+            metadata: {
+              chatImage: {
+                items: [
+                  {
+                    attempt: 0,
+                    imageId: 'server-file',
+                    prompt: 'a cat',
+                    status: 'success',
+                    taskId: 'task-1',
+                  },
+                ],
+                operationId: 'operation-1',
+                version: 1,
+              },
+              serverExecuted: true,
+            },
+            role: 'tool',
+          } as never,
+        ],
+      },
+    });
+
+    render(<DallE content={[]} messageId="m-server" />);
+
+    expect(seenItems.at(-1)).toMatchObject([{ imageId: 'server-file', messageId: 'm-server' }]);
+    expect(reconcileSpy).not.toHaveBeenCalled();
+  });
+
   it('re-runs reconciliation when the image config finishes hydrating (R16-2)', () => {
     const reconcileSpy = vi.fn();
     const previous = useChatStore.getState().reconcileDallETasks;

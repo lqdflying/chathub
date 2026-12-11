@@ -8,18 +8,20 @@ import { useChatStore } from '@/store/chat';
 import { chatSelectors } from '@/store/chat/selectors';
 
 interface ErrorProps {
+  error?: { body?: unknown; errorType?: string; message?: string } | Error;
   index: number;
   messageId: string;
 }
 
-const Error = memo<ErrorProps>(({ messageId, index }) => {
+const Error = memo<ErrorProps>(({ error: providedError, messageId, index }) => {
   const { t } = useTranslation('error');
   const { t: ct } = useTranslation('common');
   const { t: tt } = useTranslation('tool');
 
-  const error = useChatStore(
+  const storedError = useChatStore(
     (s) => chatSelectors.getMessageById(messageId)(s)?.pluginState?.['error']?.[index],
   ) as { body?: unknown; errorType?: string; message?: string } | Error | undefined;
+  const error = providedError ?? storedError;
 
   const [retryDallEImages] = useChatStore((s) => [s.retryDallEImages]);
 

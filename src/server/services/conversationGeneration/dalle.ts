@@ -64,6 +64,12 @@ export const toDalleImageList = (metadata: ChatImageMessageMetadata) =>
     item.imageId ? [{ alt: item.prompt, id: item.imageId, url: '' }] : [],
   );
 
+const toDalleGenerationSnapshot = (config: ChatImageGenerationConfig) => ({
+  model: config.model,
+  parameters: { ...config.params } as Record<string, unknown>,
+  provider: config.provider,
+});
+
 export const toDalleInvocationMetadata = (
   operationId: string,
   items: ChatImageMessageMetadata['items'],
@@ -198,6 +204,11 @@ export const prepareDalleToolInvocation = async ({
         ),
       };
     }
+
+    metadata = {
+      ...metadata!,
+      generation: metadata!.generation ?? toDalleGenerationSnapshot(generationConfig),
+    };
 
     await transactionMessages.update(messageId, {
       content: toDalleToolContent(metadata),

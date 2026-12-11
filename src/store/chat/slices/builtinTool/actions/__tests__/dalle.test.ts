@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deriveChatImageTaskId, listChatImageTaskIdScopeAliases } from '@/helpers/chatImageTaskId';
 import * as generationDebugClient from '@/libs/logger/generationDebugClient';
 import { ToolsRPCResponseError } from '@/libs/trpc/client/toolsResponse';
+import * as conversationGeneration from '@/services/conversationGeneration';
 import {
   CHAT_IMAGE_STOP_TOMBSTONE_BATCH_MAX,
   imageGenerationService,
@@ -272,6 +273,52 @@ describe('chatToolSlice - dalle', () => {
       deferredBrowserGenerationLanes: {},
       messagesMap: {},
     });
+  });
+
+  it('retries a server Image row through the durable worker without browser generation', async () => {
+    const generation = {
+      model: 'gpt-image-2',
+      parameters: { size: '1024x1024' },
+      provider: 'openaicompatible',
+    };
+    seedToolMessage('', 'message-id', {
+      metadata: {
+        chatImage: { generation, items: [], operationId: 'operation-1', version: 1 },
+        serverExecuted: true,
+      },
+      plugin: IMAGE_TOOL_PLUGIN,
+      sessionId: ORIGIN_SESSION,
+      tool_call_id: 'tool-call-1',
+    });
+    const enqueue = vi
+      .spyOn(conversationGeneration, 'tryEnqueueConversationGeneration')
+      .mockResolvedValue({
+        id: 'operation-2',
+        kind: 'chat',
+        lane: 'chat',
+        sessionId: ORIGIN_SESSION,
+      } as never);
+    const attach = vi.fn();
+    const generate = vi.spyOn(store(), 'generateImageFromPrompts');
+    useChatStore.setState({ attachConversationGeneration: attach });
+
+    await store().retryDallEImages('message-id');
+
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: {
+          imageGeneration: generation,
+          imageRetry: { messageId: 'message-id', toolCallId: 'tool-call-1' },
+          model: 'gpt-image-2',
+          plugins: ['lobe-image-designer'],
+          provider: 'openaicompatible',
+        },
+        kind: 'chat',
+        sessionId: ORIGIN_SESSION,
+      }),
+    );
+    expect(attach).toHaveBeenCalledWith(expect.objectContaining({ operationId: 'operation-2' }));
+    expect(generate).not.toHaveBeenCalled();
   });
 
   describe('generateImageFromPrompts', () => {

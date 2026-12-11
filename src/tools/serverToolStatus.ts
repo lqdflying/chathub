@@ -16,8 +16,8 @@ const LEGACY_SERVER_TOOL_IDENTIFIERS = new Set([
 
 export const isServerExecutedToolMessage = (message: UIChatMessage) => {
   const identifier = message.plugin?.identifier;
-  if (identifier === DalleManifest.identifier) return false;
   if (message.metadata?.serverExecuted === true) return true;
+  if (identifier === DalleManifest.identifier) return false;
   if (!identifier) return false;
 
   const pluginState = message.pluginState as { chathubMcpResultRecovery?: unknown } | undefined;

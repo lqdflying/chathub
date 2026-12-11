@@ -22,7 +22,7 @@ const DallE = memo<BuiltinRenderProps<DallEImageItem[]>>(({ content, messageId }
   const liveMessage = useChatStore((s) => {
     const message = chatSelectors.getMessageById(messageId)(s);
     if (!message) return undefined;
-    return { content: message.content, imageList: message.imageList };
+    return { content: message.content, imageList: message.imageList, metadata: message.metadata };
   }, isEqual);
 
   const items = useMemo(
@@ -39,8 +39,15 @@ const DallE = memo<BuiltinRenderProps<DallEImageItem[]>>(({ content, messageId }
   // again (stale fetch wipe after attach); while a waiter still owns the
   // per-item key this rerun returns without doing anything.
   useEffect(() => {
+    if (liveMessage?.metadata?.serverExecuted) return;
     reconcileDallETasks(messageId);
-  }, [messageId, reconcileDallETasks, isImageConfigReady, missingImageKey]);
+  }, [
+    messageId,
+    reconcileDallETasks,
+    isImageConfigReady,
+    missingImageKey,
+    liveMessage?.metadata?.serverExecuted,
+  ]);
 
   const handleDownload = async () => {
     // 1. Retrieve the blob URL of an image by its imageId

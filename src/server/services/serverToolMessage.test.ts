@@ -160,9 +160,40 @@ describe('sanitizeServerToolMessageForClient', () => {
     expect(result.pluginState).toEqual({ success: false });
   });
 
+  it('clears server DALL·E content while preserving compact image metadata', () => {
+    const metadata = {
+      chatImage: {
+        items: [
+          {
+            attempt: 0,
+            imageId: 'file-1',
+            prompt: 'a cat',
+            status: 'success' as const,
+            taskId: 'task-1',
+          },
+        ],
+        operationId: 'operation-1',
+        version: 1 as const,
+      },
+      serverExecuted: true,
+    };
+    const result = sanitizeServerToolMessageForClient(
+      toolMessage({
+        content: 'full model-facing image result',
+        metadata,
+        plugin: { identifier: DalleManifest.identifier },
+      }),
+    );
+
+    expect(result.content).toBe('');
+    expect(result.pluginState).toBeUndefined();
+    expect(result.metadata).toEqual(metadata);
+  });
+
   it('leaves loading messages and browser-run tools untouched', () => {
     const loading = toolMessage({ content: LOADING_FLAT, pluginState: undefined });
     const dalle = toolMessage({
+      metadata: undefined,
       plugin: { identifier: DalleManifest.identifier },
       pluginState: { images: ['https://example.com/image.png'] },
     });

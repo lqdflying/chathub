@@ -34,8 +34,7 @@ ChatHub is Docker + PostgreSQL only. Graphile Worker stores jobs in the
 lives in ChatHub tables so a replica or replacement container can resume
 pending work.
 
-Do not reuse `async_tasks` for chat generation. Those rows are a different
-lifecycle (image/file jobs) and are not a conversation lane.
+Graphile owns the chat conversation lane. Chat Image subtasks reuse `async_tasks` for image/file execution; those rows never replace the conversation operation or its model continuation.
 
 ## Tables
 
@@ -451,18 +450,7 @@ reports completion (including thrown failures) to tool diagnostics with
 `runtimePayload.runtimeProvider` (not the raw gateway id) so `DEBUG_*_CACHE`
 diagnostics match the SDK family the worker actually calls.
 
-The worker currently supports builtin web browsing, the Sandbox
-(`lobe-sandbox`, formerly Code Interpreter, on OpenSandbox), fixed Memory,
-activated skills, HTTP MCP, and prompt-only builtins with an empty `api`
-(Artifacts / `lobe-artifacts`). Enabling the Sandbox does not block enqueue.
-If the model calls any Sandbox API, the worker runs `invokeSandboxTool` and
-continues (`shouldContinue: true`) even when OpenSandbox is unset (`not
-configured`) or the command fails. A stop or lost heartbeat aborts the call
-and interrupts the running command.
-Image generation (DALL·E / image-designer chat tools), non-HTTP MCP, and
-unknown plugin runtimes are still capability-gated before durable enqueue, so
-the existing browser runtime handles the whole conversation rather than
-receiving a fake server success. Pre-send compaction stays on the client and runs
+The worker currently supports builtin web browsing, the Sandbox (`lobe-sandbox`, formerly Code Interpreter, on OpenSandbox), fixed Memory, activated skills, HTTP MCP, the chat Image tool (`lobe-image-designer`), and prompt-only builtins with an empty `api` (Artifacts / `lobe-artifacts`). Enabling the Sandbox does not block enqueue. If the model calls any Sandbox API, the worker runs `invokeSandboxTool` and continues (`shouldContinue: true`) even when OpenSandbox is unset (`not configured`) or the command fails. A stop or lost heartbeat aborts the call and interrupts the running command. Image generation uses write-first `async_tasks` with deterministic ids; the worker owns provider execution, file persistence, cancellation, and model continuation. Non-HTTP MCP and unknown plugin runtimes remain capability-gated before durable enqueue, so the existing browser runtime handles the whole conversation rather than receiving a fake server success. Pre-send compaction stays on the client and runs
 **before durable enqueue**, so the worker chat payload reads the refreshed
 summary/cursor. Auto-create-topic sends create the topic and compact **that topic** first even
 if the user has already opened another topic or switched to another assistant session; the RPC

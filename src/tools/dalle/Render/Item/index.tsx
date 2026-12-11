@@ -27,7 +27,7 @@ const useStyles = createStyles(({ css, token, prefixCls }) => ({
 }));
 
 const ImageItem = memo<DallEImageItem & { index: number; messageId: string }>(
-  ({ prompt, messageId, imageId, previewUrl, index }) => {
+  ({ prompt, messageId, imageId, previewUrl, index, status, error }) => {
     const { t } = useTranslation('tool');
     const { styles } = useStyles();
 
@@ -37,9 +37,15 @@ const ImageItem = memo<DallEImageItem & { index: number; messageId: string }>(
     if (imageId || previewUrl)
       return <ImagePreview imageId={imageId} previewUrl={previewUrl} prompt={prompt} />;
 
+    const itemError =
+      error ??
+      (status === 'cancelled'
+        ? { message: 'Chat image generation was cancelled', type: 'ChatImageTaskCancelled' }
+        : undefined);
+
     return (
       <Flexbox className={styles.container} padding={8}>
-        {loading ? (
+        {loading || status === 'pending' ? (
           <Spin indicator={<Icon icon={Loader2} spin />} size={'large'} tip={t('dalle.generating')}>
             {prompt}
           </Spin>
@@ -56,7 +62,7 @@ const ImageItem = memo<DallEImageItem & { index: number; messageId: string }>(
                 {prompt}
               </Highlighter>
             </Flexbox>
-            <Error index={index} messageId={messageId} />
+            <Error error={itemError} index={index} messageId={messageId} />
           </Flexbox>
         )}
       </Flexbox>

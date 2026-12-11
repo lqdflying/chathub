@@ -61,6 +61,46 @@ describe('resolveDalleRenderItems', () => {
     expect(items[1]?.imageId).toBeUndefined();
   });
 
+  it('prefers compact server metadata over blank sanitized content', () => {
+    const items = resolveDalleRenderItems(
+      [],
+      {
+        content: '',
+        metadata: {
+          chatImage: {
+            items: [
+              { attempt: 2, imageId: 'file-a', prompt: 'a', status: 'success', taskId: 'task-a' },
+              { attempt: 0, prompt: 'b', status: 'pending', taskId: 'task-b' },
+            ],
+            operationId: 'operation-1',
+            version: 1,
+          },
+        },
+      },
+      'm1',
+    );
+
+    expect(items).toEqual([
+      {
+        imageId: 'file-a',
+        messageId: 'm1',
+        prompt: 'a',
+        status: 'success',
+        taskAttempt: 2,
+        taskCancelled: false,
+        taskId: 'task-a',
+      },
+      {
+        messageId: 'm1',
+        prompt: 'b',
+        status: 'pending',
+        taskAttempt: 0,
+        taskCancelled: false,
+        taskId: 'task-b',
+      },
+    ]);
+  });
+
   it('returns an empty list for non-array content', () => {
     expect(resolveDalleRenderItems({ prompts: ['p'] }, undefined, 'm1')).toEqual([]);
   });

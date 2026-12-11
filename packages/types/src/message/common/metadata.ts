@@ -75,6 +75,7 @@ export interface ChatImageMessageItemMetadata {
 }
 
 export interface ChatImageMessageMetadata {
+  generation?: { model: string; parameters: Record<string, unknown>; provider: string };
   items: ChatImageMessageItemMetadata[];
   operationId: string;
   version: 1;
