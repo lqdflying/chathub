@@ -4,16 +4,10 @@ import { Suspense, memo } from 'react';
 
 import { useChatStore } from '@/store/chat';
 import { chatSelectors } from '@/store/chat/selectors';
-import {
-  getServerToolSuccess,
-  isPendingServerToolMessage,
-  isServerExecutedToolMessage,
-} from '@/tools/serverToolStatus';
 
 import CustomRender from './CustomRender';
 import ErrorResponse from './ErrorResponse';
 import LoadingPlaceholder from './LoadingPlaceholder';
-import ServerToolStatus from './ServerToolStatus';
 
 interface RenderProps {
   apiName: string;
@@ -41,12 +35,6 @@ const Render = memo<RenderProps>(
     const toolMessage = useChatStore(chatSelectors.getMessageByToolCallId(toolCallId), isEqual);
 
     if (loading || !toolMessage) return null;
-
-    if (isServerExecutedToolMessage(toolMessage)) {
-      if (isPendingServerToolMessage(toolMessage)) return <ServerToolStatus loading />;
-
-      return <ServerToolStatus success={getServerToolSuccess(toolMessage)} />;
-    }
 
     if (!!toolMessage) {
       if (toolMessage.error) {

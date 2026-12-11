@@ -1,12 +1,19 @@
+import isEqual from 'fast-deep-equal';
 import { CSSProperties, memo, useEffect, useState } from 'react';
 import { Flexbox } from 'react-layout-kit';
 
 import AnimatedCollapsed from '@/components/AnimatedCollapsed';
 import { useChatStore } from '@/store/chat';
 import { chatSelectors } from '@/store/chat/selectors';
+import {
+  getServerToolSuccess,
+  isPendingServerToolMessage,
+  isServerExecutedToolMessage,
+} from '@/tools/serverToolStatus';
 
 import Inspectors from './Inspector';
 import Render from './Render';
+import ServerToolStatus from './Render/ServerToolStatus';
 
 export interface InspectorProps {
   apiName: string;
@@ -25,6 +32,7 @@ const Tool = memo<InspectorProps>(
     const [showDetail, setShowDetail] = useState(type !== 'mcp');
     const [showPluginRender, setShowPluginRender] = useState(type === 'builtin');
     const isLoading = useChatStore(chatSelectors.isInToolsCalling(messageId, index));
+    const toolMessage = useChatStore(chatSelectors.getMessageByToolCallId(id), isEqual);
 
     useEffect(() => {
       if (type !== 'mcp') return;
@@ -36,6 +44,12 @@ const Tool = memo<InspectorProps>(
         isLoading ? 1 : 1500,
       );
     }, [isLoading]);
+
+    if (toolMessage && isServerExecutedToolMessage(toolMessage)) {
+      if (isPendingServerToolMessage(toolMessage)) return <ServerToolStatus loading />;
+
+      return <ServerToolStatus success={getServerToolSuccess(toolMessage)} />;
+    }
 
     return (
       <Flexbox gap={8} style={style}>

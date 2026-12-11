@@ -1,11 +1,22 @@
 import { render, screen } from '@testing-library/react';
 import React from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import Tool from './index';
+
+const storeMocks = vi.hoisted(() => ({ message: undefined as any }));
 
 vi.stubGlobal('React', React);
 
 vi.mock('@/store/chat', () => ({
-  useChatStore: () => false,
+  useChatStore: (selector: (state: unknown) => unknown) => selector({}),
+}));
+
+vi.mock('@/store/chat/selectors', () => ({
+  chatSelectors: {
+    getMessageByToolCallId: () => () => storeMocks.message,
+    isInToolsCalling: () => () => false,
+  },
 }));
 
 vi.mock('./Inspector', () => ({
@@ -25,7 +36,15 @@ vi.mock('@/components/AnimatedCollapsed', () => ({
     open ? <div>{children}</div> : null,
 }));
 
-import Tool from './index';
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string) => {
+      if (key === 'serverTool.success') return 'Completed successfully.';
+      if (key === 'serverTool.running') return 'Processing...';
+      return 'Failed.';
+    },
+  }),
+}));
 
 const base = {
   apiName: 'python',
@@ -37,6 +56,10 @@ const base = {
 };
 
 describe('AssistantTool', () => {
+  beforeEach(() => {
+    storeMocks.message = undefined;
+  });
+
   it('starts builtin tools on the plugin UI', () => {
     render(<Tool {...base} type="builtin" />);
 
@@ -49,5 +72,50 @@ describe('AssistantTool', () => {
 
     expect(screen.getByTestId('inspector-plugin-render').textContent).toBe('false');
     expect(screen.getByTestId('render-plugin-render').textContent).toBe('false');
+  });
+
+  it('bypasses the inspector and renderer for completed server tools', () => {
+    storeMocks.message = {
+      content: '',
+      metadata: { serverExecuted: true },
+      plugin: { identifier: 'mcp__github' },
+      pluginState: { success: true },
+      role: 'tool',
+    };
+
+    render(<Tool {...base} identifier="mcp__github" type="default" />);
+
+    expect(screen.getByText('Completed successfully.')).toBeTruthy();
+    expect(screen.queryByTestId('inspector-plugin-render')).toBeNull();
+    expect(screen.queryByTestId('render-plugin-render')).toBeNull();
+  });
+
+  it('shows only a processing line for pending server tools', () => {
+    storeMocks.message = {
+      content: '',
+      metadata: { serverExecuted: true },
+      plugin: { identifier: 'mcp__github' },
+      pluginState: { chathubMcpResultRecovery: { status: 'pending' } },
+      role: 'tool',
+    };
+
+    render(<Tool {...base} identifier="mcp__github" type="default" />);
+
+    expect(screen.getByText('Processing...')).toBeTruthy();
+    expect(screen.queryByTestId('inspector-plugin-render')).toBeNull();
+    expect(screen.queryByTestId('render-plugin-render')).toBeNull();
+  });
+
+  it('keeps the inspector for browser-run tools', () => {
+    storeMocks.message = {
+      content: 'browser tool output',
+      plugin: { identifier: 'browser-tool' },
+      role: 'tool',
+    };
+
+    render(<Tool {...base} identifier="browser-tool" type="default" />);
+
+    expect(screen.getByTestId('inspector-plugin-render')).toBeTruthy();
+    expect(screen.getByTestId('render-plugin-render')).toBeTruthy();
   });
 });
