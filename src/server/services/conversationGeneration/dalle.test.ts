@@ -1,7 +1,8 @@
 // @vitest-environment node
-import { AsyncTaskStatus, AsyncTaskType } from '@lobechat/types';
+import { AsyncTaskErrorType, AsyncTaskStatus, AsyncTaskType } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ASYNC_TASK_TIMEOUT } from '@/database/models/asyncTask';
 import { deriveChatImageTaskId } from '@/helpers/chatImageTaskId';
 
 import {
@@ -88,7 +89,11 @@ const setup = () => {
   mocks.createMessage.mockResolvedValue({ id: 'tool-message-1' });
   mocks.findToolMessage.mockResolvedValue(undefined);
   mocks.createTask.mockResolvedValue('task');
-  mocks.findTask.mockResolvedValue({ metadata: {}, status: AsyncTaskStatus.Pending });
+  mocks.findTask.mockResolvedValue({
+    createdAt: new Date(),
+    metadata: {},
+    status: AsyncTaskStatus.Pending,
+  });
   mocks.resolveConfig.mockResolvedValue({
     model: 'image-model',
     params: { seed: 7 },
@@ -195,6 +200,28 @@ describe('durable Dalle orchestration', () => {
     expect(mocks.execute).not.toHaveBeenCalled();
   });
 
+  it('returns handled image-model errors without creating tasks or calling the provider', async () => {
+    const { db } = setup();
+    mocks.resolveConfig.mockRejectedValue(
+      new Error('No image generation model is configured for this user.'),
+    );
+
+    const result = await invoke(db);
+
+    expect(result).toMatchObject({ inputHash: 'hash', shouldContinue: true, success: false });
+    expect(JSON.parse(result.content)).toEqual(
+      Array.from({ length: 4 }, (_, index) => ({
+        error: { errorType: AsyncTaskErrorType.ServerError },
+        prompt: `prompt-${index}`,
+        status: 'error',
+      })),
+    );
+    expect(mocks.createMessage).not.toHaveBeenCalled();
+    expect(mocks.createTask).not.toHaveBeenCalled();
+    expect(mocks.resolvePayload).not.toHaveBeenCalled();
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
+
   it('rolls back preparation when a task insert fails and never calls the provider', async () => {
     const { db } = setup();
     mocks.createTask.mockRejectedValueOnce(new Error('insert failed'));
@@ -217,7 +244,11 @@ describe('durable Dalle orchestration', () => {
     const { db } = setup();
     let file: { id: string } | undefined;
     mocks.execute.mockResolvedValue(undefined);
-    mocks.findTask.mockResolvedValue({ metadata: {}, status: AsyncTaskStatus.Processing });
+    mocks.findTask.mockResolvedValue({
+      createdAt: new Date(),
+      metadata: {},
+      status: AsyncTaskStatus.Processing,
+    });
     mocks.findFile.mockImplementation(async () => file);
 
     const pending = invoke(db);
@@ -231,6 +262,49 @@ describe('durable Dalle orchestration', () => {
     expect(
       (result.metadata!.chatImage as any).items.every((item: any) => item.imageId === 'late-file'),
     ).toBe(true);
+  });
+
+  it('bounds polling by the task creation deadline', async () => {
+    vi.useFakeTimers();
+    const { db } = setup();
+    mocks.execute.mockResolvedValue(undefined);
+    mocks.findTask.mockResolvedValue({
+      createdAt: new Date(Date.now() - ASYNC_TASK_TIMEOUT + 2_500),
+      metadata: {},
+      status: AsyncTaskStatus.Processing,
+    });
+
+    const pending = invoke(db, { payload: payload(1) });
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(2_500);
+    const result = await pending;
+
+    expect(result.success).toBe(false);
+    expect((result.metadata!.chatImage as any).items[0]).toMatchObject({
+      error: { errorType: AsyncTaskErrorType.Timeout, provider: 'openai' },
+      status: 'error',
+    });
+  });
+
+  it('preserves the terminal task error type without persisting its raw detail', async () => {
+    const { db } = setup();
+    mocks.execute.mockResolvedValue(undefined);
+    mocks.findTask.mockResolvedValue({
+      createdAt: new Date(),
+      error: { body: { detail: 'provider rejected prompt' }, name: AsyncTaskErrorType.ServerError },
+      metadata: {},
+      status: AsyncTaskStatus.Error,
+    });
+
+    const result = await invoke(db, { payload: payload(1) });
+
+    expect((result.metadata!.chatImage as any).items[0].error).toEqual({
+      errorType: AsyncTaskErrorType.ServerError,
+      provider: 'openai',
+    });
+    expect(JSON.stringify((result.metadata!.chatImage as any).items[0].error)).not.toContain(
+      'provider rejected prompt',
+    );
   });
 
   it('emits preparation before credential resolution and runs items with concurrency three', async () => {
@@ -272,7 +346,13 @@ describe('durable Dalle orchestration', () => {
     const { db } = setup();
     const files = new Map<string, { id: string }>();
     mocks.execute.mockImplementation(async ({ correlation, taskId }) => {
-      if (correlation.index === 1) return { message: 'provider rejected prompt', success: false };
+      if (correlation.index === 1) {
+        return {
+          errorType: AsyncTaskErrorType.ServerError,
+          message: 'provider rejected prompt',
+          success: false,
+        };
+      }
       files.set(taskId, { id: `file-${taskId}` });
       return { success: true };
     });
@@ -289,6 +369,13 @@ describe('durable Dalle orchestration', () => {
       'success',
     ]);
     expect(toDalleImageList(result.metadata!.chatImage as any)).toHaveLength(3);
+    const failedItem = (result.metadata!.chatImage as any).items[1];
+    expect(failedItem.error).toEqual({
+      errorType: AsyncTaskErrorType.ServerError,
+      provider: 'openai',
+    });
+    expect(JSON.stringify(failedItem.error)).not.toContain(failedItem.taskId);
+    expect(JSON.parse(result.content)[1].error).toEqual(failedItem.error);
   });
 
   it('stops model continuation on cancellation and preserves any produced artifact', async () => {
@@ -305,7 +392,9 @@ describe('durable Dalle orchestration', () => {
     expect(result.shouldContinue).toBe(false);
     expect(result.success).toBe(false);
     expect(
-      (result.metadata!.chatImage as any).items.every((item: any) => item.status === 'cancelled'),
+      (result.metadata!.chatImage as any).items.every(
+        (item: any) => item.status === 'cancelled' && item.error === undefined,
+      ),
     ).toBe(true);
     expect(mocks.replaceImageList).toHaveBeenCalledWith(
       'tool-message-1',
@@ -337,11 +426,20 @@ describe('durable Dalle orchestration', () => {
       config: { ...config, imageRetry: { messageId: 'tool-message-1', toolCallId: 'tool-call-1' } },
       db,
       inputHash: 'hash',
-      operationId: 'operation-1',
+      operationId: 'operation-2',
       payload: payload(),
       userId: 'user-1',
     });
 
+    expect(result.metadata!.chatImage).toMatchObject({ operationId: 'operation-2' });
+    expect(mocks.updateMessage).toHaveBeenCalledWith(
+      'tool-message-1',
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          chatImage: expect.objectContaining({ operationId: 'operation-2' }),
+        }),
+      }),
+    );
     expect(mocks.execute).toHaveBeenCalledTimes(1);
     expect(mocks.execute).toHaveBeenCalledWith(
       expect.objectContaining({

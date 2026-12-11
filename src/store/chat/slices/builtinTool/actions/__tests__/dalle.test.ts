@@ -23,7 +23,7 @@ import { DallEImageItem } from '@/types/tool/dalle';
 
 // The Image tool reads the configured (provider, model) from the image store.
 // A mutable mock lets tests flip isInit / params.
-const { mockImageState } = vi.hoisted(() => ({
+const { mockImageState, notificationMocks } = vi.hoisted(() => ({
   mockImageState: {
     isInit: true,
     model: 'gpt-image-2',
@@ -36,6 +36,12 @@ const { mockImageState } = vi.hoisted(() => ({
     } as Record<string, unknown>,
     provider: 'openaicompatible',
   },
+  notificationMocks: { error: vi.fn() },
+}));
+vi.mock('@/components/AntdStaticMethods', () => ({ notification: notificationMocks }));
+vi.mock('i18next', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('i18next')>()),
+  t: vi.fn((key: string) => key),
 }));
 vi.mock('@/store/image', () => ({ getImageStoreState: () => mockImageState }));
 vi.mock('@/store/image/slices/generationConfig/modelConfig', () => ({
@@ -253,6 +259,7 @@ const clearStoppedChatImageTaskStorage = () => {
 
 describe('chatToolSlice - dalle', () => {
   beforeEach(() => {
+    notificationMocks.error.mockReset();
     vi.spyOn(imageGenerationService, 'cancelUnstartedChatImageTasks').mockResolvedValue({
       inserted: 0,
     });
@@ -268,6 +275,7 @@ describe('chatToolSlice - dalle', () => {
     clearStoppedChatImageTaskStorage();
     useChatStore.setState({
       activeId: ORIGIN_SESSION,
+      activeTopicId: undefined,
       conversationClearGeneration: 0,
       conversationScopedClearGenerations: {},
       deferredBrowserGenerationLanes: {},
@@ -275,7 +283,7 @@ describe('chatToolSlice - dalle', () => {
     });
   });
 
-  it('retries a server Image row through the durable worker without browser generation', async () => {
+  it('retries a fetched server Image row through its owning conversation without a placeholder', async () => {
     const generation = {
       model: 'gpt-image-2',
       parameters: { size: '1024x1024' },
@@ -286,13 +294,14 @@ describe('chatToolSlice - dalle', () => {
         chatImage: { generation, items: [], operationId: 'operation-1', version: 1 },
         serverExecuted: true,
       },
+      parentId: 'assistant-1',
       plugin: IMAGE_TOOL_PLUGIN,
-      sessionId: ORIGIN_SESSION,
       tool_call_id: 'tool-call-1',
     });
     const enqueue = vi
       .spyOn(conversationGeneration, 'tryEnqueueConversationGeneration')
       .mockResolvedValue({
+        assistantMessageId: 'assistant-1',
         id: 'operation-2',
         kind: 'chat',
         lane: 'chat',
@@ -306,6 +315,7 @@ describe('chatToolSlice - dalle', () => {
 
     expect(enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
+        assistantMessageId: 'assistant-1',
         config: {
           imageGeneration: generation,
           imageRetry: { messageId: 'message-id', toolCallId: 'tool-call-1' },
@@ -313,11 +323,99 @@ describe('chatToolSlice - dalle', () => {
           plugins: ['lobe-image-designer'],
           provider: 'openaicompatible',
         },
+        debugSpanId: expect.stringMatching(/^gd_[\da-f]{16,64}$/),
         kind: 'chat',
+        parentMessageId: 'assistant-1',
         sessionId: ORIGIN_SESSION,
       }),
     );
-    expect(attach).toHaveBeenCalledWith(expect.objectContaining({ operationId: 'operation-2' }));
+    expect(attach).toHaveBeenCalledWith(
+      expect.objectContaining({
+        assistantMessageId: 'assistant-1',
+        operationId: 'operation-2',
+        sessionId: ORIGIN_SESSION,
+      }),
+    );
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it('retries a fetched group Image row with its topic, thread, and group lane', async () => {
+    const generation = {
+      model: 'gpt-image-2',
+      parameters: {},
+      provider: 'openaicompatible',
+    };
+    const groupId = 'group-1';
+    useChatStore.setState({
+      activeId: groupId,
+      activeTopicId: 'topic-1',
+      messagesMap: {
+        [messageMapKey(groupId, 'topic-1')]: [
+          {
+            content: '',
+            groupId,
+            id: 'message-id',
+            metadata: {
+              chatImage: { generation, items: [], operationId: 'operation-1', version: 1 },
+              serverExecuted: true,
+            },
+            parentId: 'assistant-1',
+            plugin: IMAGE_TOOL_PLUGIN,
+            role: 'tool',
+            threadId: 'thread-1',
+            tool_call_id: 'tool-call-1',
+            topicId: 'topic-1',
+          } as UIChatMessage,
+        ],
+      },
+    });
+    const enqueue = vi
+      .spyOn(conversationGeneration, 'tryEnqueueConversationGeneration')
+      .mockResolvedValue({ id: 'operation-2', kind: 'chat', lane: 'chat' } as never);
+    useChatStore.setState({ attachConversationGeneration: vi.fn() });
+
+    await store().retryDallEImages('message-id');
+
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        assistantMessageId: 'assistant-1',
+        groupId,
+        parentMessageId: 'assistant-1',
+        sessionId: groupId,
+        threadId: 'thread-1',
+        topicId: 'topic-1',
+      }),
+    );
+  });
+
+  it.each([
+    ['a rejected enqueue', undefined],
+    ['a deferred enqueue', { deferred: true, reason: 'fetch_on_client' }],
+  ])('surfaces %s instead of silently leaving failed tiles unchanged', async (_label, result) => {
+    seedToolMessage('', 'message-id', {
+      metadata: {
+        chatImage: {
+          generation: { model: 'gpt-image-2', parameters: {}, provider: 'openaicompatible' },
+          items: [],
+          operationId: 'operation-1',
+          version: 1,
+        },
+        serverExecuted: true,
+      },
+      plugin: IMAGE_TOOL_PLUGIN,
+      tool_call_id: 'tool-call-1',
+    });
+    vi.spyOn(conversationGeneration, 'tryEnqueueConversationGeneration').mockResolvedValue(
+      result as never,
+    );
+    const attach = vi.fn();
+    const generate = vi.spyOn(store(), 'generateImageFromPrompts');
+    useChatStore.setState({ attachConversationGeneration: attach });
+
+    await store().retryDallEImages('message-id');
+
+    expect(notificationMocks.error).toHaveBeenCalledWith({ message: expect.any(String) });
+    expect(attach).not.toHaveBeenCalled();
     expect(generate).not.toHaveBeenCalled();
   });
 

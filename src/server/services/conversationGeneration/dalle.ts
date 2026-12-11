@@ -6,7 +6,7 @@ import type {
   DBMessageItem,
   UIChatMessage,
 } from '@lobechat/types';
-import { AsyncTaskStatus, AsyncTaskType } from '@lobechat/types';
+import { AsyncTaskErrorType, AsyncTaskStatus, AsyncTaskType } from '@lobechat/types';
 import pMap from 'p-map';
 
 import { ASYNC_TASK_TIMEOUT, AsyncTaskModel } from '@/database/models/asyncTask';
@@ -50,7 +50,7 @@ const parsePrompts = (payload: ChatToolPayload) => {
 export const toDalleToolContent = (metadata: ChatImageMessageMetadata) =>
   JSON.stringify(
     metadata.items.map((item) => ({
-      ...(item.error ? { error: item.error.message } : {}),
+      ...(item.error ? { error: item.error } : {}),
       imageId: item.imageId,
       prompt: item.prompt,
       status: item.status,
@@ -202,6 +202,7 @@ export const prepareDalleToolInvocation = async ({
               }
             : item,
         ),
+        operationId,
       };
     }
 
@@ -233,8 +234,8 @@ export const prepareDalleToolInvocation = async ({
   });
 };
 
-const compactError = (message?: string) =>
-  message ? { message: message.slice(0, 500), type: 'ImageGenerationError' } : undefined;
+const compactError = (errorType: string, provider?: string) =>
+  errorType ? { errorType, ...(provider ? { provider } : {}) } : undefined;
 
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => {
@@ -262,14 +263,32 @@ export const invokeDalleTool = async ({
   signal?: AbortSignal;
   userId: string;
 }): Promise<ConversationToolInvocationResult> => {
-  const prepared = await prepareDalleToolInvocation({
-    assistantMessage,
-    config,
-    db,
-    operationId,
-    payload,
-    userId,
-  });
+  let prepared: PreparedDalleToolInvocation;
+  try {
+    prepared = await prepareDalleToolInvocation({
+      assistantMessage,
+      config,
+      db,
+      operationId,
+      payload,
+      userId,
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    const prompts = parsePrompts(payload);
+    return {
+      content: JSON.stringify(
+        prompts.map((prompt) => ({
+          error: { errorType: AsyncTaskErrorType.ServerError },
+          prompt,
+          status: 'error',
+        })),
+      ),
+      inputHash,
+      shouldContinue: true,
+      success: false,
+    };
+  }
   await onPrepared?.(prepared);
   // eslint-disable-next-line @typescript-eslint/no-use-before-define
   return invokePreparedDalleTool({ config, db, inputHash, prepared, signal, userId });
@@ -366,8 +385,8 @@ const invokePreparedDalleTool = async ({
       });
 
       if (result === undefined) {
-        const deadline = Date.now() + ASYNC_TASK_TIMEOUT;
-        while (Date.now() < deadline) {
+        let deadline: number | undefined;
+        while (deadline === undefined || Date.now() < deadline) {
           if (signal?.aborted) {
             result = { cancelled: true, success: false };
             break;
@@ -385,27 +404,47 @@ const invokePreparedDalleTool = async ({
             break;
           }
           if (!task) {
-            result = { message: 'Image task is missing.', success: false };
+            result = {
+              errorType: AsyncTaskErrorType.ServerError,
+              message: 'Image task is missing.',
+              success: false,
+            };
             break;
           }
+          deadline ??= new Date(task.createdAt).getTime() + ASYNC_TASK_TIMEOUT;
           if (task.status === AsyncTaskStatus.Error) {
             result = {
+              errorType: (
+                task.error as { name?: AsyncTaskErrorType | 'ChatImageTaskCancelled' } | null
+              )?.name,
               message: (task.error as any)?.body?.detail || 'Image generation failed.',
               success: false,
             };
             break;
           }
           if (task.status === AsyncTaskStatus.Success) {
-            result = { message: 'Image result is missing.', success: false };
+            result = {
+              errorType: AsyncTaskErrorType.ServerError,
+              message: 'Image result is missing.',
+              success: false,
+            };
             break;
           }
-          await sleep(2500);
+          await sleep(Math.min(2500, Math.max(0, deadline - Date.now())));
         }
-        if (!result) result = { message: 'Image generation timed out.', success: false };
+        if (!result) {
+          result = {
+            errorType: AsyncTaskErrorType.Timeout,
+            message: 'Image generation timed out.',
+            success: false,
+          };
+        }
       }
 
       const file = await fileModel.findByChatImageTaskId(item.taskId);
-      const itemCancelled = Boolean(signal?.aborted || result?.cancelled);
+      const itemCancelled = Boolean(
+        signal?.aborted || result?.cancelled || result?.errorType === 'ChatImageTaskCancelled',
+      );
       cancelled ||= itemCancelled;
       metadata.items[index] = {
         ...item,
@@ -414,7 +453,13 @@ const invokePreparedDalleTool = async ({
           ? { status: 'cancelled' as const }
           : result?.success && file
             ? { status: 'success' as const }
-            : { error: compactError(result?.message), status: 'error' as const }),
+            : {
+                error: compactError(
+                  result?.errorType ?? AsyncTaskErrorType.ServerError,
+                  generationConfig?.provider,
+                ),
+                status: 'error' as const,
+              }),
       };
       await persist();
     },

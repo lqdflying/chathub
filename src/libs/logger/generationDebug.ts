@@ -73,6 +73,8 @@ export type GenerationDebugEvent =
   | (typeof GENERATION_DEBUG_CLIENT_EVENTS)[number]
   // Server-side events.
   | 'browser_tool_stubbed'
+  | 'chat_image_step_settled'
+  | 'chat_image_step_started'
   | 'chat_image_task_created'
   | 'chat_image_task_rejected'
   | 'context_overflow_recovery_skipped'

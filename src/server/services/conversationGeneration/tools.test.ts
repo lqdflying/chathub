@@ -10,7 +10,13 @@ import { MemoryApiName, MemoryManifest } from '@/tools/memory';
 import { SandboxIdentifier } from '@/tools/sandbox/const';
 import { WebBrowsingApiName, WebBrowsingManifest } from '@/tools/web-browsing';
 
+import { invokeDalleTool } from './dalle';
 import { executeConversationToolStep, findUnsupportedConversationTool } from './tools';
+
+const generationDebugMocks = vi.hoisted(() => ({
+  hashGenerationDebugValue: vi.fn((value: string) => `hash:${value}`),
+  logGenerationDebugSafe: vi.fn(),
+}));
 
 const generationMocks = vi.hoisted(() => ({
   claimStep: vi.fn(),
@@ -81,6 +87,10 @@ vi.mock('@/server/services/chatImage/config', () => ({
 }));
 vi.mock('./credentials', () => ({
   resolveConversationRuntimePayload: imageMocks.resolvePayload,
+}));
+vi.mock('@/libs/logger/generationDebug', () => ({
+  hashGenerationDebugValue: generationDebugMocks.hashGenerationDebugValue,
+  logGenerationDebugSafe: generationDebugMocks.logGenerationDebugSafe,
 }));
 vi.mock('./dalle', () => ({ invokeDalleTool: vi.fn(), retryDalleTool: vi.fn() }));
 vi.mock('@/server/services/mcp/oauth', () => ({
@@ -197,6 +207,85 @@ describe('executeConversationToolStep', () => {
     });
     expect(pluginMocks.findById).not.toHaveBeenCalled();
     expect(generationMocks.updateStep).not.toHaveBeenCalled();
+  });
+
+  it('emits worker image step events on the persisted send span', async () => {
+    vi.mocked(invokeDalleTool).mockResolvedValue({
+      content: '[]',
+      inputHash: 'hash',
+      messageId: 'tool-message-1',
+      metadata: {
+        chatImage: {
+          items: [{ status: 'success' }, { status: 'error' }],
+        },
+      },
+      shouldContinue: true,
+      success: false,
+    } as never);
+
+    const result = await executeConversationToolStep({
+      assistantMessage,
+      config: operationConfig,
+      attempt: 1,
+      db: {} as any,
+      debugSpanId: 'gd_0123456789abcdef',
+      operationId: 'operation-1',
+      payload: payload({ apiName: 'text2image', identifier: DalleManifest.identifier }),
+      userId: 'user-1',
+    });
+
+    expect(result.success).toBe(false);
+    expect(generationDebugMocks.logGenerationDebugSafe).toHaveBeenCalledWith(
+      'chat_image_step_started',
+      expect.objectContaining({
+        operationHash: 'hash:operation-1',
+        runtime: 'worker',
+        spanId: 'gd_0123456789abcdef',
+        toolName: DalleManifest.identifier,
+      }),
+    );
+    expect(generationDebugMocks.logGenerationDebugSafe).toHaveBeenCalledWith(
+      'chat_image_step_settled',
+      expect.objectContaining({
+        cancelledCount: 0,
+        failedCount: 1,
+        itemCount: 2,
+        outcome: 'partial',
+        spanId: 'gd_0123456789abcdef',
+        succeededCount: 1,
+      }),
+    );
+    const settled = generationDebugMocks.logGenerationDebugSafe.mock.calls.find(
+      ([event]) => event === 'chat_image_step_settled',
+    );
+    expect(settled?.[1]).not.toHaveProperty('prompt');
+    expect(settled?.[1]).not.toHaveProperty('taskId');
+  });
+
+  it('emits a failed image settle event before rethrowing', async () => {
+    vi.mocked(invokeDalleTool).mockRejectedValue(new Error('provider failed'));
+
+    await expect(
+      executeConversationToolStep({
+        assistantMessage,
+        config: operationConfig,
+        attempt: 1,
+        db: {} as any,
+        debugSpanId: 'gd_0123456789abcdef',
+        operationId: 'operation-1',
+        payload: payload({ apiName: 'text2image', identifier: DalleManifest.identifier }),
+        userId: 'user-1',
+      }),
+    ).rejects.toThrow('provider failed');
+
+    expect(generationDebugMocks.logGenerationDebugSafe).toHaveBeenCalledWith(
+      'chat_image_step_settled',
+      expect.objectContaining({
+        errorType: 'Error',
+        outcome: 'failed',
+        spanId: 'gd_0123456789abcdef',
+      }),
+    );
   });
 
   it('serializes a memory write and step completion in one transaction', async () => {
@@ -712,10 +801,13 @@ describe('findUnsupportedConversationTool', () => {
     imageMocks.resolvePayload.mockResolvedValue({ apiKey: 'server-key' });
   });
 
-  it('allows image generation with server credentials', async () => {
+  it('allows image generation with server credentials without resolving its model', async () => {
+    imageMocks.resolveConfig.mockRejectedValue(new Error('Image model is unavailable.'));
+
     await expect(
       findUnsupportedConversationTool({
         config: {
+          imageGeneration: { model: 'image-model', parameters: {}, provider: 'image-provider' },
           model: 'model-1',
           plugins: [DalleManifest.identifier],
           provider: 'provider-1',
@@ -729,6 +821,51 @@ describe('findUnsupportedConversationTool', () => {
       provider: 'image-provider',
       userId: 'user-1',
     });
+    expect(imageMocks.resolveConfig).not.toHaveBeenCalled();
+  });
+
+  it('defers image generation without resolving its model when no snapshot exists', async () => {
+    imageMocks.resolveConfig.mockRejectedValue(
+      new Error('No image generation model is configured for this user.'),
+    );
+
+    await expect(
+      findUnsupportedConversationTool({
+        config: {
+          model: 'model-1',
+          plugins: [DalleManifest.identifier],
+          provider: 'provider-1',
+        },
+        db: {} as any,
+        userId: 'user-1',
+      }),
+    ).resolves.toBeUndefined();
+    expect(imageMocks.resolveConfig).not.toHaveBeenCalled();
+    expect(imageMocks.resolvePayload).not.toHaveBeenCalled();
+  });
+
+  it('defers an unavailable image model until tool invocation when credentials are missing', async () => {
+    imageMocks.resolveConfig.mockRejectedValue(new Error('Image model is unavailable.'));
+    imageMocks.resolvePayload.mockRejectedValue(
+      new TRPCError({ code: 'PRECONDITION_FAILED', message: 'No server credentials' }),
+    );
+
+    await expect(
+      findUnsupportedConversationTool({
+        config: {
+          imageGeneration: { model: 'removed-model', parameters: {}, provider: 'image-provider' },
+          model: 'model-1',
+          plugins: [DalleManifest.identifier],
+          provider: 'provider-1',
+        },
+        db: {} as any,
+        userId: 'user-1',
+      }),
+    ).resolves.toMatchObject({
+      deferReason: 'fetch_on_client',
+      identifier: DalleManifest.identifier,
+    });
+    expect(imageMocks.resolveConfig).not.toHaveBeenCalled();
   });
 
   it('defers image generation when its provider requires browser credentials', async () => {
@@ -738,6 +875,7 @@ describe('findUnsupportedConversationTool', () => {
     await expect(
       findUnsupportedConversationTool({
         config: {
+          imageGeneration: { model: 'image-model', parameters: {}, provider: 'image-provider' },
           model: 'model-1',
           plugins: [DalleManifest.identifier],
           provider: 'provider-1',
@@ -769,6 +907,7 @@ describe('findUnsupportedConversationTool', () => {
     await expect(
       findUnsupportedConversationTool({
         config: {
+          imageGeneration: { model: 'image-model', parameters: {}, provider: 'image-provider' },
           model: 'model-1',
           plugins: [SandboxIdentifier, DalleManifest.identifier],
           provider: 'provider-1',

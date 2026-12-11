@@ -130,6 +130,9 @@ export default {
     PermissionDenied: '很抱歉，你没有权限访问该服务，请检查你的密钥是否有访问权限',
     InvalidProviderAPIKey: '{{provider}} API Key 不正确或为空，请检查 {{provider}} API Key 后重试',
     ProviderBizError: '请求 {{provider}} 服务出错，请根据以下信息排查或重试',
+    ServerError: '图像生成服务出错，请稍后重试。',
+    TaskTimeout: '图像生成超时，请重试。',
+    TaskTriggerError: '图像生成任务未能启动，请重试。',
 
     GoogleAIBlockReason: {
       BLOCKLIST: '您的内容包含被禁止的词汇。请检查并修改您的输入内容后重试。',

@@ -194,6 +194,49 @@ describe('conversationGeneration store actions', () => {
     );
   });
 
+  it('refreshes an image step in its originating conversation after the user leaves', async () => {
+    const refreshMessages = vi.fn(async () => {});
+    const { result } = renderHook(() => useChatStore());
+    const key = messageMapKey(TEST_IDS.SESSION_ID, TEST_IDS.TOPIC_ID);
+
+    await act(async () => {
+      useChatStore.setState({ refreshMessages });
+      result.current.attachConversationGeneration({
+        assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
+        clearGeneration: 0,
+        generation: 0,
+        kind: 'chat',
+        lane: 'lane-main',
+        operationId: 'cgo_image',
+        sessionId: TEST_IDS.SESSION_ID,
+        topicId: TEST_IDS.TOPIC_ID,
+        userScope: 'current',
+      });
+      useChatStore.setState({ activeTopicId: 'other-topic' });
+      result.current.applyConversationGenerationEvent({
+        createdAt: new Date().toISOString(),
+        id: 1,
+        operationId: 'cgo_image',
+        payload: {
+          assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
+          messageId: 'image-tool-1',
+          phase: 'tools',
+        },
+        revision: 2,
+        type: 'snapshot',
+        userId: 'user-1',
+      });
+    });
+
+    expect(refreshMessages).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: TEST_IDS.SESSION_ID,
+        topicId: TEST_IDS.TOPIC_ID,
+      }),
+    );
+    expect(useChatStore.getState().serverGenerationOperations[key].cgo_image).toBeDefined();
+  });
+
   it('replays a snapshot that arrived before attach while a send enqueue is in flight', () => {
     const { result } = renderHook(() => useChatStore());
     const dispatch = vi.fn();

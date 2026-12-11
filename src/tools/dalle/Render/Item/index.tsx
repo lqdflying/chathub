@@ -38,10 +38,7 @@ const ImageItem = memo<DallEImageItem & { index: number; messageId: string }>(
       return <ImagePreview imageId={imageId} previewUrl={previewUrl} prompt={prompt} />;
 
     const itemError =
-      error ??
-      (status === 'cancelled'
-        ? { message: 'Chat image generation was cancelled', type: 'ChatImageTaskCancelled' }
-        : undefined);
+      error ?? (status === 'cancelled' ? { errorType: 'ChatImageTaskCancelled' } : undefined);
 
     return (
       <Flexbox className={styles.container} padding={8}>

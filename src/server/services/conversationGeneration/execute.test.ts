@@ -1043,6 +1043,94 @@ describe('executeConversationGeneration chat resume', () => {
     ...overrides,
   });
 
+  it('aborts an in-flight image retry when its operation is cancelled', async () => {
+    vi.useFakeTimers();
+    const row = buildOperation({
+      config: {
+        imageRetry: { messageId: 'tool-1', toolCallId: 'call-1' },
+        model: 'test-model',
+        provider: 'test-provider',
+      },
+      id: 'cgo_image_retry_cancel',
+    });
+    messageMocks.findById.mockImplementation(async (id) =>
+      id === 'tool-1'
+        ? { id, metadata: { chatImage: {} }, parentId: assistant.id, role: 'tool' }
+        : id === assistant.id
+          ? { ...assistant }
+          : undefined,
+    );
+    let retrySignal: AbortSignal | undefined;
+    vi.mocked(executeConversationToolStep).mockImplementationOnce(async ({ signal }) => {
+      retrySignal = signal;
+      row.status = 'cancelling';
+      await new Promise<void>((resolve) => {
+        signal!.addEventListener('abort', () => resolve(), { once: true });
+      });
+      return {
+        content: '',
+        inputHash: 'hash',
+        messageId: 'tool-1',
+        shouldContinue: false,
+        success: false,
+      };
+    });
+
+    try {
+      const pending = runOperation(row);
+      await vi.advanceTimersByTimeAsync(500);
+      await pending;
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(retrySignal?.aborted).toBe(true);
+    expect(modelMocks.finalizeActive).toHaveBeenCalledWith(
+      row.id,
+      'cancelled',
+      undefined,
+      expect.anything(),
+    );
+    expect(modelMocks.finalizeActive).not.toHaveBeenCalledWith(
+      row.id,
+      'succeeded',
+      undefined,
+      expect.anything(),
+    );
+  });
+
+  it('does not start an image retry cancelled after the worker claim', async () => {
+    const row = buildOperation({
+      config: {
+        imageRetry: { messageId: 'tool-1', toolCallId: 'call-1' },
+        model: 'test-model',
+        provider: 'test-provider',
+      },
+      id: 'cgo_image_retry_pre_cancel',
+      status: 'pending',
+    });
+    modelMocks.findById.mockResolvedValue(row);
+    modelMocks.claimForProcessing.mockResolvedValue(row);
+    modelMocks.isSupersededByLaneGeneration.mockImplementationOnce(async () => {
+      row.status = 'cancelling';
+      return false;
+    });
+
+    await executeConversationGeneration({
+      db: {} as any,
+      operationId: row.id,
+      userId: row.userId,
+    });
+
+    expect(executeConversationToolStep).not.toHaveBeenCalled();
+    expect(modelMocks.finalizeActive).toHaveBeenCalledWith(
+      row.id,
+      'cancelled',
+      undefined,
+      expect.anything(),
+    );
+  });
+
   it('does not treat a checkpointed partial as success and calls the model again', async () => {
     const row = {
       assistantMessageId: assistant.id,
@@ -2424,7 +2512,11 @@ describe('executeConversationGeneration tool continuation ids', () => {
     const row = {
       assistantMessageId: assistant.id,
       attempt: 0,
-      config: { model: 'test-model', provider: 'test-provider' },
+      config: {
+        debugSpanId: 'gd_0123456789abcdef',
+        model: 'test-model',
+        provider: 'test-provider',
+      },
       id: 'cgo_tool_batch',
       kind: 'chat',
       lane: 'lane-1',
@@ -2467,11 +2559,18 @@ describe('executeConversationGeneration tool continuation ids', () => {
     expect(vi.mocked(executeConversationToolStep)).toHaveBeenCalledTimes(
       CONVERSATION_GENERATION_MAX_IDENTICAL_TOOL_CALLS * 2,
     );
+    for (const [call] of vi.mocked(executeConversationToolStep).mock.calls) {
+      expect(call).toEqual(expect.objectContaining({ debugSpanId: 'gd_0123456789abcdef' }));
+    }
     const settled = generationDebugMocks.logGenerationDebugSafe.mock.calls.find(
       (call: unknown[]) => call[0] === 'execute_settled',
     );
     expect(settled?.[1]).toEqual(
-      expect.objectContaining({ outcome: 'succeeded', stopReason: 'tool_stall' }),
+      expect.objectContaining({
+        outcome: 'succeeded',
+        spanId: 'gd_0123456789abcdef',
+        stopReason: 'tool_stall',
+      }),
     );
   });
 
@@ -3674,6 +3773,46 @@ describe('executeConversationGeneration context overflow self-healing', () => {
       work({} as any),
     );
     runtimeMocks.chat.mockResolvedValue(new Response());
+  });
+
+  it('threads the persisted span through durable image Retry execution', async () => {
+    const row = buildChatOperation({
+      config: {
+        debugSpanId: 'gd_0123456789abcdef',
+        imageRetry: { messageId: 'image-tool-1', toolCallId: 'image-call-1' },
+        model: 'test-model',
+        provider: 'test-provider',
+      },
+    });
+    messageMocks.findById.mockImplementation(async (id: string) => {
+      if (id === 'image-tool-1') {
+        return {
+          id,
+          metadata: { chatImage: { items: [] } },
+          parentId: assistant.id,
+          role: 'tool',
+        };
+      }
+      if (id === assistant.id) return { ...assistant, metadata: { ...assistant.metadata } };
+      return undefined;
+    });
+    vi.mocked(executeConversationToolStep).mockResolvedValue({
+      content: '[]',
+      inputHash: 'image-hash',
+      messageId: 'image-tool-1',
+      shouldContinue: true,
+      success: true,
+    } as never);
+
+    await runOperation(row);
+
+    expect(executeConversationToolStep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        debugSpanId: 'gd_0123456789abcdef',
+        operationId: row.id,
+        payload: expect.objectContaining({ id: 'image-call-1' }),
+      }),
+    );
   });
 
   it('compacts once and retries the model call when the provider rejects with overflow', async () => {

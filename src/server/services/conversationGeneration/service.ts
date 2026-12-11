@@ -159,7 +159,7 @@ export class ConversationGenerationService {
       if (unsupportedTool) {
         logGenerationDebugSafe('enqueue_rejected', {
           kind: parsed.kind,
-          reason: 'unsupported_tool',
+          reason: unsupportedTool.deferReason || 'unsupported_tool',
           spanId: parsed.debugSpanId,
           toolName: unsupportedTool.identifier,
         });
@@ -338,7 +338,10 @@ export class ConversationGenerationService {
     const operation = await model.create({
       agentId: parsed.agentId,
       assistantMessageId,
-      config: parsed.config,
+      config: {
+        ...parsed.config,
+        debugSpanId: parsed.debugSpanId ?? parsed.config.debugSpanId,
+      },
       conversationVersion: parsed.conversationVersion ?? parsed.expectedConversationVersion,
       groupId: parsed.groupId,
       idempotencyKey: parsed.idempotencyKey,

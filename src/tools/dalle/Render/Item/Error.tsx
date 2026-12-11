@@ -8,7 +8,7 @@ import { useChatStore } from '@/store/chat';
 import { chatSelectors } from '@/store/chat/selectors';
 
 interface ErrorProps {
-  error?: { body?: unknown; errorType?: string; message?: string } | Error;
+  error?: { body?: unknown; errorType?: string; message?: string; provider?: string } | Error;
   index: number;
   messageId: string;
 }
@@ -20,7 +20,10 @@ const Error = memo<ErrorProps>(({ error: providedError, messageId, index }) => {
 
   const storedError = useChatStore(
     (s) => chatSelectors.getMessageById(messageId)(s)?.pluginState?.['error']?.[index],
-  ) as { body?: unknown; errorType?: string; message?: string } | Error | undefined;
+  ) as
+    | { body?: unknown; errorType?: string; message?: string; provider?: string }
+    | Error
+    | undefined;
   const error = providedError ?? storedError;
 
   const [retryDallEImages] = useChatStore((s) => [s.retryDallEImages]);
@@ -33,6 +36,7 @@ const Error = memo<ErrorProps>(({ error: providedError, messageId, index }) => {
   const errorType = (error as { errorType?: string }).errorType;
   const message = (error as { message?: string }).message;
   const body = (error as { body?: unknown }).body;
+  const provider = (error as { provider?: string }).provider;
 
   const title =
     errorType === 'NoImageModelConfigured'
@@ -42,18 +46,20 @@ const Error = memo<ErrorProps>(({ error: providedError, messageId, index }) => {
         : errorType === 'ChatImageTaskCancelled'
           ? tt('dalle.taskCancelled')
           : errorType
-            ? t(`response.${errorType}` as any, { defaultValue: errorType })
+            ? t(`response.${errorType}` as any, { defaultValue: errorType, provider })
             : (message ?? t('response.PluginServerError' as any));
 
-  const detail = body ?? message ?? error;
+  const detail = body ?? message;
 
   return (
     <Flexbox gap={12}>
       <Alert
         extra={
-          <Highlighter actionIconSize={'small'} language={'json'}>
-            {typeof detail === 'string' ? detail : JSON.stringify(detail, null, 2)}
-          </Highlighter>
+          detail === undefined ? undefined : (
+            <Highlighter actionIconSize={'small'} language={'json'}>
+              {typeof detail === 'string' ? detail : JSON.stringify(detail, null, 2)}
+            </Highlighter>
+          )
         }
         extraDefaultExpand
         message={title}

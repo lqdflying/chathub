@@ -67,7 +67,7 @@ export interface ModelPerformance {
 
 export interface ChatImageMessageItemMetadata {
   attempt: number;
-  error?: { message: string; type: string };
+  error?: { errorType: string; provider?: string };
   imageId?: string;
   prompt: string;
   status: 'pending' | 'success' | 'error' | 'cancelled';

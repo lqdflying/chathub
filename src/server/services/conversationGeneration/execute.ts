@@ -520,6 +520,7 @@ export const executeConversationGeneration = async ({
     queueAgeMs: claimed.createdAt
       ? Math.max(0, Date.now() - new Date(claimed.createdAt).getTime())
       : undefined,
+    spanId: claimed.config?.debugSpanId,
   });
 
   if (
@@ -732,6 +733,7 @@ const finalize = async (
     provider: operation.config?.provider,
     reasoningChars: readErrorBodyNumber(error, 'reasoningChars'),
     ...(extras?.stopReason ? { stopReason: extras.stopReason } : {}),
+    spanId: operation.config?.debugSpanId,
   });
   if (operation.kind === 'memory_compaction') {
     logCompactionDebugSafe('worker_settled', {
@@ -1767,6 +1769,7 @@ const executeChat = async (
               attempt: operation.attempt,
               config: operation.config,
               db,
+              debugSpanId: operation.config.debugSpanId,
               onPrepared: async ({ messageId }) => {
                 await emit(model, operation, 'snapshot', {
                   assistantMessageId: assistantId,
@@ -2040,48 +2043,84 @@ const executeImageRetry = async (
   if (!retry) {
     throw new Error('Image retry is missing its tool message correlation.');
   }
-  const messageModel = new MessageModel(db, operation.userId);
-  const message = await messageModel.findById(retry.messageId);
-  if (!message || message.role !== 'tool' || !message.metadata?.chatImage) {
-    throw new Error('The image tool message to retry was not found.');
-  }
-  const assistantMessage = message.parentId
-    ? await messageModel.findById(message.parentId)
-    : undefined;
-  if (!assistantMessage) throw new Error('The image retry assistant message was not found.');
+  const abortController = new AbortController();
+  const forwardRunAbort = () => abortController.abort(options?.runSignal?.reason);
+  if (options?.runSignal?.aborted) forwardRunAbort();
+  else options?.runSignal?.addEventListener('abort', forwardRunAbort, { once: true });
 
-  await updateOperation(model, operation, { phase: 'tools' });
-  const result = await executeConversationToolStep({
-    assistantMessage: assistantMessage as unknown as UIChatMessage,
-    attempt: operation.attempt,
-    config: operation.config,
-    db,
-    onPrepared: async ({ messageId }) => {
-      await emit(model, operation, 'snapshot', {
-        assistantMessageId: assistantMessage.id,
-        messageId,
-        phase: 'tools',
+  const cancelWatcher = setInterval(() => {
+    void shouldStopGeneration(db, model, operation, abortController.signal)
+      .then((stopReason) => {
+        if (stopReason) abortController.abort(stopReason);
+      })
+      .catch((error) => {
+        console.warn('[conversation-generation] image retry stop watcher failed', {
+          error: error instanceof Error ? error.message : String(error),
+          operationId: operation.id,
+        });
       });
-    },
-    operationId: operation.id,
-    payload: {
-      apiName: 'text2image',
-      arguments: '{}',
-      id: retry.toolCallId,
-      identifier: DalleManifest.identifier,
-      type: 'default',
-    },
-    signal: options?.runSignal,
-    userId: operation.userId,
-  });
-  const stopReason = await shouldStopGeneration(db, model, operation, options?.runSignal);
-  if (stopReason || !result.shouldContinue) {
-    const reason = stopReason || 'cancelled';
-    await finalizeIfStopped(model, operation, reason, db);
-    return { assistantMessageId: assistantMessage.id, status: 'cancelled' };
+  }, 500);
+  cancelWatcher.unref?.();
+
+  try {
+    const initialStopReason = await shouldStopGeneration(
+      db,
+      model,
+      operation,
+      abortController.signal,
+    );
+    if (initialStopReason) {
+      await finalizeIfStopped(model, operation, initialStopReason, db);
+      return { assistantMessageId: operation.assistantMessageId ?? undefined, status: 'cancelled' };
+    }
+
+    const messageModel = new MessageModel(db, operation.userId);
+    const message = await messageModel.findById(retry.messageId);
+    if (!message || message.role !== 'tool' || !message.metadata?.chatImage) {
+      throw new Error('The image tool message to retry was not found.');
+    }
+    const assistantMessage = message.parentId
+      ? await messageModel.findById(message.parentId)
+      : undefined;
+    if (!assistantMessage) throw new Error('The image retry assistant message was not found.');
+
+    await updateOperation(model, operation, { phase: 'tools' });
+    const result = await executeConversationToolStep({
+      assistantMessage: assistantMessage as unknown as UIChatMessage,
+      attempt: operation.attempt,
+      config: operation.config,
+      db,
+      debugSpanId: operation.config.debugSpanId,
+      onPrepared: async ({ messageId }) => {
+        await emit(model, operation, 'snapshot', {
+          assistantMessageId: assistantMessage.id,
+          messageId,
+          phase: 'tools',
+        });
+      },
+      operationId: operation.id,
+      payload: {
+        apiName: 'text2image',
+        arguments: '{}',
+        id: retry.toolCallId,
+        identifier: DalleManifest.identifier,
+        type: 'default',
+      },
+      signal: abortController.signal,
+      userId: operation.userId,
+    });
+    const stopReason = await shouldStopGeneration(db, model, operation, abortController.signal);
+    if (stopReason || !result.shouldContinue) {
+      const reason = stopReason || 'cancelled';
+      await finalizeIfStopped(model, operation, reason, db);
+      return { assistantMessageId: assistantMessage.id, status: 'cancelled' };
+    }
+    await finalize(model, operation, 'succeeded', undefined, db);
+    return { assistantMessageId: assistantMessage.id, status: 'succeeded' };
+  } finally {
+    clearInterval(cancelWatcher);
+    options?.runSignal?.removeEventListener('abort', forwardRunAbort);
   }
-  await finalize(model, operation, 'succeeded', undefined, db);
-  return { assistantMessageId: assistantMessage.id, status: 'succeeded' };
 };
 
 const injectRag = async (

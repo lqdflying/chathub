@@ -108,6 +108,11 @@ export interface ConversationGenerationConfigSnapshot {
    * instead of looping.
    */
   contextOverflowRetried?: boolean;
+  /**
+   * Client generation-debug correlation id persisted with the operation so
+   * worker records can join the originating send or Retry.
+   */
+  debugSpanId?: string;
   enableMemoryTool?: boolean;
   fetchOnClient?: boolean;
   groupId?: string;
@@ -248,6 +253,7 @@ export const ConversationGenerationConfigSchema = z.object({
       trigger: z.enum(['manual', 'message_count', 'scheduled', 'token_threshold']),
     })
     .optional(),
+  debugSpanId: z.string().min(4).max(64).optional(),
   enableMemoryTool: z.boolean().optional(),
   fetchOnClient: z.boolean().optional(),
   groupId: z.string().optional(),

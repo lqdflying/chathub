@@ -981,10 +981,10 @@ describe('ConversationGenerationService cancellation and event cursors', () => {
     modelMocks.insertEvent.mockResolvedValue({ id: 1 });
   });
 
-  it('requests cancellation for every correlated image task', async () => {
+  it('requests cancellation for every task correlated with the retry operation id', async () => {
     const pending = {
       attempt: 1,
-      id: 'operation-images',
+      id: 'operation-images-retry',
       laneGeneration: 1,
       revision: 0,
       status: 'processing',
@@ -993,16 +993,27 @@ describe('ConversationGenerationService cancellation and event cursors', () => {
     modelMocks.requestCancel.mockResolvedValue({ ...pending, status: 'cancelling' });
     modelMocks.bumpRevision.mockResolvedValue({ ...pending, revision: 1, status: 'cancelling' });
     messageMocks.findChatImageMessagesByOperation.mockResolvedValue([
-      { metadata: { chatImage: { items: [{ taskId: 'task-a' }, { taskId: 'task-b' }] } } },
-      { metadata: { chatImage: { items: [{ taskId: 'task-a' }] } } },
+      {
+        metadata: {
+          chatImage: {
+            items: [{ taskId: 'task-a-retry' }, { taskId: 'task-b-retry' }],
+            operationId: pending.id,
+          },
+        },
+      },
+      {
+        metadata: {
+          chatImage: { items: [{ taskId: 'task-a-retry' }], operationId: pending.id },
+        },
+      },
     ]);
 
     await new ConversationGenerationService({} as any, 'user-1').cancel(pending.id);
 
     expect(messageMocks.findChatImageMessagesByOperation).toHaveBeenCalledWith(pending.id);
     expect(asyncTaskMocks.requestChatImageCancellation).toHaveBeenCalledTimes(2);
-    expect(asyncTaskMocks.requestChatImageCancellation).toHaveBeenCalledWith('task-a');
-    expect(asyncTaskMocks.requestChatImageCancellation).toHaveBeenCalledWith('task-b');
+    expect(asyncTaskMocks.requestChatImageCancellation).toHaveBeenCalledWith('task-a-retry');
+    expect(asyncTaskMocks.requestChatImageCancellation).toHaveBeenCalledWith('task-b-retry');
   });
 
   it('finalizes a pending cancellation immediately and emits done', async () => {
@@ -1195,6 +1206,41 @@ describe('CHATHUB_GENERATION_DEBUG instrumentation', () => {
     });
     expect(record.laneHash).toMatch(/^[\da-f]{16}$/);
     expect(record.idempotencyKeyHash).toMatch(/^[\da-f]{16}$/);
+    expect(modelMocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({ debugSpanId: 'gd_0123456789abcdef' }),
+      }),
+    );
+  });
+
+  it('logs fetch_on_client for an image credential deferral', async () => {
+    const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    toolMocks.findUnsupportedConversationTool.mockResolvedValue({
+      deferReason: 'fetch_on_client',
+      identifier: 'lobe-image-designer',
+      reason: 'Image generation credentials are only available in the browser.',
+    });
+
+    await expect(
+      new ConversationGenerationService({} as any, 'user-1').enqueue({
+        config: { model: 'model-1', provider: 'provider-1' },
+        debugSpanId: 'gd_0123456789abcdef',
+        kind: 'chat',
+        sessionId: 'session-1',
+      }),
+    ).resolves.toEqual({
+      deferred: true,
+      reason: 'fetch_on_client',
+      toolName: 'lobe-image-designer',
+    });
+
+    const rejectedCall = findDebugCall(consoleLogSpy, 'enqueue_rejected');
+    expect(rejectedCall).toBeDefined();
+    expect(JSON.parse(rejectedCall![1] as string)).toMatchObject({
+      reason: 'fetch_on_client',
+      spanId: 'gd_0123456789abcdef',
+      toolName: 'lobe-image-designer',
+    });
   });
 
   it('emits sweep_reenqueued with jobAdded false when the job cannot be added at all', async () => {

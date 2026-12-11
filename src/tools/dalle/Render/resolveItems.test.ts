@@ -101,6 +101,41 @@ describe('resolveDalleRenderItems', () => {
     ]);
   });
 
+  it('preserves compact server errors and marks cancelled tiles for localized rendering', () => {
+    const items = resolveDalleRenderItems(
+      [],
+      {
+        content: '',
+        metadata: {
+          chatImage: {
+            items: [
+              {
+                attempt: 0,
+                error: { errorType: 'ServerError', provider: 'openai' },
+                prompt: 'a',
+                status: 'error',
+                taskId: 'task-a',
+              },
+              { attempt: 0, prompt: 'b', status: 'cancelled', taskId: 'task-b' },
+            ],
+            operationId: 'operation-1',
+            version: 1,
+          },
+        },
+      },
+      'm1',
+    );
+
+    expect(items[0]).toMatchObject({
+      error: { errorType: 'ServerError', provider: 'openai' },
+      status: 'error',
+      taskCancelled: false,
+    });
+    expect(JSON.stringify(items[0]?.error)).not.toContain('task-a');
+    expect(items[1]).toMatchObject({ status: 'cancelled', taskCancelled: true });
+    expect(items[1]?.error).toBeUndefined();
+  });
+
   it('returns an empty list for non-array content', () => {
     expect(resolveDalleRenderItems({ prompts: ['p'] }, undefined, 'm1')).toEqual([]);
   });

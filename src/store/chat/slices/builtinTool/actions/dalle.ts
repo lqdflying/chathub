@@ -1,4 +1,5 @@
 import { ChatImageItem, ToolDiagnosticTerminalOutcome, UIChatMessage } from '@lobechat/types';
+import { t } from 'i18next';
 import { produce } from 'immer';
 import { omit } from 'lodash-es';
 import { RuntimeImageGenParams } from 'model-bank';
@@ -15,7 +16,10 @@ import {
   singletonLinkedChatImageId,
 } from '@/helpers/chatImageTaskId';
 import { getDurableImageGenerationSnapshot } from '@/helpers/durableImageGenerationSnapshot';
-import { logDeferredGenerationLane } from '@/libs/logger/generationDebugClient';
+import {
+  createGenerationDebugSpanId,
+  logDeferredGenerationLane,
+} from '@/libs/logger/generationDebugClient';
 import { useClientDataSWR } from '@/libs/swr';
 import { findRPCResponseError } from '@/libs/trpc/client/toolsResponse';
 import { tryEnqueueConversationGeneration } from '@/services/conversationGeneration';
@@ -1602,7 +1606,13 @@ export const dalleSlice: StateCreator<
         getDurableImageGenerationSnapshot([DalleManifest.identifier]);
       if (!generation || !message.tool_call_id) return;
 
+      const origin = resolveOriginatingImageToolMessage(get(), messageId);
+      if (!origin) return;
+      const conversationContext = origin.conversationContext;
+      const debugSpanId = createGenerationDebugSpanId();
+
       const operation = await tryEnqueueConversationGeneration({
+        assistantMessageId: message.parentId ?? undefined,
         config: {
           imageGeneration: generation,
           imageRetry: { messageId, toolCallId: message.tool_call_id },
@@ -1610,28 +1620,38 @@ export const dalleSlice: StateCreator<
           plugins: [DalleManifest.identifier],
           provider: generation.provider,
         },
+        debugSpanId,
+        groupId: message.groupId ?? undefined,
         idempotencyKey: `image-retry:${messageId}:${message.tool_call_id}:${Date.now()}`,
         kind: 'chat',
         parentMessageId: message.parentId ?? undefined,
-        sessionId: message.sessionId ?? undefined,
-        threadId: message.threadId ?? undefined,
-        topicId: message.topicId ?? undefined,
+        sessionId: conversationContext.sessionId,
+        threadId: conversationContext.threadId ?? undefined,
+        topicId: conversationContext.topicId ?? undefined,
       });
-      if (operation && 'id' in operation) {
-        const state = get();
-        get().attachConversationGeneration({
-          assistantMessageId: operation.assistantMessageId ?? undefined,
-          clearGeneration: state.conversationClearGeneration,
-          generation: state.conversationNavigationGeneration,
-          kind: operation.kind,
-          lane: operation.lane || 'chat',
-          operationId: operation.id,
-          sessionId: operation.sessionId || message.sessionId || '',
-          threadId: operation.threadId || message.threadId || undefined,
-          topicId: operation.topicId || message.topicId || undefined,
-          userScope: authSelectors.currentUserScope(useUserStore.getState()) || '',
+      if (!operation || 'deferred' in operation) {
+        const { notification } = await import('@/components/AntdStaticMethods');
+        notification.error({
+          message: t('response.PluginServerError', {
+            defaultValue: 'Image retry could not be queued.',
+            ns: 'error',
+          }),
         });
+        return;
       }
+      const state = get();
+      get().attachConversationGeneration({
+        assistantMessageId: operation.assistantMessageId ?? undefined,
+        clearGeneration: state.conversationClearGeneration,
+        generation: state.conversationNavigationGeneration,
+        kind: operation.kind,
+        lane: operation.lane || 'chat',
+        operationId: operation.id,
+        sessionId: operation.sessionId || conversationContext.sessionId,
+        threadId: operation.threadId || conversationContext.threadId || undefined,
+        topicId: operation.topicId || conversationContext.topicId || undefined,
+        userScope: authSelectors.currentUserScope(useUserStore.getState()) || '',
+      });
       return;
     }
 

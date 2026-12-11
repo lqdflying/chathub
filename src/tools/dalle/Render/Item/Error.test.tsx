@@ -1,18 +1,28 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import defaultError from '@/locales/default/error';
 import defaultTool from '@/locales/default/tool';
 
+import enError from '../../../../../locales/en-US/error.json';
 import enTool from '../../../../../locales/en-US/tool.json';
+import zhError from '../../../../../locales/zh-CN/error.json';
 import zhTool from '../../../../../locales/zh-CN/tool.json';
 import ErrorCard from './Error';
+
+const translationMocks = vi.hoisted(() => ({ t: vi.fn() }));
 
 // repo convention: namespace-prefixed key passthrough — assertions prove the
 // component SELECTS the localized tool key (never hard-coded English copy);
 // the locale-resource test below proves both required locales carry it
 vi.mock('react-i18next', () => ({
-  useTranslation: (ns?: string) => ({ t: (key: string) => `${ns}:${key}` }),
+  useTranslation: (ns?: string) => ({
+    t: (key: string, options?: unknown) => {
+      translationMocks.t(key, options);
+      return `${ns}:${key}`;
+    },
+  }),
 }));
 
 vi.mock('@lobehub/ui', () => ({
@@ -44,6 +54,10 @@ vi.mock('@/store/chat/selectors', () => ({
 }));
 
 describe('dalle item Error card', () => {
+  beforeEach(() => {
+    translationMocks.t.mockClear();
+  });
+
   it('renders the localized restore notice for ChatImageTaskUnverified with a Retry action', () => {
     errorState.current = { errorType: 'ChatImageTaskUnverified' };
     render(<ErrorCard index={0} messageId="m1" />);
@@ -71,6 +85,26 @@ describe('dalle item Error card', () => {
     expect(screen.getByTestId('alert-title').textContent).toBe('tool:dalle.noImageModel');
   });
 
+  it('renders a compact provider failure through its localized response key', () => {
+    errorState.current = { errorType: 'ServerError', provider: 'openai' };
+    const { container } = render(<ErrorCard index={0} messageId="m3" />);
+
+    expect(screen.getByTestId('alert-title').textContent).toBe('error:response.ServerError');
+    expect(container.textContent).not.toContain('task-id');
+    expect(container.textContent).not.toContain('provider rejected prompt');
+    expect(container.querySelector('pre')).toBeNull();
+  });
+
+  it('passes the provider to the localized API-key error', () => {
+    errorState.current = { errorType: 'InvalidProviderAPIKey', provider: 'openai' };
+    render(<ErrorCard index={0} messageId="m4" />);
+
+    expect(translationMocks.t).toHaveBeenCalledWith(
+      'response.InvalidProviderAPIKey',
+      expect.objectContaining({ provider: 'openai' }),
+    );
+  });
+
   it('ships the restore and stop notices in every hand-maintained locale resource', () => {
     // default TS namespace + both required JSON locales must carry the key
     // (the repo forbids running the i18n generator from a session)
@@ -94,5 +128,19 @@ describe('dalle item Error card', () => {
     // the English copy names the Retry action the card renders
     expect(unverified[2]).toContain('Retry');
     expect(cancelled[2]).toContain('Retry');
+
+    const errorLocales: Array<Record<string, unknown>> = [
+      defaultError.response as unknown as Record<string, unknown>,
+      (zhError as { response: Record<string, string> }).response,
+      (enError as { response: Record<string, string> }).response,
+    ];
+    for (const response of errorLocales) {
+      for (const key of ['ServerError', 'TaskTimeout', 'TaskTriggerError']) {
+        const value = response[key];
+        expect(typeof value).toBe('string');
+        expect((value as string).length).toBeGreaterThan(0);
+      }
+    }
+    expect(errorLocales[1].ServerError).not.toBe(errorLocales[2].ServerError);
   });
 });

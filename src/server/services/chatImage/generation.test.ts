@@ -18,6 +18,7 @@ const setup = () => {
   const asyncTaskModel = {
     claimPendingTaskWithToken: vi.fn().mockResolvedValue({ createdAt: new Date() }),
     findById: vi.fn().mockResolvedValue({ metadata: {} }),
+    reclaimStaleChatImageTask: vi.fn().mockResolvedValue(undefined),
     transitionChatImageTaskStage: vi.fn().mockResolvedValue(true),
     updateChatImageTaskTerminal: vi.fn().mockResolvedValue(true),
   };
@@ -120,6 +121,33 @@ describe('executeChatImageGeneration', () => {
     );
   });
 
+  it('reclaims stale claimed work with the same token and calls the provider once', async () => {
+    const { asyncTaskModel, input } = setup();
+    asyncTaskModel.claimPendingTaskWithToken.mockResolvedValue(undefined);
+    asyncTaskModel.reclaimStaleChatImageTask.mockResolvedValue({ createdAt: new Date() });
+
+    const result = await executeChatImageGeneration(input);
+
+    const claimToken = asyncTaskModel.claimPendingTaskWithToken.mock.calls[0][1];
+    expect(result).toEqual({ success: true });
+    expect(asyncTaskModel.reclaimStaleChatImageTask).toHaveBeenCalledWith(
+      'task-1',
+      claimToken,
+      expect.any(Date),
+    );
+    expect(asyncTaskModel.transitionChatImageTaskStage).toHaveBeenCalledWith(
+      'task-1',
+      claimToken,
+      'claimed',
+      'provider_started',
+    );
+    expect(createImage).toHaveBeenCalledOnce();
+    expect(createFile).toHaveBeenCalledOnce();
+    expect(asyncTaskModel.updateChatImageTaskTerminal).toHaveBeenCalledWith('task-1', claimToken, {
+      status: AsyncTaskStatus.Success,
+    });
+  });
+
   it('does not initialize a provider when the claim fails', async () => {
     const { asyncTaskModel, input } = setup();
     asyncTaskModel.claimPendingTaskWithToken.mockResolvedValue(undefined);
@@ -152,7 +180,11 @@ describe('executeChatImageGeneration', () => {
 
     const result = await executeChatImageGeneration({ ...input, signal: controller.signal });
 
-    expect(result).toMatchObject({ cancelled: true, success: false });
+    expect(result).toMatchObject({
+      cancelled: true,
+      errorType: 'ChatImageTaskCancelled',
+      success: false,
+    });
     expect(initModelRuntimeWithUserPayload).not.toHaveBeenCalled();
     expect(createFile).not.toHaveBeenCalled();
     expect(asyncTaskModel.updateChatImageTaskTerminal).toHaveBeenCalledWith(
@@ -199,7 +231,11 @@ describe('executeChatImageGeneration', () => {
 
     const result = await executeChatImageGeneration({ ...input, signal: controller.signal });
 
-    expect(result).toMatchObject({ cancelled: true, success: false });
+    expect(result).toMatchObject({
+      cancelled: true,
+      errorType: 'ChatImageTaskCancelled',
+      success: false,
+    });
     expect(createFile).toHaveBeenCalledOnce();
     expect(asyncTaskModel.updateChatImageTaskTerminal).toHaveBeenCalledWith(
       'task-1',
@@ -218,6 +254,7 @@ describe('executeChatImageGeneration', () => {
     const result = await executeChatImageGeneration(input);
 
     expect(result).toEqual({
+      errorType: AsyncTaskErrorType.ServerError,
       message: expect.stringContaining('upstream 503'),
       success: false,
     });

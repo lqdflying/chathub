@@ -102,11 +102,12 @@ Details: tables, sweeper, heartbeats, lane generation, attach fences — see
 
 ### 3. Tab producer (browser-fallback)
 
-Used when enqueue reason is `unsupported_tool` or `fetch_on_client`. Typical
-`toolName` values: `lobe-image-designer`, `kagi`, non-HTTP MCP. Enabling Code
-Interpreter, now the Sandbox (`lobe-sandbox`; legacy `lobe-code-interpreter`)
-does **not** defer the turn; Graphile runs it on OpenSandbox
-(`sandbox_run_settled`) and continues.
+Used when enqueue reason is `unsupported_tool` or `fetch_on_client`, or when
+durable generation is disabled. Typical `toolName` values: `kagi`, non-HTTP MCP,
+and `lobe-image-designer` when its provider has no server-reachable credentials.
+Enabling Code Interpreter, now the Sandbox (`lobe-sandbox`; legacy
+`lobe-code-interpreter`) does **not** defer the turn; Graphile runs it on
+OpenSandbox (`sandbox_run_settled`) and continues.
 
 Prompt-only builtins with an empty `api` (Artifacts / `lobe-artifacts`) are
 **not** deferred: the worker already injects the system prompt.
@@ -137,7 +138,7 @@ sequenceDiagram
   participant Tab as Same tab runtime
   participant API as ChatHub server
 
-  U->>UI: Send (KB + DALL·E chat tool)
+  U->>UI: Send (KB + browser-only Image credentials)
   UI->>API: enqueue
   API-->>UI: deferred unsupported_tool
   UI->>Tab: mark deferred lane, execAgentRuntime
@@ -199,7 +200,7 @@ the same dedicated embedding provider. See
 | Online Search (`lobe-web-browsing`) | Yes | Yes (`builtin_tool_settled`) |
 | Artifacts | Yes (prompt only) | Not a defer reason |
 | Sandbox (formerly Code Interpreter) | Yes (OpenSandbox) | Not a defer reason |
-| Image-designer / DALL·E chat tools | **No** | Yes — defers the whole turn |
+| Image-designer / DALL·E chat tools | Yes with durable generation and server-reachable credentials | Yes — durable-disabled or browser-only image credentials defer the whole turn |
 | Kagi | **No** | Yes |
 | Non-HTTP MCP | **No** | Yes |
 
@@ -235,7 +236,9 @@ Join one turn on `spanId` (`gd_…`). Never log message text.
 → `execute_started` / `execute_settled` → client `event_applied_terminal`.
 Search-only with the Sandbox enabled must **not** be
 `enqueue_rejected` / `toolName=lobe-sandbox` (or the legacy
-`lobe-code-interpreter`).
+`lobe-code-interpreter`). A durable Image step also emits
+`chat_image_step_started` / `chat_image_step_settled` on the persisted send
+`spanId`.
 
 **Healthy browser-fallback send:**
 `enqueue_rejected(unsupported_tool)` → `deferred_lane_marked` →
@@ -294,7 +297,7 @@ Copy-paste APL: **`.cursor/rules/debug-log-checks.mdc`**.
    user taps the header to leave; that is WebKit ellipsis preview, not a
    generation cancel. Header text uses pointer-events + `::after` to disable
    it. Unrelated to Graphile.
-9. **Chat Image tool must not use `getMessageById` / `activeTopicId` for
+9. **Browser-fallback Chat Image tool must not use `getMessageById` / `activeTopicId` for
    persist.** `chatSelectors.getMessageById` reads only the visible map.
    After leave, that returns `undefined` and `updateImageItem` silently
    no-ops — one tile can finish while others stay Prompt-only. Resolve the
@@ -304,8 +307,8 @@ Copy-paste APL: **`.cursor/rules/debug-log-checks.mdc`**.
    Safari `Load failed` during **model think** (empty stream, tools never
    started) is a separate WebKit abort; do not treat it as this persist bug.
    With `CHATHUB_GENERATION_DEBUG=1`, join `chat_image_run_started` /
-   `chat_image_item_settled` / `chat_image_run_settled` (and server
-   `chat_image_task_created`) on the send `spanId`. No `chat_image_run_started`
+   `chat_image_item_settled` / `chat_image_run_settled` (and browser Image-route
+   server `chat_image_task_created`) on the send `spanId`. No `chat_image_run_started`
    after `webkit_load_failed` is the Safari-before-tools case;
    `persist_unproven` or missing `attached` after `visible=false` is persist.
 10. **Stale `getMessages` must not drop chat Image `imageId`.** Generation
@@ -350,9 +353,10 @@ When adding a tool, retrieval step, or send-path gate:
 
 1. Decide the **producer**: can Graphile run it with server-reachable
    credentials and no browser API? If the tool is only *enabled* but the
-   worker can run it (the Sandbox on OpenSandbox), keep the turn on
-   Graphile. If the whole turn needs a browser API (DALL·E, Kagi, stdio MCP),
-   defer the **whole turn**.
+   worker can run it (the Sandbox on OpenSandbox, or Image with server-reachable
+   credentials), keep the turn on Graphile. If the whole turn needs a browser
+   API or browser-only credentials (Image without server-reachable credentials,
+   Kagi, stdio MCP), defer the **whole turn**.
 2. Capture `conversationContext` at start; thread it through every await.
 3. On leave, keep AbortControllers and loading ids for protected messages.
 4. When the step settles, continue the model immediately if the deferred lane

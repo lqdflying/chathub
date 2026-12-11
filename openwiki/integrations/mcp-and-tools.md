@@ -343,7 +343,7 @@ which runs inside a chat request.
   tool content and detailed state with an empty body and `{ success }` before
   message reads return to the browser. Full content remains in the database for
   model context. The generic tool renderer shows only a success or failure line;
-  browser-run tools such as DALL·E keep their artifact UI. HTTP MCP rows are
+  browser-fallback tools such as DALL·E keep their artifact UI. HTTP MCP rows are
   marked when the server creates them; older MCP rows are recognized by their
   `chathubMcpResultRecovery` state. Finished rows also persist
   `metadata.serverToolSuccess` for message reads that do not join plugin state.
@@ -435,7 +435,9 @@ User-facing setup:
   `sandboxLookupFailed`, and `failurePhase` on failure), plus
   `sandbox_collect_failed`, `sandbox_cleanup_failed`, and
   `sandbox_sync_record_failed`. Never log commands, code, output, or
-  filenames. `browser_tool_stubbed` is DALL·E only.
+  filenames. Durable worker Image steps emit `chat_image_step_started` /
+  `chat_image_step_settled`; `chat_image_task_created` / `chat_image_task_rejected`
+  belong to the browser Image route.
 
 MCP HTTP tools invoked during durable conversation generation run inside
 Graphile Worker via `src/server/services/conversationGeneration/tools.ts`,

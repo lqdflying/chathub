@@ -343,6 +343,7 @@ describe('aiChatRouter', () => {
       expectedConversationVersion: 7,
       generation: {
         config: { model: 'gpt-4o', provider: 'openai' },
+        debugSpanId: 'gd_0123456789abcdef',
         idempotencyKey: 'chat-send-new-key',
       },
       newUserMessage: { content: 'hi' },
@@ -354,6 +355,7 @@ describe('aiChatRouter', () => {
       mockTransaction,
       expect.objectContaining({
         conversationVersion: 7,
+        debugSpanId: 'gd_0123456789abcdef',
         expectedConversationVersion: 7,
         idempotencyKey: 'chat-send-new-key',
         replaceActive: true,

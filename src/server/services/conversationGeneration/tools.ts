@@ -27,8 +27,7 @@ import {
   searchAssistantMemory,
   updateFixedMemoryEntry,
 } from '@/helpers/assistantMemory';
-import { hashGenerationDebugValue } from '@/libs/logger/generationDebug';
-import { resolveChatImageGenerationConfig } from '@/server/services/chatImage/config';
+import { hashGenerationDebugValue, logGenerationDebugSafe } from '@/libs/logger/generationDebug';
 import { mcpService } from '@/server/services/mcp';
 import { McpOAuthService } from '@/server/services/mcp/oauth';
 import { invokeSandboxTool } from '@/server/services/sandbox';
@@ -661,6 +660,7 @@ export const executeConversationToolStep = async ({
   attempt,
   config,
   db,
+  debugSpanId,
   onPrepared,
   operationId,
   payload,
@@ -671,6 +671,7 @@ export const executeConversationToolStep = async ({
   attempt: number;
   config: ConversationGenerationConfigSnapshot;
   db: LobeChatDatabase;
+  debugSpanId?: string;
   onPrepared?: (prepared: { messageId: string }) => Promise<void>;
   operationId: string;
   payload: ChatToolPayload;
@@ -697,6 +698,15 @@ export const executeConversationToolStep = async ({
       inputHash,
     );
     if (claimedReplay) return claimedReplay;
+
+    const isImageStep = payload.identifier === DalleManifest.identifier;
+    const imageDebugFields = {
+      operationHash: hashGenerationDebugValue(operationId),
+      runtime: 'worker',
+      spanId: debugSpanId,
+      toolName: DalleManifest.identifier,
+    };
+    if (isImageStep) logGenerationDebugSafe('chat_image_step_started', imageDebugFields);
 
     try {
       const result =
@@ -733,8 +743,37 @@ export const executeConversationToolStep = async ({
         result: serializeStepResult(finalized),
         status: 'succeeded',
       });
+      if (isImageStep) {
+        const items = (
+          result.metadata?.chatImage as { items?: Array<{ status?: string }> } | undefined
+        )?.items;
+        const succeededCount = items?.filter((item) => item.status === 'success').length ?? 0;
+        const cancelledCount = items?.filter((item) => item.status === 'cancelled').length ?? 0;
+        const failedCount = items?.filter((item) => item.status === 'error').length ?? 0;
+        logGenerationDebugSafe('chat_image_step_settled', {
+          ...imageDebugFields,
+          cancelledCount,
+          failedCount,
+          itemCount: items?.length ?? 0,
+          outcome: !result.shouldContinue
+            ? 'cancelled'
+            : result.success
+              ? 'ok'
+              : succeededCount > 0
+                ? 'partial'
+                : 'failed',
+          succeededCount,
+        });
+      }
       return finalized;
     } catch (error) {
+      if (isImageStep) {
+        logGenerationDebugSafe('chat_image_step_settled', {
+          ...imageDebugFields,
+          errorType: error instanceof Error ? error.name : typeof error,
+          outcome: 'failed',
+        });
+      }
       await stepModel.updateStep(step.id, {
         error: toToolError(error),
         finishedAt: new Date(),
@@ -779,13 +818,11 @@ export const findUnsupportedConversationTool = async ({
     if (isSandboxToolIdentifier(identifier)) continue;
     if (identifier === DalleManifest.identifier) {
       const imageGeneration = config.imageGeneration;
-      const imageConfig = imageGeneration
-        ? await resolveChatImageGenerationConfig({ db, snapshot: imageGeneration, userId })
-        : await resolveChatImageGenerationConfig({ db, userId });
+      if (!imageGeneration) continue;
       try {
         await resolveConversationRuntimePayload({
           db,
-          provider: imageConfig.provider,
+          provider: imageGeneration.provider,
           userId,
         });
       } catch (error) {

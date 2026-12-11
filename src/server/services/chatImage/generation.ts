@@ -11,6 +11,7 @@ import { initModelRuntimeWithUserPayload } from '@/server/modules/ModelRuntime';
 import type { GenerationService } from '@/server/services/generation';
 
 const FILENAME_MAX_LENGTH = 50;
+const CHAT_IMAGE_TASK_STALE_MS = 90_000;
 
 class ChatImageCancelledError extends Error {
   name = 'ChatImageTaskCancelled';
@@ -180,10 +181,22 @@ export const executeChatImageGeneration = async ({
   signal,
   taskId,
 }: ChatImageGenerationInput): Promise<
-  { cancelled?: boolean; message?: string; success: boolean } | undefined
+  | {
+      cancelled?: boolean;
+      errorType?: AsyncTaskErrorType | 'ChatImageTaskCancelled';
+      message?: string;
+      success: boolean;
+    }
+  | undefined
 > => {
   const claimToken = randomUUID();
-  const task = await asyncTaskModel.claimPendingTaskWithToken(taskId, claimToken);
+  const task =
+    (await asyncTaskModel.claimPendingTaskWithToken(taskId, claimToken)) ??
+    (await asyncTaskModel.reclaimStaleChatImageTask(
+      taskId,
+      claimToken,
+      new Date(Date.now() - CHAT_IMAGE_TASK_STALE_MS),
+    ));
   if (!task) return;
 
   const deadline = new Date(task.createdAt).getTime() + ASYNC_TASK_TIMEOUT;
@@ -293,12 +306,17 @@ export const executeChatImageGeneration = async ({
     });
 
     if (!terminalUpdated) {
-      return { message: `Chat image generation ${taskId} lost its task claim.`, success: false };
+      return {
+        errorType: AsyncTaskErrorType.ServerError,
+        message: `Chat image generation ${taskId} lost its task claim.`,
+        success: false,
+      };
     }
 
     return cancelled
       ? {
           cancelled: true,
+          errorType: 'ChatImageTaskCancelled',
           message: `Chat image generation ${taskId} was cancelled.`,
           success: false,
         }
@@ -310,7 +328,13 @@ export const executeChatImageGeneration = async ({
       signal?.aborted ||
       current?.metadata?.chatImage?.cancelRequestedAt,
     );
-    const { errorType, errorMessage } = cancelled
+    const {
+      errorType,
+      errorMessage,
+    }: {
+      errorMessage: string;
+      errorType: AsyncTaskErrorType | 'ChatImageTaskCancelled';
+    } = cancelled
       ? { errorMessage: 'Chat image generation was cancelled', errorType: 'ChatImageTaskCancelled' }
       : error instanceof ChatImageTimeoutError
         ? { errorMessage: AsyncTaskErrorType.Timeout, errorType: AsyncTaskErrorType.Timeout }
@@ -323,6 +347,7 @@ export const executeChatImageGeneration = async ({
 
     return {
       ...(cancelled ? { cancelled: true } : {}),
+      errorType,
       message: `Chat image generation ${taskId} failed: ${errorMessage}`,
       success: false,
     };
