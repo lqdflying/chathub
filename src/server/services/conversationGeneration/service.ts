@@ -319,6 +319,7 @@ export class ConversationGenerationService {
     let assistantMessageId = parsed.assistantMessageId;
     if (
       ['chat', 'regenerate', 'continue', 'group_agent'].includes(parsed.kind) &&
+      !parsed.config.imageRetry &&
       !assistantMessageId
     ) {
       const created = await messageModel.create({

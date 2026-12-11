@@ -301,7 +301,6 @@ describe('chatToolSlice - dalle', () => {
     const enqueue = vi
       .spyOn(conversationGeneration, 'tryEnqueueConversationGeneration')
       .mockResolvedValue({
-        assistantMessageId: 'assistant-1',
         id: 'operation-2',
         kind: 'chat',
         lane: 'chat',
@@ -315,7 +314,6 @@ describe('chatToolSlice - dalle', () => {
 
     expect(enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
-        assistantMessageId: 'assistant-1',
         config: {
           imageGeneration: generation,
           imageRetry: { messageId: 'message-id', toolCallId: 'tool-call-1' },
@@ -329,13 +327,14 @@ describe('chatToolSlice - dalle', () => {
         sessionId: ORIGIN_SESSION,
       }),
     );
+    expect(enqueue.mock.calls[0][0]).not.toHaveProperty('assistantMessageId');
     expect(attach).toHaveBeenCalledWith(
       expect.objectContaining({
-        assistantMessageId: 'assistant-1',
         operationId: 'operation-2',
         sessionId: ORIGIN_SESSION,
       }),
     );
+    expect(attach.mock.calls[0][0].assistantMessageId).toBeUndefined();
     expect(generate).not.toHaveBeenCalled();
   });
 
@@ -378,7 +377,6 @@ describe('chatToolSlice - dalle', () => {
 
     expect(enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
-        assistantMessageId: 'assistant-1',
         groupId,
         parentMessageId: 'assistant-1',
         sessionId: groupId,
@@ -386,6 +384,7 @@ describe('chatToolSlice - dalle', () => {
         topicId: 'topic-1',
       }),
     );
+    expect(enqueue.mock.calls[0][0]).not.toHaveProperty('assistantMessageId');
   });
 
   it.each([

@@ -1612,7 +1612,6 @@ export const dalleSlice: StateCreator<
       const debugSpanId = createGenerationDebugSpanId();
 
       const operation = await tryEnqueueConversationGeneration({
-        assistantMessageId: message.parentId ?? undefined,
         config: {
           imageGeneration: generation,
           imageRetry: { messageId, toolCallId: message.tool_call_id },

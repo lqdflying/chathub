@@ -208,12 +208,33 @@ describe('durable Dalle orchestration', () => {
 
     const result = await invoke(db);
 
-    expect(result).toMatchObject({ inputHash: 'hash', shouldContinue: true, success: false });
+    expect(result).toMatchObject({
+      inputHash: 'hash',
+      metadata: {
+        chatImage: {
+          items: Array.from({ length: 4 }, (_, index) => ({
+            attempt: 0,
+            error: { errorType: AsyncTaskErrorType.ServerError },
+            prompt: `prompt-${index}`,
+            status: 'error',
+            taskId: '',
+          })),
+          operationId: 'operation-1',
+          version: 1,
+        },
+        serverExecuted: true,
+        serverToolSuccess: false,
+      },
+      shouldContinue: true,
+      success: false,
+    });
     expect(JSON.parse(result.content)).toEqual(
       Array.from({ length: 4 }, (_, index) => ({
         error: { errorType: AsyncTaskErrorType.ServerError },
         prompt: `prompt-${index}`,
         status: 'error',
+        taskAttempt: 0,
+        taskId: '',
       })),
     );
     expect(mocks.createMessage).not.toHaveBeenCalled();
@@ -400,6 +421,127 @@ describe('durable Dalle orchestration', () => {
       'tool-message-1',
       expect.arrayContaining([expect.objectContaining({ id: 'cancelled-file' })]),
     );
+  });
+
+  it('returns handled retry metadata when preparation cannot resolve the image model', async () => {
+    const { db } = setup();
+    mocks.findMessage.mockResolvedValue({
+      content: '',
+      id: 'tool-message-1',
+      metadata: {
+        chatImage: {
+          generation: { model: 'image-model', parameters: {}, provider: 'openai' },
+          items: [
+            { attempt: 0, imageId: 'keep', prompt: 'a', status: 'success', taskId: 'done' },
+            { attempt: 0, prompt: 'b', status: 'error', taskId: 'failed' },
+            { attempt: 2, prompt: 'c', status: 'cancelled', taskId: 'cancelled' },
+          ],
+          operationId: 'operation-1',
+          version: 1,
+        },
+      },
+      role: 'tool',
+    });
+    mocks.resolveConfig.mockRejectedValue(new Error('Image model is unavailable.'));
+
+    const result = await retryDalleTool({
+      assistantMessage,
+      config: { ...config, imageRetry: { messageId: 'tool-message-1', toolCallId: 'tool-call-1' } },
+      db,
+      inputHash: 'hash',
+      operationId: 'operation-2',
+      payload: payload(),
+      userId: 'user-1',
+    });
+
+    expect(result).toMatchObject({
+      inputHash: 'hash',
+      metadata: {
+        chatImage: {
+          generation: { model: 'image-model', parameters: {}, provider: 'openai' },
+          items: [
+            { attempt: 0, imageId: 'keep', prompt: 'a', status: 'success', taskId: 'done' },
+            {
+              attempt: 0,
+              error: { errorType: AsyncTaskErrorType.ServerError },
+              prompt: 'b',
+              status: 'error',
+              taskId: 'failed',
+            },
+            {
+              attempt: 2,
+              error: { errorType: AsyncTaskErrorType.ServerError },
+              prompt: 'c',
+              status: 'error',
+              taskId: 'cancelled',
+            },
+          ],
+          operationId: 'operation-2',
+          version: 1,
+        },
+        serverExecuted: true,
+        serverToolSuccess: false,
+      },
+      shouldContinue: false,
+      success: false,
+    });
+    expect(result.messageId).toBeUndefined();
+    expect(JSON.parse(result.content)).toMatchObject([
+      { imageId: 'keep', prompt: 'a', status: 'success' },
+      { error: { errorType: AsyncTaskErrorType.ServerError }, prompt: 'b', status: 'error' },
+      { error: { errorType: AsyncTaskErrorType.ServerError }, prompt: 'c', status: 'error' },
+    ]);
+    expect(mocks.updateMessage).not.toHaveBeenCalled();
+    expect(mocks.createTask).not.toHaveBeenCalled();
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
+
+  it('returns a handled generic retry error when the existing row has no image metadata', async () => {
+    const { db } = setup();
+    mocks.findMessage.mockResolvedValue({ id: 'tool-message-1', metadata: {}, role: 'tool' });
+
+    const result = await retryDalleTool({
+      assistantMessage,
+      config: { ...config, imageRetry: { messageId: 'tool-message-1', toolCallId: 'tool-call-1' } },
+      db,
+      inputHash: 'hash',
+      operationId: 'operation-2',
+      payload: payload(),
+      userId: 'user-1',
+    });
+
+    expect(result).toEqual({
+      content: JSON.stringify({ error: 'Image retry could not be prepared.' }),
+      inputHash: 'hash',
+      shouldContinue: false,
+      success: false,
+    });
+    expect(mocks.updateMessage).not.toHaveBeenCalled();
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
+
+  it('rethrows an aborted retry preparation failure', async () => {
+    const { db } = setup();
+    const controller = new AbortController();
+    controller.abort();
+    mocks.findMessage.mockResolvedValue(undefined);
+    mocks.resolveConfig.mockRejectedValue(new Error('Image model is unavailable.'));
+
+    await expect(
+      retryDalleTool({
+        assistantMessage,
+        config: {
+          ...config,
+          imageRetry: { messageId: 'tool-message-1', toolCallId: 'tool-call-1' },
+        },
+        db,
+        inputHash: 'hash',
+        operationId: 'operation-2',
+        payload: payload(),
+        signal: controller.signal,
+        userId: 'user-1',
+      }),
+    ).rejects.toThrow('Image model is unavailable.');
   });
 
   it('retries failed items only, advances their attempts, and preserves successful siblings', async () => {

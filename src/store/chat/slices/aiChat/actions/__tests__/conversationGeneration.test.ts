@@ -194,7 +194,7 @@ describe('conversationGeneration store actions', () => {
     );
   });
 
-  it('refreshes an image step in its originating conversation after the user leaves', async () => {
+  it('refreshes an image retry after the user leaves without marking its parent as generating', async () => {
     const refreshMessages = vi.fn(async () => {});
     const { result } = renderHook(() => useChatStore());
     const key = messageMapKey(TEST_IDS.SESSION_ID, TEST_IDS.TOPIC_ID);
@@ -202,7 +202,6 @@ describe('conversationGeneration store actions', () => {
     await act(async () => {
       useChatStore.setState({ refreshMessages });
       result.current.attachConversationGeneration({
-        assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
         clearGeneration: 0,
         generation: 0,
         kind: 'chat',
@@ -218,7 +217,6 @@ describe('conversationGeneration store actions', () => {
         id: 1,
         operationId: 'cgo_image',
         payload: {
-          assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
           messageId: 'image-tool-1',
           phase: 'tools',
         },
@@ -235,6 +233,10 @@ describe('conversationGeneration store actions', () => {
       }),
     );
     expect(useChatStore.getState().serverGenerationOperations[key].cgo_image).toBeDefined();
+    expect(
+      useChatStore.getState().serverGenerationOperations[key].cgo_image.assistantMessageId,
+    ).toBeUndefined();
+    expect(useChatStore.getState().chatLoadingIds).not.toContain(TEST_IDS.ASSISTANT_MESSAGE_ID);
   });
 
   it('replays a snapshot that arrived before attach while a send enqueue is in flight', () => {

@@ -2093,7 +2093,6 @@ const executeImageRetry = async (
       debugSpanId: operation.config.debugSpanId,
       onPrepared: async ({ messageId }) => {
         await emit(model, operation, 'snapshot', {
-          assistantMessageId: assistantMessage.id,
           messageId,
           phase: 'tools',
         });

@@ -276,15 +276,24 @@ export const invokeDalleTool = async ({
   } catch (error) {
     if (signal?.aborted) throw error;
     const prompts = parsePrompts(payload);
+    const metadata = toDalleInvocationMetadata(
+      operationId,
+      prompts.map((prompt) => ({
+        attempt: 0,
+        error: { errorType: AsyncTaskErrorType.ServerError },
+        prompt,
+        status: 'error' as const,
+        taskId: '',
+      })),
+    );
     return {
-      content: JSON.stringify(
-        prompts.map((prompt) => ({
-          error: { errorType: AsyncTaskErrorType.ServerError },
-          prompt,
-          status: 'error',
-        })),
-      ),
+      content: toDalleToolContent(metadata),
       inputHash,
+      metadata: {
+        chatImage: metadata,
+        serverExecuted: true,
+        serverToolSuccess: false,
+      },
       shouldContinue: true,
       success: false,
     };
@@ -501,15 +510,57 @@ export const retryDalleTool = async ({
   signal?: AbortSignal;
   userId: string;
 }): Promise<ConversationToolInvocationResult> => {
-  const prepared = await prepareDalleToolInvocation({
-    assistantMessage,
-    config,
-    db,
-    operationId,
-    payload,
-    retry: true,
-    userId,
-  });
+  let prepared: PreparedDalleToolInvocation;
+  try {
+    prepared = await prepareDalleToolInvocation({
+      assistantMessage,
+      config,
+      db,
+      operationId,
+      payload,
+      retry: true,
+      userId,
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    const retryMessageId = config.imageRetry?.messageId;
+    const existing = retryMessageId
+      ? await new MessageModel(db, userId).findById(retryMessageId)
+      : undefined;
+    const chatImage = existing?.metadata?.chatImage as ChatImageMessageMetadata | undefined;
+    if (!chatImage) {
+      return {
+        content: JSON.stringify({ error: 'Image retry could not be prepared.' }),
+        inputHash,
+        shouldContinue: false,
+        success: false,
+      };
+    }
+    const metadata: ChatImageMessageMetadata = {
+      ...chatImage,
+      items: chatImage.items.map((item) =>
+        !item.imageId && RETRYABLE_STATUSES.has(item.status)
+          ? {
+              ...item,
+              error: { errorType: AsyncTaskErrorType.ServerError },
+              status: 'error' as const,
+            }
+          : item,
+      ),
+      operationId,
+    };
+    return {
+      content: toDalleToolContent(metadata),
+      inputHash,
+      metadata: {
+        chatImage: metadata,
+        serverExecuted: true,
+        serverToolSuccess: false,
+      },
+      shouldContinue: false,
+      success: false,
+    };
+  }
   await onPrepared?.(prepared);
   // eslint-disable-next-line @typescript-eslint/no-use-before-define
   return invokePreparedDalleTool({ config, db, inputHash, prepared, signal, userId });

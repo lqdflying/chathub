@@ -901,6 +901,46 @@ describe('ConversationGenerationService.enqueueInTransaction', () => {
     expect(messageMocks.create.mock.calls[0][0].sessionId).not.toBe('');
   });
 
+  it('does not create an assistant placeholder for an image retry', async () => {
+    const db = { execute: vi.fn().mockResolvedValue([{ workerJobId: '47' }]) };
+    modelMocks.create.mockImplementation(async (value) => ({
+      ...value,
+      id: 'operation-image-retry',
+      revision: 0,
+      status: 'pending',
+      userId: 'user-1',
+    }));
+
+    const result = await new ConversationGenerationService(
+      db as any,
+      'user-1',
+    ).enqueueInTransaction(db as any, {
+      ...input,
+      config: {
+        ...input.config,
+        imageRetry: { messageId: 'image-tool-1', toolCallId: 'image-call-1' },
+      },
+      kind: 'chat',
+      parentMessageId: 'assistant-1',
+    });
+
+    expect(messageMocks.create).not.toHaveBeenCalled();
+    expect(modelMocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        assistantMessageId: undefined,
+        config: expect.objectContaining({
+          imageRetry: { messageId: 'image-tool-1', toolCallId: 'image-call-1' },
+        }),
+        parentMessageId: 'assistant-1',
+      }),
+    );
+    expect(result).toMatchObject({
+      assistantMessageId: undefined,
+      id: 'operation-image-retry',
+      workerJobId: '47',
+    });
+  });
+
   it('cancels and advances the lane generation when replacement is requested', async () => {
     const db = { execute: vi.fn().mockResolvedValue([{ workerJobId: '43' }]) };
     modelMocks.findActiveByLane.mockResolvedValue({

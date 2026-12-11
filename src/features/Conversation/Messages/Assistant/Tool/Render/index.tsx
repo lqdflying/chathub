@@ -4,6 +4,7 @@ import { Suspense, memo } from 'react';
 
 import { useChatStore } from '@/store/chat';
 import { chatSelectors } from '@/store/chat/selectors';
+import { DalleManifest } from '@/tools/dalle';
 
 import CustomRender from './CustomRender';
 import ErrorResponse from './ErrorResponse';
@@ -61,6 +62,12 @@ const Render = memo<RenderProps>(
         <Suspense fallback={placeholder}>
           <CustomRender
             {...toolMessage}
+            plugin={
+              toolMessage.metadata?.serverExecuted &&
+              toolMessage.plugin?.identifier === DalleManifest.identifier
+                ? { ...toolMessage.plugin, type: 'builtin' }
+                : toolMessage.plugin
+            }
             requestArgs={requestArgs}
             setShowPluginRender={setShowPluginRender}
             showPluginRender={showPluginRender}

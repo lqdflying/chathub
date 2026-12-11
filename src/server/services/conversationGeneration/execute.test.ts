@@ -1131,6 +1131,41 @@ describe('executeConversationGeneration chat resume', () => {
     );
   });
 
+  it('does not annotate the finished parent assistant when an image retry tool step fails', async () => {
+    const row = buildOperation({
+      assistantMessageId: undefined,
+      config: {
+        imageRetry: { messageId: 'tool-1', toolCallId: 'call-1' },
+        model: 'test-model',
+        provider: 'test-provider',
+      },
+      id: 'cgo_image_retry_failure',
+    });
+    messageMocks.findById.mockImplementation(async (id) =>
+      id === 'tool-1'
+        ? { id, metadata: { chatImage: {} }, parentId: assistant.id, role: 'tool' }
+        : id === assistant.id
+          ? { ...assistant }
+          : undefined,
+    );
+    vi.mocked(executeConversationToolStep).mockRejectedValueOnce(new Error('image retry failed'));
+    modelMocks.markForRetry.mockResolvedValueOnce(undefined);
+
+    await runOperation(row);
+
+    expect(modelMocks.finalizeActive).toHaveBeenCalledWith(
+      row.id,
+      'failed',
+      expect.objectContaining({ message: 'image retry failed' }),
+      expect.anything(),
+    );
+    expect(messageMocks.update).not.toHaveBeenCalledWith(
+      assistant.id,
+      expect.objectContaining({ error: expect.anything() }),
+    );
+    expect(assistant.error).toBeUndefined();
+  });
+
   it('does not treat a checkpointed partial as success and calls the model again', async () => {
     const row = {
       assistantMessageId: assistant.id,
@@ -3796,13 +3831,16 @@ describe('executeConversationGeneration context overflow self-healing', () => {
       if (id === assistant.id) return { ...assistant, metadata: { ...assistant.metadata } };
       return undefined;
     });
-    vi.mocked(executeConversationToolStep).mockResolvedValue({
-      content: '[]',
-      inputHash: 'image-hash',
-      messageId: 'image-tool-1',
-      shouldContinue: true,
-      success: true,
-    } as never);
+    vi.mocked(executeConversationToolStep).mockImplementationOnce(async ({ onPrepared }) => {
+      await onPrepared?.({ messageId: 'image-tool-1' } as never);
+      return {
+        content: '[]',
+        inputHash: 'image-hash',
+        messageId: 'image-tool-1',
+        shouldContinue: true,
+        success: true,
+      };
+    });
 
     await runOperation(row);
 
@@ -3811,6 +3849,12 @@ describe('executeConversationGeneration context overflow self-healing', () => {
         debugSpanId: 'gd_0123456789abcdef',
         operationId: row.id,
         payload: expect.objectContaining({ id: 'image-call-1' }),
+      }),
+    );
+    expect(modelMocks.insertEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: { messageId: 'image-tool-1', phase: 'tools' },
+        type: 'snapshot',
       }),
     );
   });
