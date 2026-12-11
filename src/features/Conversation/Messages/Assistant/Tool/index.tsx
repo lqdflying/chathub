@@ -12,6 +12,7 @@ import {
 } from '@/tools/serverToolStatus';
 
 import Inspectors from './Inspector';
+import ToolTitle from './Inspector/ToolTitle';
 import Render from './Render';
 import ServerToolStatus from './Render/ServerToolStatus';
 
@@ -46,9 +47,24 @@ const Tool = memo<InspectorProps>(
     }, [isLoading]);
 
     if (toolMessage && isServerExecutedToolMessage(toolMessage)) {
-      if (isPendingServerToolMessage(toolMessage)) return <ServerToolStatus loading />;
+      const status = isPendingServerToolMessage(toolMessage) ? (
+        <ServerToolStatus loading />
+      ) : (
+        <ServerToolStatus success={getServerToolSuccess(toolMessage)} />
+      );
 
-      return <ServerToolStatus success={getServerToolSuccess(toolMessage)} />;
+      return (
+        <Flexbox align={'center'} gap={8} horizontal style={style}>
+          <ToolTitle
+            apiName={apiName}
+            identifier={identifier}
+            index={index}
+            messageId={messageId}
+            toolCallId={id}
+          />
+          {status}
+        </Flexbox>
+      );
     }
 
     return (

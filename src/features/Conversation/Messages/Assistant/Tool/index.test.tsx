@@ -25,6 +25,10 @@ vi.mock('./Inspector', () => ({
   ),
 }));
 
+vi.mock('./Inspector/ToolTitle', () => ({
+  default: () => <div data-testid="server-tool-title">tool-name</div>,
+}));
+
 vi.mock('./Render', () => ({
   default: ({ showPluginRender }: { showPluginRender: boolean }) => (
     <div data-testid="render-plugin-render">{String(showPluginRender)}</div>
@@ -86,6 +90,7 @@ describe('AssistantTool', () => {
     render(<Tool {...base} identifier="mcp__github" type="default" />);
 
     expect(screen.getByText('Completed successfully.')).toBeTruthy();
+    expect(screen.getByTestId('server-tool-title')).toBeTruthy();
     expect(screen.queryByTestId('inspector-plugin-render')).toBeNull();
     expect(screen.queryByTestId('render-plugin-render')).toBeNull();
   });
@@ -102,6 +107,7 @@ describe('AssistantTool', () => {
     render(<Tool {...base} identifier="mcp__github" type="default" />);
 
     expect(screen.getByText('Processing...')).toBeTruthy();
+    expect(screen.getByTestId('server-tool-title')).toBeTruthy();
     expect(screen.queryByTestId('inspector-plugin-render')).toBeNull();
     expect(screen.queryByTestId('render-plugin-render')).toBeNull();
   });
