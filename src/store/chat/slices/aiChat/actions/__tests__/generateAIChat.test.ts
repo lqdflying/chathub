@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { TRPCClientError } from '@trpc/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LOADING_FLAT } from '@/const/message';
@@ -34,7 +35,7 @@ import {
 // Keep zustand mock as it's needed globally
 vi.mock('zustand/traditional', async (importOriginal) => await importOriginal());
 vi.mock('@/components/AntdStaticMethods', () => ({
-  notification: { warning: vi.fn() },
+  notification: { error: vi.fn(), warning: vi.fn() },
 }));
 vi.mock('@/helpers/durableConversationGeneration', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/helpers/durableConversationGeneration')>()),
@@ -3212,6 +3213,39 @@ describe('chatMessage actions', () => {
         ]?.cgo_regen?.operationId,
       ).toBe('cgo_regen');
       useChatStore.setState({ attachConversationGeneration: originalAttach });
+    });
+
+    it('shows the managed OpenAI Image configuration sentence and stops Regenerate', async () => {
+      vi.mocked(isClientDurableConversationGenerationEnabled).mockReturnValue(true);
+      vi.spyOn(aiProviderSelectors, 'isProviderFetchOnClient').mockImplementation(
+        () => () => false,
+      );
+      const message = 'OpenAI Image is not configured. Set OPENAIIMAGE_API_KEY to use it.';
+      vi.spyOn(conversationGenerationService, 'enqueue').mockRejectedValue(
+        Object.assign(new TRPCClientError(message), { data: { code: 'PRECONDITION_FAILED' } }),
+      );
+      const user = createMockMessage({ id: 'user-1', role: 'user' });
+      const assistant = createMockMessage({
+        id: 'assistant-1',
+        parentId: user.id,
+        role: 'assistant',
+      });
+      const key = chatSelectors.currentChatKey(useChatStore.getState() as any);
+      act(() => {
+        useChatStore.setState({ messagesMap: { [key]: [user, assistant] } });
+      });
+      const { notification } = await import('@/components/AntdStaticMethods');
+
+      await act(async () => {
+        await useChatStore.getState().internal_resendMessage(assistant.id);
+      });
+
+      expect(notification.error).toHaveBeenCalledWith({
+        message: expect.stringContaining('OPENAIIMAGE_API_KEY'),
+      });
+      expect(vi.mocked(notification.error).mock.calls[0][0].message).toBe(message);
+      expect(useChatStore.getState().internal_coreProcessMessage).not.toHaveBeenCalled();
+      expect(useChatStore.getState().messageRetryingIds).not.toContain(assistant.id);
     });
 
     it('applies a done that arrived while the regenerate enqueue was still tracked', async () => {

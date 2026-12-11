@@ -1,4 +1,5 @@
 import { UIChatMessage } from '@lobechat/types';
+import { TRPCClientError } from '@trpc/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { deriveChatImageTaskId, listChatImageTaskIdScopeAliases } from '@/helpers/chatImageTaskId';
@@ -385,6 +386,36 @@ describe('chatToolSlice - dalle', () => {
       }),
     );
     expect(enqueue.mock.calls[0][0]).not.toHaveProperty('assistantMessageId');
+  });
+
+  it('shows the managed OpenAI Image configuration sentence when Retry cannot enqueue', async () => {
+    const message = 'OpenAI Image is not configured. Set OPENAIIMAGE_API_KEY to use it.';
+    seedToolMessage('', 'message-id', {
+      metadata: {
+        chatImage: {
+          generation: { model: 'gpt-image-2', parameters: {}, provider: 'openaiimage' },
+          items: [],
+          operationId: 'operation-1',
+          version: 1,
+        },
+        serverExecuted: true,
+      },
+      plugin: IMAGE_TOOL_PLUGIN,
+      tool_call_id: 'tool-call-1',
+    });
+    vi.spyOn(conversationGeneration, 'tryEnqueueConversationGeneration').mockRejectedValue(
+      Object.assign(new TRPCClientError(message), { data: { code: 'PRECONDITION_FAILED' } }),
+    );
+    const attach = vi.fn();
+    useChatStore.setState({ attachConversationGeneration: attach });
+
+    await store().retryDallEImages('message-id');
+
+    expect(notificationMocks.error).toHaveBeenCalledWith({
+      message: expect.stringContaining('OPENAIIMAGE_API_KEY'),
+    });
+    expect(vi.mocked(notificationMocks.error).mock.calls[0][0].message).toBe(message);
+    expect(attach).not.toHaveBeenCalled();
   });
 
   it.each([

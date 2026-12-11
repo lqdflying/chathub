@@ -22,7 +22,10 @@ import {
 } from '@/libs/logger/generationDebugClient';
 import { useClientDataSWR } from '@/libs/swr';
 import { findRPCResponseError } from '@/libs/trpc/client/toolsResponse';
-import { tryEnqueueConversationGeneration } from '@/services/conversationGeneration';
+import {
+  isManagedOpenAIImageConfigurationError,
+  tryEnqueueConversationGeneration,
+} from '@/services/conversationGeneration';
 import { fileService } from '@/services/file';
 import { imageGenerationService } from '@/services/textToImage';
 import { aiProviderSelectors, getAiInfraStoreState } from '@/store/aiInfra';
@@ -1611,23 +1614,31 @@ export const dalleSlice: StateCreator<
       const conversationContext = origin.conversationContext;
       const debugSpanId = createGenerationDebugSpanId();
 
-      const operation = await tryEnqueueConversationGeneration({
-        config: {
-          imageGeneration: generation,
-          imageRetry: { messageId, toolCallId: message.tool_call_id },
-          model: generation.model,
-          plugins: [DalleManifest.identifier],
-          provider: generation.provider,
-        },
-        debugSpanId,
-        groupId: message.groupId ?? undefined,
-        idempotencyKey: `image-retry:${messageId}:${message.tool_call_id}:${Date.now()}`,
-        kind: 'chat',
-        parentMessageId: message.parentId ?? undefined,
-        sessionId: conversationContext.sessionId,
-        threadId: conversationContext.threadId ?? undefined,
-        topicId: conversationContext.topicId ?? undefined,
-      });
+      let operation: Awaited<ReturnType<typeof tryEnqueueConversationGeneration>>;
+      try {
+        operation = await tryEnqueueConversationGeneration({
+          config: {
+            imageGeneration: generation,
+            imageRetry: { messageId, toolCallId: message.tool_call_id },
+            model: generation.model,
+            plugins: [DalleManifest.identifier],
+            provider: generation.provider,
+          },
+          debugSpanId,
+          groupId: message.groupId ?? undefined,
+          idempotencyKey: `image-retry:${messageId}:${message.tool_call_id}:${Date.now()}`,
+          kind: 'chat',
+          parentMessageId: message.parentId ?? undefined,
+          sessionId: conversationContext.sessionId,
+          threadId: conversationContext.threadId ?? undefined,
+          topicId: conversationContext.topicId ?? undefined,
+        });
+      } catch (error) {
+        if (!isManagedOpenAIImageConfigurationError(error)) throw error;
+        const { notification } = await import('@/components/AntdStaticMethods');
+        notification.error({ message: error.message });
+        return;
+      }
       if (!operation || 'deferred' in operation) {
         const { notification } = await import('@/components/AntdStaticMethods');
         notification.error({

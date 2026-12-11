@@ -56,6 +56,7 @@ import {
   asConversationGenerationOperation,
   conversationGenerationService,
   isConversationGenerationDeferred,
+  isManagedOpenAIImageConfigurationError,
   tryEnqueueConversationGeneration,
 } from '@/services/conversationGeneration';
 import { messageService } from '@/services/message';
@@ -2107,6 +2108,13 @@ export const generateAIChat: StateCreator<
               userScope: accountMutationSnapshot.scope,
             });
           }
+        } catch (error) {
+          if (isManagedOpenAIImageConfigurationError(error)) {
+            const { notification } = await import('@/components/AntdStaticMethods');
+            notification.error({ message: error.message });
+            return;
+          }
+          throw error;
         } finally {
           set(
             (state) => untrackDurableEnqueue(state, enqueueLaneKey, regenerateIdempotencyKey),

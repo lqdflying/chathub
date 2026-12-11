@@ -160,9 +160,19 @@ const extractDeferredToolName = (message: string) => {
   return match?.[1];
 };
 
+export const isManagedOpenAIImageConfigurationError = (
+  error: unknown,
+): error is TRPCClientError<any> => {
+  if (!(error instanceof TRPCClientError)) return false;
+  const code = (error.data as { code?: string } | undefined)?.code;
+  return code === 'PRECONDITION_FAILED' && error.message.includes('OPENAIIMAGE_API_KEY');
+};
+
 export const describeConversationGenerationDeferral = (
   error: unknown,
 ): ConversationGenerationDeferred | undefined => {
+  if (isManagedOpenAIImageConfigurationError(error)) return undefined;
+
   const message = error instanceof Error ? error.message : String(error);
   const trpcCode =
     error instanceof TRPCClientError
@@ -244,6 +254,8 @@ export const tryEnqueueConversationGeneration = async (
     });
     return result;
   } catch (error) {
+    if (isManagedOpenAIImageConfigurationError(error)) throw error;
+
     const errorClass = error instanceof Error ? error.name : typeof error;
     const trpcCode =
       error instanceof TRPCClientError

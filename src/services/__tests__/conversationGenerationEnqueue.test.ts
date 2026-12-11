@@ -67,6 +67,26 @@ describe('tryEnqueueConversationGeneration', () => {
     });
   });
 
+  it('rejects the managed OpenAI Image configuration error instead of deferring', async () => {
+    const error = Object.assign(
+      new TRPCClientError('OpenAI Image is not configured. Set OPENAIIMAGE_API_KEY to use it.'),
+      { data: { code: 'PRECONDITION_FAILED' } },
+    );
+    const enqueue = vi.spyOn(conversationGenerationService, 'enqueue').mockRejectedValue(error);
+    const byKey = vi.spyOn(conversationGenerationService, 'getOperationByIdempotencyKey');
+
+    await expect(
+      tryEnqueueConversationGeneration({
+        config: { model: 'gpt-image-2', provider: 'openaiimage' } as any,
+        idempotencyKey: 'regenerate:msg:req-new',
+        kind: 'regenerate',
+        sessionId: 's1',
+      }),
+    ).rejects.toBe(error);
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(byKey).not.toHaveBeenCalled();
+  });
+
   it('extracts the deferred tool name from UNPROCESSABLE_CONTENT', async () => {
     vi.spyOn(conversationGenerationService, 'enqueue').mockRejectedValue(
       Object.assign(

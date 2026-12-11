@@ -1,5 +1,6 @@
 import { ChatCompletionErrorPayload } from '@lobechat/model-runtime';
 import { ChatErrorType } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import { NextResponse } from 'next/server';
 
 import { checkAuth } from '@/app/(backend)/middleware/auth';
@@ -82,7 +83,7 @@ export const POST = checkAuth(async (req: Request, { params, jwtPayload }) => {
       ...res
     } = e as ChatCompletionErrorPayload;
 
-    const error = errorContent || e;
+    const error = e instanceof TRPCError ? { ...e, message: e.message } : errorContent || e;
     console.error('Route: create-chat-image', provider, errorType, error);
 
     return createErrorResponse(errorType, { error, ...res, provider });

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { ChatErrorType } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LOBE_CHAT_AUTH_HEADER } from '@/const/auth';
@@ -82,6 +83,22 @@ describe('POST /webapi/create-chat-image/[provider]', () => {
     } as any);
 
     expect(response.ok).toBe(false);
+  });
+
+  it('preserves a TRPCError message in the JSON error body', async () => {
+    const message = 'OpenAI Image is not configured. Set OPENAIIMAGE_API_KEY to use it.';
+    createChatImage.mockRejectedValue(new TRPCError({ code: 'PRECONDITION_FAILED', message }));
+
+    const response = await POST(makeRequest({ [LOBE_CHAT_AUTH_HEADER]: 'encoded-payload' }), {
+      params: Promise.resolve({ provider: 'openaiimage' }),
+    } as any);
+
+    expect(response.ok).toBe(false);
+    const body = await response.json();
+    expect(body.body.error.message).toBe(message);
+    expect(body.body.error.code).toBe('PRECONDITION_FAILED');
+    expect(body.errorType).toBe(ChatErrorType.InternalServerError);
+    expect(body.body.provider).toBe('openaiimage');
   });
 
   it('re-encodes the authenticated payload for header-less bypass modes so keyVaults can decode it (R10-4)', async () => {
