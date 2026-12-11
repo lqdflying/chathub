@@ -665,9 +665,48 @@ describe('createOpenAICompatibleImage', () => {
       },
     );
 
+    it.each(['auto', '1024x1024', '2048x2048'])(
+      'accepts managed GPT Image 2 size %s',
+      async (size) => {
+        vi.mocked(mockClient.images.generate).mockResolvedValue({
+          data: [{ b64_json: 'managedImageResult' }],
+        } as any);
+
+        await createOpenAICompatibleImage(
+          mockClient,
+          { model: 'gpt-image-2', params: { prompt: 'p', size } },
+          'openaiimage',
+        );
+
+        expect(mockClient.images.generate).toHaveBeenCalledWith({
+          model: 'gpt-image-2',
+          n: 1,
+          prompt: 'p',
+          ...(size === 'auto' ? {} : { size }),
+        });
+      },
+    );
+
+    it.each(['invalid', '1025x1024', '4096x2048'])(
+      'rejects invalid managed GPT Image 2 size %s before invoking the client',
+      async (size) => {
+        await expect(
+          createOpenAICompatibleImage(
+            mockClient,
+            { model: 'gpt-image-2', params: { prompt: 'p', size } },
+            'openaiimage',
+          ),
+        ).rejects.toThrow('Invalid GPT Image 2 size');
+
+        expect(mockClient.images.generate).not.toHaveBeenCalled();
+        expect(mockClient.images.edit).not.toHaveBeenCalled();
+      },
+    );
+
     it.each([
       ['openai', 'gpt-image-2'],
       ['openaicompatible', 'gpt-image-1'],
+      ['openaicompatible', 'gpt-image-2-preview'],
     ])('does not validate size for %s/%s', async (provider, model) => {
       vi.mocked(mockClient.images.generate).mockResolvedValue({
         data: [{ b64_json: 'nonTargetResult' }],

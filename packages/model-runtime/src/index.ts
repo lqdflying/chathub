@@ -48,6 +48,7 @@ export {
   OPENAI_CODEX_USAGE_URL,
   OPENAI_CODEX_USER_AGENT,
 } from './providers/openai';
+export { LobeOpenAIImageAI } from './providers/openaiimage';
 export {
   describeXaiOAuthErrorClass,
   increaseXaiDevicePollIntervalMs,

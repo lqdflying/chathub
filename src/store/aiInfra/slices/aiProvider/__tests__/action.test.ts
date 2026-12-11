@@ -1,8 +1,10 @@
 import * as runtimeModule from '@lobechat/model-runtime';
-import type { EnabledAiModel, ModelAbilities } from 'model-bank';
+import { type EnabledAiModel, type ModelAbilities, ModelProvider } from 'model-bank';
 import { describe, expect, it, vi } from 'vitest';
 
-import { getModelListByType } from '../action';
+import { DEFAULT_MODEL_PROVIDER_LIST } from '@/config/modelProviders';
+
+import { getGuestEnabledProviders, getModelListByType } from '../action';
 
 // Test fixtures
 const createChatModel = (
@@ -272,5 +274,35 @@ describe('getModelListByType', () => {
 
       expect(result.map((m) => m.id)).toEqual(['first-model', 'second-model', 'third-model']);
     });
+  });
+});
+
+describe('getGuestEnabledProviders', () => {
+  it('enables OpenAI Image only when server config enables it', () => {
+    const providers = DEFAULT_MODEL_PROVIDER_LIST.map((provider) =>
+      provider.id === ModelProvider.OpenAIImage ? { ...provider, enabled: true } : provider,
+    );
+
+    expect(
+      getGuestEnabledProviders(providers, {}).some(
+        (provider) => provider.id === ModelProvider.OpenAIImage,
+      ),
+    ).toBe(false);
+    expect(
+      getGuestEnabledProviders(providers, { openaiimage: { enabled: false } }).some(
+        (provider) => provider.id === ModelProvider.OpenAIImage,
+      ),
+    ).toBe(false);
+    expect(
+      getGuestEnabledProviders(providers, { openaiimage: { enabled: true } }).some(
+        (provider) => provider.id === ModelProvider.OpenAIImage,
+      ),
+    ).toBe(true);
+  });
+
+  it('preserves static enablement for other providers', () => {
+    const enabled = getGuestEnabledProviders(DEFAULT_MODEL_PROVIDER_LIST, {});
+    expect(enabled.some((provider) => provider.id === ModelProvider.OpenAI)).toBe(true);
+    expect(enabled.every((provider) => provider.source === 'builtin')).toBe(true);
   });
 });

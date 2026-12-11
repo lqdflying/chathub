@@ -34,6 +34,7 @@ export const genServerAiProvidersConfig = async (
       const fixedModelList =
         providerConfig.fixedModelList ||
         provider === ModelProvider.AnthropicCompatible ||
+        provider === ModelProvider.OpenAIImage ||
         provider === ModelProvider.OpenAICompatible;
       const modelString = fixedModelList
         ? undefined

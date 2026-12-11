@@ -8,6 +8,7 @@ vi.mock('model-bank', () => ({
     Azure: 'azure',
     Bedrock: 'bedrock',
     Ollama: 'ollama',
+    OpenAIImage: 'openaiimage',
   },
 }));
 
@@ -18,6 +19,9 @@ vi.mock('@/config/modelProviders', () => ({
   },
   bedrockProviderCard: {
     chatModels: ['bedrockModel1', 'bedrockModel2'],
+  },
+  openaiimageProviderCard: {
+    chatModels: [],
   },
   ollamaProviderCard: {
     chatModels: ['ollamaModel1', 'ollamaModel2'],
@@ -30,6 +34,7 @@ vi.mock('@/envs/llm', () => ({
     ENABLED_AZURE_OPENAI: true,
     ENABLED_AWS_BEDROCK: true,
     ENABLED_OLLAMA: true,
+    ENABLED_OPENAIIMAGE: true,
     AZURE_MODEL_LIST: 'azureModels',
     AWS_BEDROCK_MODEL_LIST: 'bedrockModels',
     OLLAMA_MODEL_LIST: 'ollamaModels',
@@ -89,4 +94,14 @@ describe('genServerLLMConfig', () => {
       serverModelCards: ['ollamaModel1', 'ollamaModel2'],
     });
   });
+});
+
+it('ignores OPENAIIMAGE_MODEL_LIST for the fixed OpenAI Image catalog', () => {
+  vi.stubEnv('OPENAIIMAGE_MODEL_LIST', 'unapproved-model');
+
+  const config = genServerLLMConfig({});
+
+  expect(config.openaiimage.enabled).toBe(true);
+  expect(config.openaiimage.serverModelCards).toEqual([]);
+  vi.unstubAllEnvs();
 });

@@ -5,9 +5,11 @@ balance, plan quota, or spend can be read server-side. The card sits under the
 provider config form (`ProviderConfig` → `features/ProviderUsage`). It refreshes
 after Connectivity Check and has its own refresh button.
 
-OpenAI-compatible, Anthropic-compatible, and custom providers are **not**
-supported on purpose. SuperGrok OAuth and Codex OAuth keep their own meters
-(`xai-oauth.md`, `openai-codex-oauth.md`) and are not changed by this card.
+OpenAI Image, OpenAI-compatible, Anthropic-compatible, and custom providers are
+**not** supported on purpose. OpenAI Image has no Balance & usage adapter; its
+managed generation key is never used for balance queries. SuperGrok OAuth and
+Codex OAuth keep their own meters (`xai-oauth.md`,
+`openai-codex-oauth.md`) and are not changed by this card.
 
 ## Data flow
 
@@ -85,7 +87,7 @@ ciphertext reads as "no saved key".
 | Anthropic | `GET /v1/organizations/cost_report` with `anthropic-version: 2026-10-21` and `Authorization: Bearer` (Admin key, cents strings, `starting_at` without fractional seconds) → month-to-date spend | Official but marked legacy in favor of the Analytics API |
 | Anthropic | `GET /v1/organizations/analytics/usage` (`group_by[]=model`) and `/analytics/cost` (`group_by[]=model&group_by[]=token_type`), last 7 days, `anthropic-beta: analytics-usage-cost-2026-08-24` → `tokens` (total, cache hit rate, cache savings) | Official, beta. Best effort: a failure leaves out `tokens` and keeps the spend status |
 
-Not supported: Google Gemini, Azure OpenAI, Azure AI, Xiaomi MiMo (no usable
+Not supported: OpenAI Image, Google Gemini, Azure OpenAI, Azure AI, Xiaomi MiMo (no usable
 endpoint), and pay-as-you-go balances for Zhipu, MiniMax, and StepFun.
 
 ### Parsing traps

@@ -4,7 +4,7 @@ The model runtime package is the main abstraction layer for talking to LLM provi
 
 ## What it does
 
-`packages/model-runtime` exports the runtime used by the server module in `src/server/modules/ModelRuntime/index.ts`. That server entrypoint resolves credentials and base URLs from the user payload and environment, then calls `ModelRuntime.initializeWithProvider(...)`. A base URL from the payload is used only with the payload's own key; the server `{PROVIDER}_API_KEY` is used only when the payload has no base URL.
+`packages/model-runtime` exports the runtime used by the server module in `src/server/modules/ModelRuntime/index.ts`. That server entrypoint resolves credentials and base URLs from the user payload and environment, then calls `ModelRuntime.initializeWithProvider(...)`. A base URL from the payload is used only with the payload's own key; the server `{PROVIDER}_API_KEY` is used only when the payload has no base URL. Managed OpenAI Image is the exception: it uses only its server environment pair and ignores browser credentials and endpoints.
 
 The package itself contains the core pieces for provider execution:
 
@@ -35,7 +35,8 @@ Built-in model-bank cards with `releasedAt` before 2026-01-01 were removed from 
 Shipped counts (chat/image/embedding/TTS/STT/realtime as applicable):
 
 - OpenAI: GPT-6.2 Astra, GPT-6 Astra, GPT-6.1 Sol, GPT-5.6 Sol/Terra/Luna, GPT-5.5 (+ Pro), GPT-5.4 family, GPT-5.2 / Pro, `gpt-5.3-codex`, `gpt-audio-1.5`, `gpt-image-2` + `gpt-image-1.5`, `gpt-transcribe`, `gpt-realtime-1.5`/`2.1`. Default chat `gpt-5.6-sol`; check model `gpt-5.6-luna`. **Utility exceptions:** `text-embedding-3-small`/`large`, `tts-1`/`tts-1-hd`/`gpt-4o-mini-tts`.
-- OpenAI-compatible: clones `gpt-6.2-astra` + `gpt-6.1-sol`; `gpt-image-2`. Check model `gpt-6.1-sol`. Compatible chat cards keep the native 1,050,000-token window.
+- OpenAI-compatible: chat-only clones `gpt-6.2-astra` + `gpt-6.1-sol`. Check model `gpt-6.1-sol`. Compatible chat cards keep the native 1,050,000-token window.
+- OpenAI Image: managed `openaiimage` provider with the fixed image catalog `gpt-image-2`; no chat models or connection check.
 - Anthropic: Anthropic's current lineup only: Claude Fable 5.1, Opus 5.5, Sonnet 5.5, Haiku 5.5. Check model `claude-sonnet-5-5`. Anthropic-compatible clones Sonnet 5.5 + Opus 5.5. Legacy Opus 5, Sonnet 5, Opus 4.8/4.7/4.6, and Sonnet 4.6 are out of the picker but kept as retired cards (see below). Haiku 5.5 pricing switches every unit to the higher rates when the prompt (uncached input + cache read + cache write) is over 100K tokens, through `Pricing.longPrompt`, which `computeChatCost` applies ([pricing](https://platform.claude.com/docs/en/about-claude/pricing)). Gemini cards still tier each unit by its own quantity.
 - Google: Gemini 3.8–3.5 Flash/Lite, 3.1 Flash Lite/Pro preview, native 3.x image ids. Check model `gemini-3.5-flash-lite`. Flash/Lite time-varying tariffs omitted.
 - Azure OpenAI / Azure AI: Foundry GPT-5.6 Sol/Terra/Luna, 5.5, 5.4 family, `gpt-image-2`. No `gpt-5.2` (Foundry version 2025-12-11). Azure pricing omitted.
@@ -142,15 +143,23 @@ Responses request well-formed:
   legacy turn would serialize as an empty assistant item followed by a `user`
   item, losing the call/result pairing.
 
+### Managed OpenAI Image
+
+`openaiimage` is registered in `runtimeMap.ts` as `LobeOpenAIImageAI`. The adapter uses `createOpenAICompatibleRuntime` with `provider: ModelProvider.OpenAIImage`, an empty chat model list, and `OPENAIIMAGE_PROXY_URL` or `https://api.openai.com/v1` as its base URL. Its model bank clones native OpenAI's `gpt-image-2` image card, including parameters, resolutions, and pricing.
+
+The catalog split is fixed in model-bank: `openaicompatible` is chat-only, while `openaiimage` owns the sole managed `gpt-image-2` card. The provider card has `chatModels: []`, no connection-check model, and disables model editing, model fetching, API-key and proxy fields, browser requests, and Connectivity Check. Both server global-config generators and the AI infrastructure repository treat `openaiimage` as a fixed list, so `OPENAIIMAGE_MODEL_LIST` and saved model rows cannot expand or replace the catalog.
+
+Credential resolution in `src/server/modules/ModelRuntime/index.ts` has an explicit `OpenAIImage` branch using only `OPENAIIMAGE_API_KEY` and `OPENAIIMAGE_PROXY_URL`. Browser `apiKey` and `baseURL` are ignored, and `initModelRuntimeWithUserPayload` prevents `payload.runtimeProvider` from replacing the managed provider. `OPENAI_API_KEY`, `OPENAI_PROXY_URL`, and `OPENAICOMPATIBLE_*` are never fallbacks. Native OpenAI remains the default Image provider.
+
 ### Fixed OpenAI-compatible catalog
 
-The `openaicompatible` provider intentionally uses a fixed, non-editable model list instead of exposing arbitrary model fetching. Its chat catalog clones `gpt-6.2-astra` and `gpt-6.1-sol` from the native OpenAI model bank, preserves their option settings, and disables the native-search ability so search remains an explicit compatible-provider option. Each compatible chat card keeps the native card's official `1_050_000`-token context window and `128_000` maximum output. Repository reads (`enforceOpenAICompatibleContextWindow` in `packages/database/src/repositories/aiInfra/index.ts`) set each compatible chat item's window from the built-in compatible card with the same id after merging saved model rows, so stale database values from older releases cannot override it. `gpt-image-2` remains the fixed image model. The former fixed-list cards (`gpt-6-astra`, `gpt-5.6-sol`, `gpt-5.5`) live in model-bank as `openaicompatibleRetiredChatModels`, cloned from the native cards with the same official window. `findRetiredModelCard` returns them when a saved assistant still uses one of those ids, so it keeps tools, vision, window, gear params, and cost; they are never listed in the picker.
+The `openaicompatible` provider intentionally uses a fixed, non-editable chat-only model list instead of exposing arbitrary model fetching. Its chat catalog clones `gpt-6.2-astra` and `gpt-6.1-sol` from the native OpenAI model bank, preserves their option settings, and disables the native-search ability so search remains an explicit compatible-provider option. Each compatible chat card keeps the native card's official `1_050_000`-token context window and `128_000` maximum output. Repository reads (`enforceOpenAICompatibleContextWindow` in `packages/database/src/repositories/aiInfra/index.ts`) set each compatible chat item's window from the built-in compatible card with the same id after merging saved model rows, so stale database values from older releases cannot override it. The former fixed-list cards (`gpt-6-astra`, `gpt-5.6-sol`, `gpt-5.5`) live in model-bank as `openaicompatibleRetiredChatModels`, cloned from the native cards with the same official window. `findRetiredModelCard` returns them when a saved assistant still uses one of those ids, so it keeps tools, vision, window, gear params, and cost; they are never listed in the picker.
 
 `gpt-6.1-sol` is the provider connection-check model.
 
 On Chat Completions, `gpt-6.2-astra*` requests send system messages with role `developer` and drop sampling fields as GPT-6 Astra and GPT-6.1 Sol do. Gateways that translate Chat Completions to Responses map `system` to top-level `instructions`, which GPT-6.2 appends after the input outside every cache boundary ([prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)); a `developer` message stays at the start of the input and stays cacheable.
 
-The OpenAI-compatible Images API path uses `/images/generations` for
+The shared Images API path, used by OpenAI Image, calls `/images/generations` for
 text-to-image requests and `/images/edits` when reference images are present.
 Edit defaults are model-aware: GPT Image 1 and GPT Image 1.5 default
 `input_fidelity` to `high`, while GPT Image 2, GPT Image 1 Mini, and DALL·E
@@ -159,9 +168,9 @@ fidelity and rejects the parameter. Explicit stale `input_fidelity` values are
 therefore stripped from model families that reject it. Base64 responses use the
 response's `output_format` metadata when available, then the requested
 `output_format`, and finally PNG, so JPEG and WebP bytes receive the correct data
-URI MIME type. The fixed GPT Image 2 card still exposes the existing preset
-image controls; flexible arbitrary resolutions and new output/moderation
-controls require separate parameter meta-schema and UI work.
+URI MIME type. The fixed OpenAI Image card exposes the existing preset image
+controls; flexible arbitrary resolutions and new output/moderation controls
+require separate parameter meta-schema and UI work.
 
 GPT-5 reasoning effort is normalized by model before the request reaches the runtime:
 

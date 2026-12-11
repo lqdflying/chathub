@@ -29,6 +29,14 @@ export const getModelRuntimeParamsFromPayload = (
   const llmConfig = getLLMConfig() as Record<string, any>;
 
   switch (provider) {
+    case ModelProvider.OpenAIImage: {
+      const { OPENAIIMAGE_API_KEY, OPENAIIMAGE_PROXY_URL } = llmConfig;
+      return {
+        apiKey: apiKeyManager.pick(OPENAIIMAGE_API_KEY),
+        baseURL: OPENAIIMAGE_PROXY_URL || 'https://api.openai.com/v1',
+      };
+    }
+
     case ModelProvider.Azure: {
       const { AZURE_API_KEY, AZURE_API_VERSION, AZURE_ENDPOINT } = llmConfig;
       const apiKey = apiKeyManager.pick(payload?.apiKey || serverKeyFor(payload, AZURE_API_KEY));
@@ -103,7 +111,8 @@ export const initModelRuntimeWithUserPayload = (
   payload: ClientSecretPayload,
   params: any = {},
 ) => {
-  const runtimeProvider = payload.runtimeProvider ?? provider;
+  const runtimeProvider =
+    provider === ModelProvider.OpenAIImage ? provider : (payload.runtimeProvider ?? provider);
 
   return ModelRuntime.initializeWithProvider(runtimeProvider, {
     ...getModelRuntimeParamsFromPayload(runtimeProvider, payload),

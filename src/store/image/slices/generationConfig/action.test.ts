@@ -84,7 +84,7 @@ const mockProviders = [
     children: [testImageModels[1], testImageModels[2]],
   },
   {
-    id: 'openaicompatible',
+    id: 'openaiimage',
     name: 'OpenAI Compatible',
     children: [testImageModels[3]],
   },
@@ -327,13 +327,13 @@ describe('GenerationConfigAction', () => {
       const { result } = renderHook(() => useImageStore());
 
       act(() => {
-        result.current.setModelAndProviderOnSelect('gpt-image-2', 'openaicompatible');
+        result.current.setModelAndProviderOnSelect('gpt-image-2', 'openaiimage');
         result.current.setParamOnInput('size', '2048x2048');
       });
 
       expect(useGlobalStore.getState().status).toMatchObject({
         lastSelectedImageModel: 'gpt-image-2',
-        lastSelectedImageProvider: 'openaicompatible',
+        lastSelectedImageProvider: 'openaiimage',
         lastSelectedImageSize: '2048x2048',
       });
     });
@@ -343,7 +343,7 @@ describe('GenerationConfigAction', () => {
       const { result } = renderHook(() => useImageStore());
 
       act(() => {
-        result.current.setModelAndProviderOnSelect('gpt-image-2', 'openaicompatible');
+        result.current.setModelAndProviderOnSelect('gpt-image-2', 'openaiimage');
         result.current.setParamOnInput('size', '2048x2048');
       });
 
@@ -352,7 +352,7 @@ describe('GenerationConfigAction', () => {
           {
             imageNum: 1,
             model: 'gpt-image-2',
-            provider: 'openaicompatible',
+            provider: 'openaiimage',
             size: '2048x2048',
           },
           expect.any(AbortSignal),
@@ -364,7 +364,7 @@ describe('GenerationConfigAction', () => {
       const { result } = renderHook(() => useImageStore());
 
       act(() => {
-        result.current.setModelAndProviderOnSelect('gpt-image-2', 'openaicompatible');
+        result.current.setModelAndProviderOnSelect('gpt-image-2', 'openaiimage');
         result.current.setParamOnInput('size', '1025x1024');
       });
 
@@ -373,6 +373,39 @@ describe('GenerationConfigAction', () => {
   });
 
   describe('Settings Reuse', () => {
+    it('normalizes the exact legacy GPT Image 2 pair before checking availability', () => {
+      const { result } = renderHook(() => useImageStore());
+      const settings: Partial<RuntimeImageGenParams> = {
+        prompt: 'historical prompt',
+        seed: 42,
+        size: '2048x2048',
+      };
+
+      act(() => {
+        expect(result.current.reuseSettings('gpt-image-2', 'openaicompatible', settings)).toBe(
+          true,
+        );
+      });
+
+      expect(result.current.provider).toBe('openaiimage');
+      expect(result.current.model).toBe('gpt-image-2');
+      expect(result.current.parameters).toMatchObject(settings);
+      expect(useGlobalStore.getState().status.lastSelectedImageProvider).toBe('openaiimage');
+    });
+
+    it('returns false for a legacy pair when the managed provider is unavailable', () => {
+      mockProviders[2].children = [];
+      const { result } = renderHook(() => useImageStore());
+      const before = { model: result.current.model, provider: result.current.provider };
+
+      act(() => {
+        expect(result.current.reuseSettings('gpt-image-2', 'openaicompatible', {})).toBe(false);
+      });
+
+      expect(result.current.model).toBe(before.model);
+      expect(result.current.provider).toBe(before.provider);
+    });
+
     it('returns false and leaves state untouched when the batch model is no longer usable', () => {
       const { result } = renderHook(() => useImageStore());
       const before = { model: result.current.model, provider: result.current.provider };
@@ -734,7 +767,7 @@ describe('GenerationConfigAction', () => {
       });
 
       act(() => {
-        result.current.initializeImageConfig('gpt-image-2', 'openaicompatible', 8, '2048x2048');
+        result.current.initializeImageConfig('gpt-image-2', 'openaiimage', 8, '2048x2048');
       });
 
       expect(result.current.imageNum).toBe(8);
@@ -754,7 +787,7 @@ describe('GenerationConfigAction', () => {
       });
 
       act(() => {
-        result.current.initializeImageConfig('gpt-image-2', 'openaicompatible', 8, '1025x1024');
+        result.current.initializeImageConfig('gpt-image-2', 'openaiimage', 8, '1025x1024');
       });
 
       expect(result.current.imageNum).toBe(8);
@@ -762,6 +795,20 @@ describe('GenerationConfigAction', () => {
         prompt: 'initial prompt',
         size: 'auto',
       });
+    });
+
+    it('uses the existing fallback and remembered count when the managed provider is unavailable', () => {
+      mockProviders[2].children = [];
+      const { result } = renderHook(() => useImageStore());
+
+      act(() => {
+        result.current.initializeImageConfig('gpt-image-2', 'openaiimage', 8, '2048x2048');
+      });
+
+      expect(result.current.provider).toBe('fal');
+      expect(result.current.imageNum).toBe(8);
+      expect(result.current.hasRememberedImageConfig).toBe(true);
+      expect(result.current.isImageModelAvailable).toBe(true);
     });
 
     it('should fall back to current defaults for invalid remembered count and size', () => {

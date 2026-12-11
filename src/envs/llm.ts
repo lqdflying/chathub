@@ -16,6 +16,10 @@ export const getLLMConfig = () => {
       ENABLED_OPENAI: z.boolean(),
       OPENAI_API_KEY: z.string().optional(),
 
+      ENABLED_OPENAIIMAGE: z.boolean(),
+      OPENAIIMAGE_API_KEY: z.string().optional(),
+      OPENAIIMAGE_PROXY_URL: z.string().optional(),
+
       ENABLED_OPENAICOMPATIBLE: z.boolean(),
       OPENAICOMPATIBLE_API_KEY: z.string().optional(),
       OPENAICOMPATIBLE_PROXY_URL: z.string().optional(),
@@ -246,6 +250,11 @@ export const getLLMConfig = () => {
 
       ENABLED_OPENAI: process.env.ENABLED_OPENAI !== '0',
       OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+
+      ENABLED_OPENAIIMAGE: !!process.env.OPENAIIMAGE_API_KEY?.trim(),
+      OPENAIIMAGE_API_KEY: process.env.OPENAIIMAGE_API_KEY,
+      OPENAIIMAGE_PROXY_URL:
+        process.env.OPENAIIMAGE_PROXY_URL?.trim() || 'https://api.openai.com/v1',
 
       ENABLED_OPENAICOMPATIBLE: !!process.env.OPENAICOMPATIBLE_API_KEY,
       OPENAICOMPATIBLE_API_KEY: process.env.OPENAICOMPATIBLE_API_KEY,

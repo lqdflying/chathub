@@ -46,6 +46,7 @@ export interface UserKeyVaults extends SearchEngineKeyVaults {
   moonshot?: OpenAICompatibleKeyVault;
   openai?: OpenAICompatibleKeyVault;
   openaicompatible?: OpenAICompatibleKeyVault;
+  openaiimage?: OpenAICompatibleKeyVault;
   password?: string;
   rag?: RagProviderConfig;
 }

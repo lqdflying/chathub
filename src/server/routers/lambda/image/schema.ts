@@ -1,5 +1,9 @@
 import { MAX_IMAGE_GENERATION_COUNT, MIN_IMAGE_GENERATION_COUNT } from '@lobechat/const';
-import { gptImage2CompatibleParamsSchema, validateImageSize } from 'model-bank';
+import {
+  gptImage2CompatibleParamsSchema,
+  isGptImage2SizeSelection,
+  validateImageSize,
+} from 'model-bank';
 import { z } from 'zod';
 
 export const createImageInputSchema = z
@@ -23,7 +27,7 @@ export const createImageInputSchema = z
     sourceGenerationBatchId: z.string().trim().min(1).optional(),
   })
   .superRefine((input, refinementContext) => {
-    if (input.provider !== 'openaicompatible' || input.model !== 'gpt-image-2') return;
+    if (!isGptImage2SizeSelection(input.provider, input.model)) return;
     if (input.params.size === undefined) return;
 
     const validationResult = validateImageSize(

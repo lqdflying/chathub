@@ -5,6 +5,7 @@ import {
   EnabledAiModel,
   LobeDefaultAiModelListItem,
   ModelAbilities,
+  ModelProvider,
 } from 'model-bank';
 import { useEffect } from 'react';
 import { SWRResponse } from 'swr';
@@ -18,6 +19,7 @@ import {
 } from '@/store/accountMutation';
 import type { AccountMutationSnapshot } from '@/store/accountMutation';
 import { AiInfraStore } from '@/store/aiInfra/store';
+import { useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
 import {
@@ -32,6 +34,21 @@ import {
   UpdateAiProviderConfigParams,
   UpdateAiProviderParams,
 } from '@/types/aiProvider';
+import { ModelProviderCard } from '@/types/llm';
+import { ProviderConfig } from '@/types/user/settings';
+
+export const getGuestEnabledProviders = (
+  providers: ModelProviderCard[],
+  aiProvider: Record<string, ProviderConfig>,
+): EnabledProvider[] =>
+  providers
+    .filter(
+      (provider) =>
+        (provider.id === ModelProvider.OpenAIImage
+          ? aiProvider[ModelProvider.OpenAIImage]?.enabled
+          : provider.enabled) === true,
+    )
+    .map((item) => ({ id: item.id, name: item.name, source: AiProviderSourceEnum.Builtin }));
 
 /**
  * Get models by provider ID and type, with proper formatting and deduplication
@@ -509,6 +526,9 @@ export const createAiProviderSlice: StateCreator<
   useFetchAiProviderRuntimeState: (isLogin, userScope) => {
     const isAuthLoaded = authSelectors.isLoaded(useUserStore.getState());
     const hasOwnerMismatch = useUserStore(authSelectors.hasActiveUserStateOwnerMismatch);
+    const openAIImageEnabled = useServerConfigStore(
+      (state) => state.serverConfig.aiProvider?.openaiimage?.enabled === true,
+    );
     const requestedScope = isLogin ? userScope : 'guest';
     useEffect(() => {
       if (get().runtimeStateRequestScope === requestedScope) return;
@@ -548,7 +568,9 @@ export const createAiProviderSlice: StateCreator<
       !hasOwnerMismatch &&
       !!requestedScope;
     return useClientDataSWR<AiProviderRuntimeStateWithBuiltinModels | undefined>(
-      shouldFetch ? [AiProviderSwrKey.fetchAiProviderRuntimeState, requestedScope] : null,
+      shouldFetch
+        ? [AiProviderSwrKey.fetchAiProviderRuntimeState, requestedScope, openAIImageEnabled]
+        : null,
       async () => {
         const [{ LOBE_DEFAULT_MODEL_LIST: builtinAiModelList }, { DEFAULT_MODEL_PROVIDER_LIST }] =
           await Promise.all([import('model-bank'), import('@/config/modelProviders')]);
@@ -570,9 +592,9 @@ export const createAiProviderSlice: StateCreator<
           };
         }
 
-        const enabledAiProviders: EnabledProvider[] = DEFAULT_MODEL_PROVIDER_LIST.filter(
-          (provider) => provider.enabled,
-        ).map((item) => ({ id: item.id, name: item.name, source: AiProviderSourceEnum.Builtin }));
+        const enabledAiProviders = getGuestEnabledProviders(DEFAULT_MODEL_PROVIDER_LIST, {
+          [ModelProvider.OpenAIImage]: { enabled: openAIImageEnabled },
+        });
 
         const enabledChatAiProviders = enabledAiProviders.filter((provider) => {
           return builtinAiModelList.some(

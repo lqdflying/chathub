@@ -1,3 +1,4 @@
+import { normalizeOpenAIImageSelection } from 'model-bank';
 import { useEffect } from 'react';
 
 import { DEFAULT_IMAGE_CONFIG } from '@/const/settings';
@@ -80,10 +81,15 @@ export const useFetchAiImageConfig = () => {
     }
 
     const initializeResolvedImageConfig = () => {
+      const { model, provider } =
+        resolvedImageConfig.model && resolvedImageConfig.provider
+          ? normalizeOpenAIImageSelection(resolvedImageConfig.provider, resolvedImageConfig.model)
+          : resolvedImageConfig;
+
       if (!useImageStore.getState().isInit) {
         initializeImageConfig(
-          resolvedImageConfig.model,
-          resolvedImageConfig.provider,
+          model,
+          provider,
           resolvedImageConfig.imageNum,
           resolvedImageConfig.size,
           preferenceOwner,
@@ -93,8 +99,8 @@ export const useFetchAiImageConfig = () => {
       }
 
       revalidateImageConfig(
-        resolvedImageConfig.model,
-        resolvedImageConfig.provider,
+        model,
+        provider,
         resolvedImageConfig.imageNum,
         resolvedImageConfig.size,
         preferenceOwner,

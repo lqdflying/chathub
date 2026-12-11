@@ -46,6 +46,7 @@ import type { LambdaContext } from '@/libs/trpc/lambda/context';
 import { keyVaults, serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { resolveAuthenticatedAccountScope } from '@/libs/trpc/lambda/middleware/verifiedAccountScope';
 import { createAsyncCaller } from '@/server/routers/async/caller';
+import { assertOpenAIImageConfig } from '@/server/services/chatImage/config';
 import { FileService } from '@/server/services/file';
 import {
   APP_FILE_PROXY_PATH_PREFIX,
@@ -407,6 +408,7 @@ export const imageRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
+      const selection = assertOpenAIImageConfig(input.provider, input.model);
       const { asyncTaskModel } = ctx;
 
       // Verification and the billable insert run in ONE transaction, with the
@@ -555,9 +557,9 @@ export const imageRouter = router({
               index: input.correlation.index,
               messageId: input.correlation.messageId,
             },
-            model: input.model,
+            model: selection.model,
             params: input.params as { prompt: string },
-            provider: input.provider,
+            provider: selection.provider,
             taskId,
           })
           .catch(async (error) => {
@@ -701,12 +703,18 @@ export const imageRouter = router({
     }),
 
   createImage: imageProcedure.input(createImageInputSchema).mutation(async ({ input, ctx }) => {
+    const selection = assertOpenAIImageConfig(input.provider, input.model);
     const execute = async () => {
       const { userId, serverDB, asyncTaskModel, fileService, generationModel } = ctx;
-      const { generationTopicId, provider, model, imageNum, params, sourceGenerationBatchId } =
-        input;
+      const { generationTopicId, provider, model, imageNum, params, sourceGenerationBatchId } = {
+        ...input,
+        ...selection,
+      };
 
-      logImageDebugSafe('submission_accepted', createSubmissionDebugFields(input));
+      logImageDebugSafe(
+        'submission_accepted',
+        createSubmissionDebugFields({ ...input, ...selection }),
+      );
       logImageDebugVerbose('submission_accepted', {
         model,
         params,

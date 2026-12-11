@@ -16,6 +16,7 @@ import {
 describe('resolveProviderIcon', () => {
   it('aliases compatibility providers to icon package keys', () => {
     expect(resolveProviderIcon('openaicompatible')).toBe('openai');
+    expect(resolveProviderIcon('openaiimage')).toBe('openai');
     expect(resolveProviderIcon('anthropiccompatible')).toBe('anthropic');
   });
 
@@ -45,6 +46,7 @@ describe('resolveProviderLogoUrl', () => {
     }
 
     expect(resolveProviderLogoUrl('openaicompatible')).toBe('/icons/providers/openai-avatar.webp');
+    expect(resolveProviderLogoUrl('openaiimage')).toBe('/icons/providers/openai-avatar.webp');
     expect(resolveProviderLogoUrl('anthropiccompatible')).toBe(
       '/icons/providers/anthropic-avatar.webp',
     );

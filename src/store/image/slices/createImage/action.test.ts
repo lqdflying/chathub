@@ -478,6 +478,47 @@ describe('CreateImageAction', () => {
   });
 
   describe('recreateImage', () => {
+    it('normalizes a historical legacy batch only for the Regenerate request', async () => {
+      const config = { prompt: 'historical prompt', seed: 42, size: '2048x2048' };
+      const { result } = renderHook(() => useImageStore());
+      act(() => {
+        useImageStore.setState({
+          generationBatchesMap: {
+            'active-topic-id': [
+              {
+                ...useImageStore.getState().generationBatchesMap['active-topic-id'][0],
+                config,
+                model: 'gpt-image-2',
+                provider: 'openaicompatible',
+              },
+            ],
+          },
+          refreshGenerationBatches: vi.fn().mockResolvedValue(undefined),
+          removeGenerationBatch: vi.fn().mockResolvedValue(undefined),
+        });
+      });
+
+      await act(async () => {
+        await result.current.recreateImage('batch-id');
+      });
+
+      expect(mockImageService.createImage).toHaveBeenCalledWith(
+        {
+          generationTopicId: 'active-topic-id',
+          imageNum: 4,
+          model: 'gpt-image-2',
+          params: config,
+          provider: 'openaiimage',
+          sourceGenerationBatchId: 'batch-id',
+        },
+        expect.any(AbortSignal),
+      );
+      expect(useImageStore.getState().generationBatchesMap['active-topic-id'][0]).toMatchObject({
+        model: 'gpt-image-2',
+        provider: 'openaicompatible',
+      });
+    });
+
     it('rejects recreation while the active account has an ownership failure', async () => {
       const mockRemoveGenerationBatch = vi.fn();
       const { result } = renderHook(() => useImageStore());

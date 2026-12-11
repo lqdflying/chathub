@@ -15,6 +15,7 @@
 const PROVIDER_ICON_MAP: Record<string, string> = {
   anthropiccompatible: 'anthropic',
   openaicompatible: 'openai',
+  openaiimage: 'openai',
 };
 
 export type ProviderLogoVariant = 'avatar' | 'mono';

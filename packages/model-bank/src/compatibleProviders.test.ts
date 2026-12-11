@@ -3,11 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { findRetiredModelCard } from './aiModels';
 import anthropicChatModels from './aiModels/anthropic';
 import anthropiccompatible from './aiModels/anthropiccompatible';
-import openaiChatModels, { gptImage1ParamsSchema } from './aiModels/openai';
-import openaicompatible, {
-  GPT_IMAGE_2_SIZE_PRESETS,
-  gptImage2CompatibleParamsSchema,
-} from './aiModels/openaicompatible';
+import { openaiChatModels } from './aiModels/openai';
+import openaicompatible from './aiModels/openaicompatible';
 
 describe('compatible provider fixed model lists', () => {
   it.each(['gpt-6-astra', 'gpt-5.6-sol', 'gpt-5.5'])(
@@ -34,7 +31,7 @@ describe('compatible provider fixed model lists', () => {
     expect(findRetiredModelCard('gpt-6.1-sol', 'openaicompatible')).toBeUndefined();
   });
 
-  it('locks OpenAI Compatible to GPT-6.2 Astra, GPT-6.1 Sol, and GPT Image 2', () => {
+  it('locks OpenAI Compatible to GPT-6.2 Astra and GPT-6.1 Sol', () => {
     const sourceGpt62Astra = openaiChatModels.find((model) => model.id === 'gpt-6.2-astra');
     const sourceGpt61Sol = openaiChatModels.find((model) => model.id === 'gpt-6.1-sol');
     expect(sourceGpt62Astra).toMatchObject({
@@ -88,11 +85,7 @@ describe('compatible provider fixed model lists', () => {
         searchImpl: 'params',
       },
     });
-    expect(openaicompatible.map((model) => model.id)).toEqual([
-      'gpt-6.2-astra',
-      'gpt-6.1-sol',
-      'gpt-image-2',
-    ]);
+    expect(openaicompatible.map((model) => model.id)).toEqual(['gpt-6.2-astra', 'gpt-6.1-sol']);
 
     for (const modelId of ['gpt-6.2-astra', 'gpt-6.1-sol']) {
       const compatibleModel = openaicompatible.find((model) => model.id === modelId);
@@ -111,32 +104,6 @@ describe('compatible provider fixed model lists', () => {
       });
       expect(compatibleModel?.settings).not.toHaveProperty('searchProvider');
     }
-
-    expect(openaicompatible.find((model) => model.id === 'gpt-image-2')).toMatchObject({
-      enabled: true,
-      parameters: gptImage2CompatibleParamsSchema,
-      resolutions: [...GPT_IMAGE_2_SIZE_PRESETS],
-      type: 'image',
-    });
-    expect(gptImage2CompatibleParamsSchema.size).toEqual({
-      custom: {
-        experimentalPixelThreshold: 3_686_400,
-        maxAspectRatio: 3,
-        maxEdge: 3840,
-        maxPixels: 8_294_400,
-        minPixels: 655_360,
-        step: 16,
-      },
-      default: 'auto',
-      enum: [...GPT_IMAGE_2_SIZE_PRESETS],
-      groups: [
-        { key: 'standard', values: ['1024x1024', '1536x1024', '1024x1536'] },
-        { key: '2k', values: ['2560x1440', '1440x2560'] },
-        { key: '4k', values: ['3840x2160', '2160x3840'] },
-      ],
-    });
-    expect(gptImage2CompatibleParamsSchema).not.toBe(gptImage1ParamsSchema);
-    expect(gptImage2CompatibleParamsSchema.size).not.toEqual(gptImage1ParamsSchema.size);
   });
 
   it('locks Anthropic Compatible to Claude Sonnet 5.5 and Claude Opus 5.5', () => {

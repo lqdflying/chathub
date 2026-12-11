@@ -1,9 +1,5 @@
-import type { AIChatModelCard, AIImageModelCard } from '../types/aiModel';
-import {
-  GPT_IMAGE_2_SIZE_PRESETS,
-  gptImage2CompatibleParamsSchema,
-  openaiChatModels,
-} from './openai';
+import { AIChatModelCard } from '../types/aiModel';
+import { openaiChatModels } from './openai';
 
 export { GPT_IMAGE_2_SIZE_PRESETS, gptImage2CompatibleParamsSchema } from './openai';
 
@@ -33,19 +29,6 @@ const toCompatibleChatModel = (modelId: string): AIChatModelCard => {
 export const openaicompatibleRetiredChatModels: AIChatModelCard[] =
   retiredCompatibleChatModelIds.map(toCompatibleChatModel);
 
-const openaicompatibleModels: Array<AIChatModelCard | AIImageModelCard> = [
-  ...compatibleChatModelIds.map(toCompatibleChatModel),
-  {
-    description:
-      'OpenAI-compatible image generation model for gateways exposing GPT Image 2 through the Images API.',
-    displayName: 'GPT Image 2',
-    enabled: true,
-    id: 'gpt-image-2',
-    parameters: gptImage2CompatibleParamsSchema,
-    releasedAt: '2026-04-21',
-    resolutions: [...GPT_IMAGE_2_SIZE_PRESETS],
-    type: 'image',
-  },
-];
+const openaicompatibleModels: AIChatModelCard[] = compatibleChatModelIds.map(toCompatibleChatModel);
 
 export default openaicompatibleModels;

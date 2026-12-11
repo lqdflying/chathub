@@ -125,8 +125,11 @@
   "openai": {
     "description": "OpenAI is a global leader in artificial intelligence research, with models like the GPT series pushing the frontiers of natural language processing. OpenAI is committed to transforming multiple industries through innovative and efficient AI solutions. Their products demonstrate significant performance and cost-effectiveness, widely used in research, business, and innovative applications."
   },
+  "openaiimage": {
+    "description": "Managed OpenAI image generation through the Images API, with the fixed GPT Image 2 catalog and server-configured credentials."
+  },
   "openaicompatible": {
-    "description": "Connect to any HTTP API that implements the OpenAI Chat Completions format. Configure your gateway base URL, API key, and model names (or fetch models when supported)."
+    "description": "Connect to an OpenAI Chat Completions-compatible gateway with ChatHub's fixed chat-only catalog: gpt-6.2-astra and gpt-6.1-sol. Configure the gateway URL and API key; image generation uses the separate OpenAI Image provider."
   },
   "openrouter": {
     "description": "OpenRouter is a service platform providing access to various cutting-edge large model interfaces, supporting OpenAI, Anthropic, LLaMA, and more, suitable for diverse development and application needs. Users can flexibly choose the optimal model and pricing based on their requirements, enhancing the AI experience."

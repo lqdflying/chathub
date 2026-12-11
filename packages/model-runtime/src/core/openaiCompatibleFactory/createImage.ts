@@ -4,6 +4,7 @@ import createDebug from 'debug';
 import {
   RuntimeImageGenParamsValue,
   gptImage2CompatibleParamsSchema,
+  isGptImage2SizeSelection,
   validateImageSize,
 } from 'model-bank';
 import OpenAI from 'openai';
@@ -51,15 +52,8 @@ async function generateByImageMode(
 
   log('Creating image with model: %s and params: %O', model, params);
 
-  if (
-    provider === 'openaicompatible' &&
-    model === 'gpt-image-2' &&
-    params.size !== undefined
-  ) {
-    const validationResult = validateImageSize(
-      gptImage2CompatibleParamsSchema.size,
-      params.size,
-    );
+  if (isGptImage2SizeSelection(provider, model) && params.size !== undefined) {
+    const validationResult = validateImageSize(gptImage2CompatibleParamsSchema.size, params.size);
     if (!validationResult.valid) {
       throw new Error(`Invalid GPT Image 2 size: ${validationResult.error}`);
     }

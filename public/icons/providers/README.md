@@ -9,7 +9,7 @@ rounded-square webp). Avatar files come from `@lobehub/icons-static-avatar` (MIT
 | `mimo.svg` | `@lobehub/icons-static-svg` → `icons/xiaomimimo.svg`. Kept as source; UI mono uses inline `XiaomiMiMoMono` so `currentColor` works in dark mode |
 | `mimo.png` | `@lobehub/icons-static-png` → `light/xiaomimimo.png` |
 | `mimo-avatar.webp` | `@lobehub/icons-static-avatar` → `avatars/xiaomimimo.webp` |
-| `openai-avatar.webp` | `avatars/openai.webp` (also used by `openaicompatible`) |
+| `openai-avatar.webp` | `avatars/openai.webp` (also used by `openaicompatible` and `openaiimage`) |
 | `azure-avatar.webp` | `avatars/azure.webp` |
 | `azureai-avatar.webp` | `avatars/azureai.webp` |
 | `anthropic-avatar.webp` | `avatars/anthropic.webp` (also used by `anthropiccompatible`) |

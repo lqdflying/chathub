@@ -12,6 +12,7 @@ import { default as mimo } from './mimo';
 import { default as minimax } from './minimax';
 import { default as moonshot } from './moonshot';
 import { default as openai } from './openai';
+import { default as openaiimage } from './openaiimage';
 import { default as openaicompatible, openaicompatibleRetiredChatModels } from './openaicompatible';
 import { default as stepfun } from './stepfun';
 import { default as xai } from './xai';
@@ -48,6 +49,7 @@ export const LOBE_DEFAULT_MODEL_LIST = buildDefaultModelList({
   moonshot,
   openai,
   openaicompatible,
+  openaiimage,
   stepfun,
   xai,
   zhipu,
@@ -91,9 +93,19 @@ export { default as mimo } from './mimo';
 export { default as minimax } from './minimax';
 export { default as moonshot } from './moonshot';
 export { default as openai } from './openai';
-export { gptImage1ParamsSchema, openaiChatModels } from './openai';
+export {
+  GPT_IMAGE_2_SIZE_PRESETS,
+  gptImage1ParamsSchema,
+  gptImage2CompatibleParamsSchema,
+  openaiChatModels,
+} from './openai';
 export { default as openaicompatible, openaicompatibleRetiredChatModels } from './openaicompatible';
-export { GPT_IMAGE_2_SIZE_PRESETS, gptImage2CompatibleParamsSchema } from './openaicompatible';
+export {
+  isGptImage2SizeSelection,
+  isLegacyOpenAIImageSelection,
+  normalizeOpenAIImageSelection,
+  default as openaiimage,
+} from './openaiimage';
 export { default as stepfun } from './stepfun';
 export { default as xai } from './xai';
 export { default as zhipu } from './zhipu';

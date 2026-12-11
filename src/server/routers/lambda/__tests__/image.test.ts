@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { enableAuth } from '@/const/auth';
 import { getServerDB } from '@/database/core/db-adaptor';
@@ -18,6 +18,14 @@ import { FileService } from '@/server/services/file';
 import { FileSource } from '@/types/files';
 
 import { imageRouter } from '../image';
+
+const { managedKey } = vi.hoisted(() => ({
+  managedKey: { value: 'managed-key' as string | undefined },
+}));
+
+vi.mock('@/envs/llm', () => ({
+  getLLMConfig: () => ({ OPENAIIMAGE_API_KEY: managedKey.value }),
+}));
 
 vi.mock('@/config/db', () => ({
   serverDBEnv: {
@@ -88,6 +96,98 @@ const gptImage2CompatibleInput = {
 };
 
 describe('imageRouter', () => {
+  beforeEach(() => {
+    managedKey.value = 'managed-key';
+  });
+
+  it.each(['workspace', 'chat'] as const)(
+    'fails %s requests before task insertion when the managed key is missing',
+    async (kind) => {
+      managedKey.value = undefined;
+      const serverDB = { transaction: vi.fn() };
+      vi.mocked(getServerDB).mockResolvedValue(serverDB as never);
+      const caller = createCallerFactory(imageRouter)({
+        authorizationHeader: 'test-authorization',
+        userId: 'account-a',
+      } as never);
+
+      const request =
+        kind === 'workspace'
+          ? caller.createImage({ ...gptImage2CompatibleInput })
+          : caller.createChatImage({
+              correlation: { index: 0, messageId: 'message-1' },
+              model: 'gpt-image-2',
+              params: { prompt: 'p' },
+              provider: 'openaicompatible',
+              taskId: '11111111-1111-4111-8111-111111111111',
+            });
+
+      await expect(request).rejects.toThrow('Set OPENAIIMAGE_API_KEY');
+      expect(serverDB.transaction).not.toHaveBeenCalled();
+      expect(createAsyncCaller).not.toHaveBeenCalled();
+    },
+  );
+
+  it('normalizes a direct legacy workspace request before persistence and dispatch', async () => {
+    const batchValues = vi.fn().mockReturnValue({
+      returning: vi.fn().mockResolvedValue([{ id: 'batch-id' }]),
+    });
+    const generationValues = vi.fn().mockReturnValue({
+      returning: vi.fn().mockResolvedValue([{ id: 'generation-id' }]),
+    });
+    const taskValues = vi.fn().mockReturnValue({
+      returning: vi.fn().mockResolvedValue([{ id: 'task-id' }]),
+    });
+    const transaction = {
+      insert: vi
+        .fn()
+        .mockReturnValueOnce({ values: batchValues })
+        .mockReturnValueOnce({ values: generationValues })
+        .mockReturnValueOnce({ values: taskValues }),
+      select: vi.fn().mockReturnValue({
+        for: vi.fn().mockResolvedValue([{ id: 'topic-id' }]),
+        from: vi.fn().mockReturnThis(),
+        limit: vi.fn().mockReturnThis(),
+        where: vi.fn().mockReturnThis(),
+      }),
+      update: vi.fn().mockReturnValue({
+        set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
+      }),
+    };
+    const serverDB = {
+      query: {},
+      transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) =>
+        callback(transaction),
+      ),
+    };
+    const dispatchCreateImage = vi.fn().mockResolvedValue({ success: true });
+    vi.mocked(getServerDB).mockResolvedValue(serverDB as never);
+    vi.mocked(createAsyncCaller).mockResolvedValue({
+      image: { createImage: dispatchCreateImage },
+    } as never);
+    const caller = createCallerFactory(imageRouter)({
+      authorizationHeader: 'test-authorization',
+      userId: 'account-a',
+    } as never);
+
+    await caller.createImage({
+      ...gptImage2CompatibleInput,
+      imageNum: 1,
+      params: { prompt: 'p', size: '2048x2048' },
+    });
+
+    expect(batchValues).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'gpt-image-2', provider: 'openaiimage' }),
+    );
+    expect(dispatchCreateImage).toHaveBeenCalledWith({
+      generationId: 'generation-id',
+      model: 'gpt-image-2',
+      params: expect.objectContaining({ size: '2048x2048' }),
+      provider: 'openaiimage',
+      taskId: 'task-id',
+    });
+  });
+
   it('normalizes app-proxy and storage references before dispatch', async () => {
     const appProxyReference =
       'https://chat.example.com/webapi/files/references/nested%20folder/single.png';
@@ -804,9 +904,37 @@ describe('imageRouter', () => {
       );
     });
 
+    it.each(['auto', '1024x1024', '2048x2048'])('accepts managed GPT Image 2 size %s', (size) => {
+      const result = createImageInputSchema.parse({
+        ...gptImage2CompatibleInput,
+        params: { ...gptImage2CompatibleInput.params, size },
+        provider: 'openaiimage',
+      });
+
+      expect(result.params.size).toBe(size);
+    });
+
+    it('rejects an invalid managed GPT Image 2 size', () => {
+      const result = createImageInputSchema.safeParse({
+        ...gptImage2CompatibleInput,
+        params: { ...gptImage2CompatibleInput.params, size: '1025x1024' },
+        provider: 'openaiimage',
+      });
+
+      expect(result.success).toBe(false);
+      if (result.success) return;
+      expect(result.error.issues).toContainEqual(
+        expect.objectContaining({
+          message: 'Invalid GPT Image 2 size: multiple',
+          path: ['params', 'size'],
+        }),
+      );
+    });
+
     it.each([
       ['openai', 'gpt-image-2'],
       ['openaicompatible', 'gpt-image-1'],
+      ['openaicompatible', 'gpt-image-2-preview'],
     ])('does not apply the custom contract to %s/%s', (provider, model) => {
       const result = createImageInputSchema.parse({
         ...validInput,
@@ -1048,7 +1176,7 @@ describe('imageRouter', () => {
         },
         model: 'gpt-image-2',
         params: { prompt: 'a rain-washed street at night' },
-        provider: 'openaicompatible',
+        provider: 'openaiimage',
         taskId: CHAT_TASK_ID,
       });
     });
@@ -1062,7 +1190,7 @@ describe('imageRouter', () => {
         correlation: CHAT_CORRELATION,
         model: 'gpt-image-2',
         params: { prompt: 'p' },
-        provider: 'openaicompatible',
+        provider: 'openaiimage',
         taskId: CHAT_TASK_ID,
       });
 
@@ -1095,7 +1223,7 @@ describe('imageRouter', () => {
         correlation: CHAT_CORRELATION,
         model: 'gpt-image-2',
         params: { prompt: 'p' },
-        provider: 'openaicompatible',
+        provider: 'openaiimage',
         spanId,
         taskId: CHAT_TASK_ID,
       });
@@ -1120,7 +1248,7 @@ describe('imageRouter', () => {
         correlation: CHAT_CORRELATION,
         model: 'gpt-image-2',
         params: { prompt: 'p' },
-        provider: 'openaicompatible',
+        provider: 'openaiimage',
         spanId: 'not-a-span',
         taskId: CHAT_TASK_ID,
       });
@@ -1143,7 +1271,7 @@ describe('imageRouter', () => {
           correlation: CHAT_CORRELATION,
           model: 'gpt-image-2',
           params: { prompt: 'p' },
-          provider: 'openaicompatible',
+          provider: 'openaiimage',
           taskId: CHAT_TASK_ID,
         }),
       ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
@@ -1169,7 +1297,7 @@ describe('imageRouter', () => {
           correlation: CHAT_CORRELATION,
           model: 'gpt-image-2',
           params: { prompt: 'p' },
-          provider: 'openaicompatible',
+          provider: 'openaiimage',
           spanId,
           taskId: CHAT_TASK_ID,
         }),
@@ -1204,7 +1332,7 @@ describe('imageRouter', () => {
         correlation: CHAT_CORRELATION,
         model: 'gpt-image-2',
         params: { prompt: 'p' },
-        provider: 'openaicompatible',
+        provider: 'openaiimage',
         taskId: CHAT_TASK_ID,
       });
       rejectDispatch(new Error('dispatch failed'));
@@ -1222,7 +1350,7 @@ describe('imageRouter', () => {
       const base = {
         model: 'gpt-image-2',
         params: { prompt: 'p' },
-        provider: 'openaicompatible',
+        provider: 'openaiimage',
       };
 
       // taskId without correlation
@@ -1270,7 +1398,7 @@ describe('imageRouter', () => {
             correlation: CHAT_CORRELATION,
             model: 'gpt-image-2',
             params: { prompt: 'p' },
-            provider: 'openaicompatible',
+            provider: 'openaiimage',
             taskId: CHAT_TASK_ID,
           }),
         ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
@@ -1297,7 +1425,7 @@ describe('imageRouter', () => {
         correlation: CHAT_CORRELATION,
         model: 'gpt-image-2',
         params: { prompt: 'p' },
-        provider: 'openaicompatible',
+        provider: 'openaiimage',
         taskId: CHAT_TASK_ID,
       });
       commitDeletion();
@@ -1317,7 +1445,7 @@ describe('imageRouter', () => {
         correlation: CHAT_CORRELATION,
         model: 'gpt-image-2',
         params: { prompt: 'p' },
-        provider: 'openaicompatible',
+        provider: 'openaiimage',
         taskId: CHAT_TASK_ID,
       });
 
@@ -1338,7 +1466,7 @@ describe('imageRouter', () => {
           correlation: CHAT_CORRELATION,
           model: 'gpt-image-2',
           params: { prompt: 'p' },
-          provider: 'openaicompatible',
+          provider: 'openaiimage',
           taskId: CHAT_TASK_ID,
         }),
       ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
@@ -1367,7 +1495,7 @@ describe('imageRouter', () => {
           correlation: CHAT_CORRELATION,
           model: 'gpt-image-2',
           params: { prompt: 'p' },
-          provider: 'openaicompatible',
+          provider: 'openaiimage',
           taskId: VICTIM_TASK_ID,
         }),
       ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
@@ -1406,7 +1534,7 @@ describe('imageRouter', () => {
             correlation: correlations[i]!,
             model: 'gpt-image-2',
             params: { prompt: 'p' },
-            provider: 'openaicompatible',
+            provider: 'openaiimage',
             taskId: taskIds[i]!,
           }),
         ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
@@ -1429,7 +1557,7 @@ describe('imageRouter', () => {
           correlation: CHAT_CORRELATION,
           model: 'gpt-image-2',
           params: { prompt: 'p' },
-          provider: 'openaicompatible',
+          provider: 'openaiimage',
           taskId: ATTEMPT_1_TASK_ID,
         }),
       ).resolves.toEqual({ taskId: ATTEMPT_1_TASK_ID });
@@ -1457,7 +1585,7 @@ describe('imageRouter', () => {
           correlation: CHAT_CORRELATION,
           model: 'gpt-image-2',
           params: { prompt: 'p' },
-          provider: 'openaicompatible',
+          provider: 'openaiimage',
           taskId: CHAT_TASK_ID,
         }),
       ).resolves.toEqual({ taskId: CHAT_TASK_ID });
@@ -1499,7 +1627,7 @@ describe('imageRouter', () => {
             correlation: CHAT_CORRELATION,
             model: 'gpt-image-2',
             params: { prompt: 'p' },
-            provider: 'openaicompatible',
+            provider: 'openaiimage',
             taskId,
           }),
         ).resolves.toEqual({ taskId });
@@ -1536,7 +1664,7 @@ describe('imageRouter', () => {
           correlation: CHAT_CORRELATION,
           model: 'gpt-image-2',
           params: { prompt: 'p' },
-          provider: 'openaicompatible',
+          provider: 'openaiimage',
           taskId: CHAT_TASK_ID,
         }),
       ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
@@ -1571,7 +1699,7 @@ describe('imageRouter', () => {
           correlation: CHAT_CORRELATION,
           model: 'gpt-image-2',
           params: { prompt: 'p' },
-          provider: 'openaicompatible',
+          provider: 'openaiimage',
           taskId: CHAT_TASK_ID,
         }),
       ).resolves.toEqual({ taskId: CHAT_TASK_ID });
@@ -1606,7 +1734,7 @@ describe('imageRouter', () => {
           correlation: CHAT_CORRELATION,
           model: 'gpt-image-2',
           params: { prompt: 'p' },
-          provider: 'openaicompatible',
+          provider: 'openaiimage',
           taskId: CHAT_TASK_ID,
         }),
       ).rejects.toMatchObject({ code: 'CONFLICT' });

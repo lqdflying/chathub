@@ -11,6 +11,7 @@ import {
   RuntimeImageGenParamsKeys,
   RuntimeImageGenParamsValue,
   extractDefaultValues,
+  normalizeOpenAIImageSelection,
   validateImageSize,
 } from 'model-bank';
 import { StateCreator } from 'zustand/vanilla';
@@ -434,7 +435,13 @@ export const createGenerationConfigSlice: StateCreator<
     saveImagePreferences(model, provider, imageNum, parameters, parametersSchema);
   },
 
-  reuseSettings: (model: string, provider: string, settings: Partial<RuntimeImageGenParams>) => {
+  reuseSettings: (
+    inputModel: string,
+    inputProvider: string,
+    settings: Partial<RuntimeImageGenParams>,
+  ) => {
+    const { model, provider } = normalizeOpenAIImageSelection(inputProvider, inputModel);
+
     // the batch's model/provider may have been removed or disabled since the
     // batch ran — getModelAndDefaults would throw and crash the workspace
     if (!isImageModelConfigUsable(model, provider)) return false;

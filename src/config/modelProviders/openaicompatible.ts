@@ -35,7 +35,7 @@ const OpenAICompatible: ModelProviderCard = {
   ],
   checkModel: 'gpt-6.1-sol',
   description:
-    'Connect to services that expose an OpenAI-compatible API. Uses a fixed GPT model list for chat and image generation.',
+    'Connect to services that expose an OpenAI-compatible API. Uses a fixed GPT model list for chat.',
   disableBrowserRequest: true,
   id: ModelProvider.OpenAICompatible,
   modelList: { showModelFetcher: false },

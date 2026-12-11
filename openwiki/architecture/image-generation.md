@@ -233,6 +233,14 @@ System Assistant, MCP, and Storage so account-owned mutations cannot silently
 no-op or report success before ownership is verified. Account-independent
 pages such as About and desktop Proxy remain usable.
 
+### Provider ownership and legacy normalization
+
+Image generation defaults to native OpenAI (`DEFAULT_AI_IMAGE_PROVIDER = ModelProvider.OpenAI`). The opt-in `openaiimage` provider is operator-managed: its fixed catalog contains only `gpt-image-2`, its credential fields are hidden, and browser requests are disabled. Credentials come only from `OPENAIIMAGE_API_KEY` and optional `OPENAIIMAGE_PROXY_URL`; there is no native OpenAI or compatible-gateway fallback. `openaicompatible` is chat-only and owns no image model.
+
+`normalizeOpenAIImageSelection` rewrites exactly `openaicompatible` / `gpt-image-2` to `openaiimage` / `gpt-image-2`; every other pair passes through unchanged. The helper runs during image-preference initialization and revalidation, `reuseSettings`, failed-batch Regenerate, direct request validation, async dispatch, and chat-image snapshot resolution. Mutable preferences normalize at read time. Historical generation rows and immutable records are not rewritten, but a historical Regenerate or chat Retry resolves the legacy tuple to OpenAI Image before resubmission.
+
+If OpenAI Image is unavailable, client initialization uses the existing fallback and restores the remembered choice when the provider returns. Server-side snapshots and direct requests fail clearly instead. `assertOpenAIImageConfig` requires the managed provider, exact `gpt-image-2` model, and a non-empty `OPENAIIMAGE_API_KEY` before workspace batch/task insertion or chat task creation, so a missing managed key cannot create a billable task.
+
 ### Image Settings scroll layout
 
 Every configuration control is a normal-flow child of the same scroll
@@ -484,7 +492,7 @@ validates size against the active model schema.
 
 ### GPT Image 2 size contract
 
-The `openaicompatible` `gpt-image-2` card has a dedicated size schema. It keeps
+The `openaiimage` `gpt-image-2` card has a dedicated size schema. It keeps
 `auto` and the standard `1024x1024`, `1536x1024`, and `1024x1536` presets, and
 adds `2560x1440` / `1440x2560` QHD presets plus `3840x2160` / `2160x3840` UHD
 presets. Other providers and image models retain their existing fixed-enum,
@@ -512,15 +520,17 @@ DB-backed account preferences and guest browser state. Valid custom strings
 therefore persist and restore like presets; malformed, stale, or out-of-range
 values fall back to the model's `auto` default.
 
-The public `image.createImage` input schema applies the contract only when
-`provider === 'openaicompatible'` and `model === 'gpt-image-2'`. Omitting
-`params.size` remains valid and uses the provider default. The OpenAI-compatible
-runtime repeats the same scoped validation before invoking the client, removes
-`auto` from the upstream request, forwards valid preset and custom strings
-unchanged to both generation and edit calls, and rejects invalid values before
-any provider request or reference-image download. The database schema is
-unchanged because image preferences and generation configurations already
-store `size` as a string.
+The public `image.createImage` input schema uses the shared
+`isGptImage2SizeSelection` predicate. It covers only managed `openaiimage` /
+`gpt-image-2` and the exact legacy `openaicompatible` / `gpt-image-2` tuple.
+Native OpenAI and Azure retain their separate validation behavior. Omitting
+`params.size` remains valid and uses the provider default. The shared
+OpenAI-compatible factory repeats the same scoped validation before invoking
+the client, removes `auto` from the upstream request, forwards valid preset and
+custom strings unchanged to both generation and edit calls, and rejects invalid
+values before any provider request or reference-image download. The database
+schema is unchanged because image preferences and generation configurations
+already store `size` as a string.
 
 The limits and curated presets follow the OpenAI
 [Image generation guide](https://developers.openai.com/api/docs/guides/image-generation),
@@ -595,7 +605,9 @@ motion.
 - an integer image count from 1 through 50
 - the existing runtime parameter object
 
-The route shape and database schema are unchanged. The mutation converts
+The route shape and database schema are unchanged. `assertOpenAIImageConfig`
+normalizes the exact legacy selection and checks the managed key before any
+workspace generation or chat-image task row is inserted. The mutation converts
 reference-image URLs to object-storage keys, rejects a configuration that would
 persist a full URL, and creates the generation batch, generation rows, and
 asynchronous task rows in one database transaction. It then dispatches the
@@ -657,8 +669,9 @@ which keeps parsing stack usage independent of image size. A completed
 `transform_settled` event identifies a local decode or image-processing failure,
 not an upstream generation failure.
 
-OpenAI-compatible image responses are normalized defensively after the provider
-returns. Some compatible endpoints report the top-level input, output, and total
+Image responses from the shared OpenAI Images API runtime are normalized
+defensively after the provider returns. Some compatible endpoints report the
+top-level input, output, and total
 token counters but omit `input_tokens_details` or one of its text/image modality
 counters. ChatHub preserves every reported total and explicit zero. When
 `image_tokens` is present but `text_tokens` is absent, text input is derived as
@@ -701,10 +714,12 @@ Failed-output recreation is replacement-first:
    `AbortController`. A second request for the same batch is ignored, while
    other failed batches remain independently actionable.
 3. Submit one replacement batch with `imageNum` equal to the failed count and
-   reuse the original provider, model, prompt, reference images, and runtime
-   configuration. The request includes `sourceGenerationBatchId`; the lambda
-   accepts it only when the source batch belongs to the current user and
-   generation topic, then reloads the raw stored `imageUrl` and `imageUrls`.
+   reuse the original prompt, reference images, and runtime configuration. The
+   exact legacy `openaicompatible` / `gpt-image-2` tuple resolves to
+   `openaiimage` / `gpt-image-2`; all other provider/model pairs stay unchanged.
+   The request includes `sourceGenerationBatchId`; the lambda accepts it only
+   when the source batch belongs to the current user and generation topic, then
+   reloads the raw stored `imageUrl` and `imageUrls`.
    Client feed URLs are not trusted as retry provenance because feed construction
    expands stored keys into access URLs.
 
@@ -818,12 +833,14 @@ The built-in chat **Image** tool (`lobe-image-designer`) shares the workspace's 
   (`src/store/chat/slices/builtinTool/actions/dalle.ts`) reads the image store's
   `generationConfig` (`provider`/`model`/`parameters`). It only trusts the store
   once `isInit` is true, so it never bills the hard-coded initial default
-  (`openai`/`gpt-image-1`); the owner-aware hydration (`useFetchAiImageConfig`) is
+  (`openai`/`gpt-image-2`); the owner-aware hydration (`useFetchAiImageConfig`) is
   mounted globally in `StoreInitialization` so the config is populated even when
-  the user never opened `/image`. If the stored model isn't enabled it falls back
-  to the first usable `enabledImageModelList` entry; if none, it surfaces a
-  no-model error. Per-generation fields (`prompt`, `imageUrl`, `imageUrls`) are
-  stripped so the tool is always text-only.
+  the user never opened `/image`. Preference loading normalizes the exact legacy
+  `openaicompatible` / `gpt-image-2` selection to `openaiimage` / `gpt-image-2`.
+  If the stored model isn't enabled it falls back to the first usable
+  `enabledImageModelList` entry; if none, it surfaces a no-model error.
+  Per-generation fields (`prompt`, `imageUrl`, `imageUrls`) are stripped so the
+  tool is always text-only.
 - **Browser fallback generation — async task + polling (same pattern as the workspace).**
   Generation can take 30–60 s (e.g. 4K `gpt-image-2`), so the chat tool never
   holds a synchronous request open: `imageGenerationService.createChatImageTask`

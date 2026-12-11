@@ -10,7 +10,7 @@ const detailDir = dirname(fileURLToPath(import.meta.url));
 const SPECIAL_CASED_DETAIL_IDS = ['openai', 'azure', 'azureai', 'anthropiccompatible'] as const;
 
 describe('provider settings detail shell', () => {
-  it('keeps Connectivity Check on for every builtin provider', () => {
+  it('keeps Connectivity Check on for chat providers', () => {
     expect(DEFAULT_MODEL_PROVIDER_LIST.map((provider) => provider.id)).toEqual([
       'openai',
       'azure',
@@ -23,12 +23,17 @@ describe('provider settings detail shell', () => {
       'minimax',
       'moonshot',
       'openaicompatible',
+      'openaiimage',
       'stepfun',
       'xai',
       'zhipu',
     ]);
 
     for (const provider of DEFAULT_MODEL_PROVIDER_LIST) {
+      if (provider.id === 'openaiimage') {
+        expect(provider.settings?.showChecker).toBe(false);
+        continue;
+      }
       expect(provider.settings?.showChecker ?? true, provider.id).toBe(true);
     }
   });
@@ -119,7 +124,9 @@ describe('provider settings detail shell', () => {
     expect(form).toContain('.${prefixCls}-form-item-row > .${prefixCls}-form-item-label');
     expect(form).toContain('.${prefixCls}-row > .${prefixCls}-form-item-control');
     expect(form).toContain('.${prefixCls}-form-item-row > .${prefixCls}-form-item-control');
-    expect(form).toContain("style={{ maxWidth: '100%', minWidth: 0, width: '100%' }}>{extra}</Flexbox>");
+    expect(form).toContain(
+      "style={{ maxWidth: '100%', minWidth: 0, width: '100%' }}>{extra}</Flexbox>",
+    );
     expect(form).toContain('resolveProviderTitleHelpUrl');
     expect(form).toContain('titleHelpUrl');
     expect(form).not.toContain('BASE_PROVIDER_DOC_URL');
@@ -135,16 +142,15 @@ describe('provider settings detail shell', () => {
       ),
       'utf8',
     );
-    expect(checkerRow).toContain('minmax(${CHECKER_SELECT_MIN}, 1fr) minmax(${CHECKER_BUTTON_MIN}, max-content)');
+    expect(checkerRow).toContain(
+      'minmax(${CHECKER_SELECT_MIN}, 1fr) minmax(${CHECKER_BUTTON_MIN}, max-content)',
+    );
     expect(checkerRow).toContain('container-type: inline-size');
     expect(checkerRow).toContain('@container (max-width: ${CHECKER_COMPACT_MAX})');
     expect(checkerRow).not.toContain('<Flexbox');
 
     const checker = readFileSync(
-      join(
-        root,
-        'src/app/[variants]/(main)/settings/provider/features/ProviderConfig/Checker.tsx',
-      ),
+      join(root, 'src/app/[variants]/(main)/settings/provider/features/ProviderConfig/Checker.tsx'),
       'utf8',
     );
     expect(checker).toContain('aria-label={checkLabel}');
@@ -152,4 +158,3 @@ describe('provider settings detail shell', () => {
     expect(checker).toContain('data-checker-button-icon');
   });
 });
-

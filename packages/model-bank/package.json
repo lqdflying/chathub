@@ -13,6 +13,7 @@
     "./minimax": "./src/aiModels/minimax.ts",
     "./moonshot": "./src/aiModels/moonshot.ts",
     "./openai": "./src/aiModels/openai.ts",
+    "./openaiimage": "./src/aiModels/openaiimage.ts",
     "./openaicompatible": "./src/aiModels/openaicompatible.ts",
     "./stepfun": "./src/aiModels/stepfun.ts",
     "./types": "./src/types/index.ts",

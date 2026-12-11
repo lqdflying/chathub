@@ -18,6 +18,7 @@ export const genServerLLMConfig = (specificConfig: Record<any, any>) => {
       const fixedModelList =
         providerConfig.fixedModelList ||
         provider === ModelProvider.AnthropicCompatible ||
+        provider === ModelProvider.OpenAIImage ||
         provider === ModelProvider.OpenAICompatible;
       const providerModelList = fixedModelList
         ? undefined

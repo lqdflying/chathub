@@ -2,6 +2,7 @@ import { AgentRuntimeErrorType } from '@lobechat/model-runtime';
 import type { ClientSecretPayload } from '@lobechat/types';
 import { AsyncTaskError, AsyncTaskErrorType, AsyncTaskStatus, FileSource } from '@lobechat/types';
 import type { RuntimeImageGenParams } from 'model-bank';
+import { normalizeOpenAIImageSelection } from 'model-bank';
 import { randomUUID } from 'node:crypto';
 
 import type { AsyncTaskModel } from '@/database/models/asyncTask';
@@ -174,9 +175,9 @@ export const executeChatImageGeneration = async ({
   correlation,
   fileModel,
   generationService,
-  model,
+  model: inputModel,
   params,
-  provider,
+  provider: inputProvider,
   runtimePayload,
   signal,
   taskId,
@@ -189,6 +190,7 @@ export const executeChatImageGeneration = async ({
     }
   | undefined
 > => {
+  const { model, provider } = normalizeOpenAIImageSelection(inputProvider, inputModel);
   const claimToken = randomUUID();
   const task =
     (await asyncTaskModel.claimPendingTaskWithToken(taskId, claimToken)) ??

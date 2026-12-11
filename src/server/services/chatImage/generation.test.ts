@@ -36,7 +36,7 @@ const setup = () => {
       generationService: { transformImageForGeneration, uploadImageForGeneration },
       model: 'image-model',
       params: { prompt: 'a rain-washed street' },
-      provider: 'openaicompatible',
+      provider: 'custom-provider',
       runtimePayload: { apiKey: 'test-key' },
       taskId: 'task-1',
     } as unknown as Parameters<typeof executeChatImageGeneration>[0],
@@ -88,7 +88,7 @@ describe('executeChatImageGeneration', () => {
       'task-1',
       expect.any(String),
     );
-    expect(initModelRuntimeWithUserPayload).toHaveBeenCalledWith('openaicompatible', {
+    expect(initModelRuntimeWithUserPayload).toHaveBeenCalledWith('custom-provider', {
       apiKey: 'test-key',
     });
     expect(
@@ -119,6 +119,25 @@ describe('executeChatImageGeneration', () => {
       expect.any(String),
       { status: AsyncTaskStatus.Success },
     );
+  });
+
+  it('normalizes an already-dispatched legacy Retry before initializing the runtime', async () => {
+    const { input } = setup();
+    const params = { prompt: 'historical prompt', size: '2048x2048' };
+
+    const result = await executeChatImageGeneration({
+      ...input,
+      model: 'gpt-image-2',
+      params,
+      provider: 'openaicompatible',
+    });
+
+    expect(result).toEqual({ success: true });
+    expect(initModelRuntimeWithUserPayload).toHaveBeenCalledWith(
+      'openaiimage',
+      input.runtimePayload,
+    );
+    expect(createImage).toHaveBeenCalledWith({ model: 'gpt-image-2', params });
   });
 
   it('reclaims stale claimed work with the same token and calls the provider once', async () => {

@@ -1,3 +1,4 @@
+import { normalizeOpenAIImageSelection } from 'model-bank';
 import { StateCreator } from 'zustand';
 
 import { imageService } from '@/services/image';
@@ -212,13 +213,15 @@ export const createCreateImageSlice: StateCreator<
     try {
       if (!isOperationCurrent()) return;
 
+      const { model, provider } = normalizeOpenAIImageSelection(batch.provider, batch.model);
+
       await imageService.createImage(
         {
           generationTopicId: activeGenerationTopicId,
           imageNum: failedGenerations.length,
-          model: batch.model,
+          model,
           params: batch.config as any,
-          provider: batch.provider,
+          provider,
           sourceGenerationBatchId: generationBatchId,
         },
         abortController.signal,

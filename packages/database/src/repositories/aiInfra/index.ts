@@ -59,6 +59,7 @@ const PROVIDER_SEARCH_DEFAULTS: Record<
 
 const FIXED_MODEL_LIST_PROVIDERS = new Set<string>([
   ModelProvider.AnthropicCompatible,
+  ModelProvider.OpenAIImage,
   ModelProvider.OpenAICompatible,
 ]);
 

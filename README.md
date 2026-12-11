@@ -53,6 +53,9 @@ services:
       - NEXTAUTH_URL=https://your-domain.com
       # LLM API keys — see Model Providers in the wiki
       # OPENAI_API_KEY=...
+      # Managed OpenAI Image (fixed gpt-image-2 catalog, server-only key):
+      # OPENAIIMAGE_API_KEY=...
+      # OPENAIIMAGE_PROXY_URL=https://api.openai.com/v1
       # ANTHROPIC_API_KEY=...
       # OPENAICOMPATIBLE_API_KEY=...
       # OPENAICOMPATIBLE_PROXY_URL=https://your-host/v1
@@ -111,6 +114,7 @@ Combine with OAuth: `NEXT_AUTH_SSO_PROVIDERS=credentials,github`. Details: [Auth
 | Provider | Env |
 | --- | --- |
 | OpenAI (GPT) | `OPENAI_API_KEY` |
+| OpenAI Image | `OPENAIIMAGE_API_KEY` + optional `OPENAIIMAGE_PROXY_URL` (default `https://api.openai.com/v1`) |
 | Anthropic (Claude) | `ANTHROPIC_API_KEY` |
 | Google (Gemini) | `GOOGLE_API_KEY` |
 | Moonshot (Kimi) | `MOONSHOT_API_KEY` + optional `MOONSHOT_PROXY_URL` |

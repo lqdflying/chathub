@@ -14,6 +14,7 @@ vi.mock('model-bank', async (importOriginal) => {
 vi.mock('@/envs/llm', () => ({
   getLLMConfig: vi.fn(() => ({
     ENABLED_OPENAI: true,
+    ENABLED_OPENAIIMAGE: true,
     ENABLED_ANTHROPIC: false,
     ENABLED_AI21: false,
   })),
@@ -30,8 +31,15 @@ vi.mock('@/utils/server/parseModels', () => ({
 }));
 
 describe('genServerAiProvidersConfig', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
+    const { getLLMConfig } = vi.mocked(await import('@/envs/llm'));
+    getLLMConfig.mockReturnValue({
+      ENABLED_OPENAI: true,
+      ENABLED_ANTHROPIC: false,
+      ENABLED_AI21: false,
+      ENABLED_OPENAIIMAGE: true,
+    } as any);
     // Clear environment variables
     Object.keys(process.env).forEach((key) => {
       if (key.includes('MODEL_LIST')) {
@@ -150,6 +158,24 @@ describe('genServerAiProvidersConfig', () => {
     );
     expect(result.openaicompatible.enabledModels).toBeUndefined();
     expect(result.anthropiccompatible.enabledModels).toBeUndefined();
+  });
+
+  it('enables OpenAI Image from server config and ignores its model list override', async () => {
+    process.env.OPENAIIMAGE_MODEL_LIST = '+unapproved-model';
+
+    const { extractEnabledModels, transformToAiModelList } = vi.mocked(
+      await import('@/utils/server/parseModels'),
+    );
+    const result = await genServerAiProvidersConfig({});
+
+    expect(result.openaiimage.enabled).toBe(true);
+    expect(result.openaiimage.serverModelLists).toEqual([
+      expect.objectContaining({ id: 'gpt-image-2', type: 'image' }),
+    ]);
+    expect(extractEnabledModels).toHaveBeenCalledWith('openaiimage', undefined, false);
+    expect(transformToAiModelList).toHaveBeenCalledWith(
+      expect.objectContaining({ modelString: undefined, providerId: 'openaiimage' }),
+    );
   });
 
   it('should use custom modelListKey from specificConfig', async () => {

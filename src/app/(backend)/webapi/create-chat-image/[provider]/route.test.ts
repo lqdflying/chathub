@@ -38,7 +38,7 @@ describe('POST /webapi/create-chat-image/[provider]', () => {
   });
 
   const makeRequest = (headers?: Record<string, string>) =>
-    new Request('https://chathub.example/webapi/create-chat-image/openaicompatible', {
+    new Request('https://chathub.example/webapi/create-chat-image/openaiimage', {
       body: JSON.stringify({
         correlation: { index: 0, messageId: 'message-1' },
         model: 'gpt-image-2',
@@ -53,7 +53,7 @@ describe('POST /webapi/create-chat-image/[provider]', () => {
     createChatImage.mockResolvedValue({ taskId: 'task-1' });
 
     const response = await POST(makeRequest({ [LOBE_CHAT_AUTH_HEADER]: 'encoded-payload' }), {
-      params: Promise.resolve({ provider: 'openaicompatible' }),
+      params: Promise.resolve({ provider: 'openaiimage' }),
     } as any);
 
     expect(response.status).toBe(200);
@@ -66,7 +66,7 @@ describe('POST /webapi/create-chat-image/[provider]', () => {
       correlation: { index: 0, messageId: 'message-1' },
       model: 'gpt-image-2',
       params: { prompt: 'a cat' },
-      provider: 'openaicompatible',
+      provider: 'openaiimage',
       taskId: 'task-1',
     });
     expect(createChatImage).toHaveBeenCalledTimes(1);
@@ -78,7 +78,7 @@ describe('POST /webapi/create-chat-image/[provider]', () => {
     );
 
     const response = await POST(makeRequest({ [LOBE_CHAT_AUTH_HEADER]: 'encoded-payload' }), {
-      params: Promise.resolve({ provider: 'openaicompatible' }),
+      params: Promise.resolve({ provider: 'openaiimage' }),
     } as any);
 
     expect(response.ok).toBe(false);
@@ -90,7 +90,7 @@ describe('POST /webapi/create-chat-image/[provider]', () => {
     // checkAuth's dev/desktop bypass reaches the handler WITHOUT the client
     // header (the mock supplies only the decoded payload, like the bypass does)
     const response = await POST(makeRequest(), {
-      params: Promise.resolve({ provider: 'openaicompatible' }),
+      params: Promise.resolve({ provider: 'openaiimage' }),
     } as any);
 
     expect(response.status).toBe(200);
@@ -104,20 +104,17 @@ describe('POST /webapi/create-chat-image/[provider]', () => {
   it('forwards the client task id and message correlation for server-side verification', async () => {
     createChatImage.mockResolvedValue({ taskId: 'client-uuid' });
 
-    const request = new Request(
-      'https://chathub.example/webapi/create-chat-image/openaicompatible',
-      {
-        body: JSON.stringify({
-          correlation: { index: 2, messageId: 'message-1' },
-          model: 'gpt-image-2',
-          params: { prompt: 'a cat' },
-          taskId: 'client-uuid',
-        }),
-        headers: { 'content-type': 'application/json', [LOBE_CHAT_AUTH_HEADER]: 'x' },
-        method: 'POST',
-      },
-    );
-    await POST(request, { params: Promise.resolve({ provider: 'openaicompatible' }) } as any);
+    const request = new Request('https://chathub.example/webapi/create-chat-image/openaiimage', {
+      body: JSON.stringify({
+        correlation: { index: 2, messageId: 'message-1' },
+        model: 'gpt-image-2',
+        params: { prompt: 'a cat' },
+        taskId: 'client-uuid',
+      }),
+      headers: { 'content-type': 'application/json', [LOBE_CHAT_AUTH_HEADER]: 'x' },
+      method: 'POST',
+    });
+    await POST(request, { params: Promise.resolve({ provider: 'openaiimage' }) } as any);
 
     expect(createChatImage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -130,7 +127,7 @@ describe('POST /webapi/create-chat-image/[provider]', () => {
   it('forwards a validated generation spanId and drops an invalid one', async () => {
     createChatImage.mockResolvedValue({ taskId: 'task-1' });
 
-    const valid = new Request('https://chathub.example/webapi/create-chat-image/openaicompatible', {
+    const valid = new Request('https://chathub.example/webapi/create-chat-image/openaiimage', {
       body: JSON.stringify({
         correlation: { index: 0, messageId: 'message-1' },
         model: 'gpt-image-2',
@@ -141,28 +138,25 @@ describe('POST /webapi/create-chat-image/[provider]', () => {
       headers: { 'content-type': 'application/json', [LOBE_CHAT_AUTH_HEADER]: 'x' },
       method: 'POST',
     });
-    await POST(valid, { params: Promise.resolve({ provider: 'openaicompatible' }) } as any);
+    await POST(valid, { params: Promise.resolve({ provider: 'openaiimage' }) } as any);
 
     expect(createChatImage).toHaveBeenCalledWith(
       expect.objectContaining({ spanId: 'gd_0123456789abcdef' }),
     );
 
     createChatImage.mockClear();
-    const invalid = new Request(
-      'https://chathub.example/webapi/create-chat-image/openaicompatible',
-      {
-        body: JSON.stringify({
-          correlation: { index: 0, messageId: 'message-1' },
-          model: 'gpt-image-2',
-          params: { prompt: 'a cat' },
-          spanId: 'not-a-span',
-          taskId: 'task-1',
-        }),
-        headers: { 'content-type': 'application/json', [LOBE_CHAT_AUTH_HEADER]: 'x' },
-        method: 'POST',
-      },
-    );
-    await POST(invalid, { params: Promise.resolve({ provider: 'openaicompatible' }) } as any);
+    const invalid = new Request('https://chathub.example/webapi/create-chat-image/openaiimage', {
+      body: JSON.stringify({
+        correlation: { index: 0, messageId: 'message-1' },
+        model: 'gpt-image-2',
+        params: { prompt: 'a cat' },
+        spanId: 'not-a-span',
+        taskId: 'task-1',
+      }),
+      headers: { 'content-type': 'application/json', [LOBE_CHAT_AUTH_HEADER]: 'x' },
+      method: 'POST',
+    });
+    await POST(invalid, { params: Promise.resolve({ provider: 'openaiimage' }) } as any);
 
     expect(createChatImage).toHaveBeenCalledWith(
       expect.not.objectContaining({ spanId: expect.anything() }),

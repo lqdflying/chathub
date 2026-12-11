@@ -1,10 +1,17 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { AiProviderRuntimeState } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import type { EnabledAiModel, RuntimeImageGenParams } from 'model-bank';
-import { extractDefaultValues, validateImageSize } from 'model-bank';
+import {
+  ModelProvider,
+  extractDefaultValues,
+  normalizeOpenAIImageSelection,
+  validateImageSize,
+} from 'model-bank';
 
 import { UserModel } from '@/database/models/user';
 import { AiInfraRepos } from '@/database/repositories/aiInfra';
+import { getLLMConfig } from '@/envs/llm';
 import { getServerGlobalConfig } from '@/server/globalConfig';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import type { ProviderConfig } from '@/types/user/settings';
@@ -44,6 +51,26 @@ const assertImageModelAvailable = (
   }
 };
 
+export const assertOpenAIImageConfig = (provider: string, model: string) => {
+  const selection = normalizeOpenAIImageSelection(provider, model);
+  if (selection.provider !== ModelProvider.OpenAIImage) return selection;
+
+  if (selection.model !== 'gpt-image-2') {
+    throw new TRPCError({
+      code: 'PRECONDITION_FAILED',
+      message: `Invalid OpenAI Image model: "${selection.model}".`,
+    });
+  }
+  if (!getLLMConfig().OPENAIIMAGE_API_KEY?.trim()) {
+    throw new TRPCError({
+      code: 'PRECONDITION_FAILED',
+      message: 'OpenAI Image is not configured. Set OPENAIIMAGE_API_KEY to use it.',
+    });
+  }
+
+  return selection;
+};
+
 export const resolveChatImageGenerationConfig = async ({
   db,
   snapshot,
@@ -53,18 +80,19 @@ export const resolveChatImageGenerationConfig = async ({
   snapshot?: ChatImageDispatchSnapshot;
   userId: string;
 }): Promise<ChatImageGenerationConfig> => {
-  const { aiProvider } = await getServerGlobalConfig();
-  const aiInfraRepos = new AiInfraRepos(db, userId, aiProvider as Record<string, ProviderConfig>);
-  const runtimeState = await aiInfraRepos.getAiProviderRuntimeState(
-    KeyVaultsGateKeeper.getUserKeyVaults,
-  );
-
   if (snapshot) {
-    assertImageModelAvailable(runtimeState, snapshot.provider, snapshot.model);
+    const selection = assertOpenAIImageConfig(snapshot.provider, snapshot.model);
+    const { aiProvider } = await getServerGlobalConfig();
+    const aiInfraRepos = new AiInfraRepos(db, userId, aiProvider as Record<string, ProviderConfig>);
+    const runtimeState = await aiInfraRepos.getAiProviderRuntimeState(
+      KeyVaultsGateKeeper.getUserKeyVaults,
+    );
+
+    assertImageModelAvailable(runtimeState, selection.provider, selection.model);
     return {
-      model: snapshot.model,
+      model: selection.model,
       params: stripChatInputs(snapshot.parameters),
-      provider: snapshot.provider,
+      provider: selection.provider,
     };
   }
 
@@ -76,7 +104,12 @@ export const resolveChatImageGenerationConfig = async ({
     throw new Error('No image generation model is configured for this user.');
   }
 
-  const { model, provider } = imageConfig;
+  const { model, provider } = assertOpenAIImageConfig(imageConfig.provider, imageConfig.model);
+  const { aiProvider } = await getServerGlobalConfig();
+  const aiInfraRepos = new AiInfraRepos(db, userId, aiProvider as Record<string, ProviderConfig>);
+  const runtimeState = await aiInfraRepos.getAiProviderRuntimeState(
+    KeyVaultsGateKeeper.getUserKeyVaults,
+  );
   assertImageModelAvailable(runtimeState, provider, model);
   const modelCard = runtimeState.enabledAiModels.find(
     (item) => item.providerId === provider && item.id === model && item.type === 'image',

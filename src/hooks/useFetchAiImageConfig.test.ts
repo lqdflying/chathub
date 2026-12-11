@@ -216,6 +216,50 @@ describe('useFetchAiImageConfig', () => {
     };
   });
 
+  it('normalizes the exact legacy pair before initialization and revalidation without rewriting it', async () => {
+    userState.preference.imageConfig = {
+      imageNum: 8,
+      model: 'gpt-image-2',
+      provider: 'openaicompatible',
+      size: '2048x2048',
+    };
+    aiInfraState.isInitialized = true;
+    aiInfraState.enabledImageModelList = [
+      { children: [{ id: 'gpt-image-2', parameters: {} }], id: 'openaiimage' },
+    ];
+    globalState.isStatusInit = true;
+    userState.isLoaded = true;
+    userState.isUserStateInit = true;
+
+    const { rerender } = renderHook(() => useFetchAiImageConfig());
+
+    await vi.waitFor(() =>
+      expect(initializeImageConfig).toHaveBeenCalledWith(
+        'gpt-image-2',
+        'openaiimage',
+        8,
+        '2048x2048',
+        'user:user-id',
+        6,
+      ),
+    );
+    expect(userState.preference.imageConfig.provider).toBe('openaicompatible');
+    expect(updateImageConfig).not.toHaveBeenCalled();
+
+    imageState.isInit = true;
+    rerender();
+    await vi.waitFor(() =>
+      expect(revalidateImageConfig).toHaveBeenCalledWith(
+        'gpt-image-2',
+        'openaiimage',
+        8,
+        '2048x2048',
+        'user:user-id',
+        6,
+      ),
+    );
+  });
+
   it('initializes once after all preference dependencies are ready', async () => {
     const { rerender } = renderHook(() => useFetchAiImageConfig());
 

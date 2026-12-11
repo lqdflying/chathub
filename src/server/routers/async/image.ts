@@ -1,5 +1,5 @@
 import { AsyncTaskError, AsyncTaskStatus } from '@lobechat/types';
-import { RuntimeImageGenParams } from 'model-bank';
+import { RuntimeImageGenParams, normalizeOpenAIImageSelection } from 'model-bank';
 import { z } from 'zod';
 
 import { ASYNC_TASK_TIMEOUT, AsyncTaskModel } from '@/database/models/asyncTask';
@@ -102,7 +102,8 @@ export const imageRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      const { taskId, provider, model, params } = input;
+      const { model, provider } = normalizeOpenAIImageSelection(input.provider, input.model);
+      const { taskId, params } = input;
 
       return executeChatImageGeneration({
         asyncTaskModel: ctx.asyncTaskModel,
@@ -119,7 +120,8 @@ export const imageRouter = router({
     }),
 
   createImage: imageProcedure.input(createImageInputSchema).mutation(async ({ input, ctx }) => {
-    const { taskId, generationId, provider, model, params } = input;
+    const { model, provider } = normalizeOpenAIImageSelection(input.provider, input.model);
+    const { taskId, generationId, params } = input;
     const taskFields = createTaskDebugFields({ generationId, model, provider, taskId });
 
     const taskClaimed = await ctx.asyncTaskModel.claimPendingTask(taskId);
