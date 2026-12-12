@@ -32,7 +32,7 @@ const Header = () => {
 
   return (
     <Flexbox align={'center'} flex={1} gap={12} horizontal justify={'space-between'} width={'100%'}>
-      <Flexbox align={'center'} gap={4} horizontal>
+      <Flexbox align={'center'} gap={4} horizontal style={{ flex: 1, minWidth: 0 }}>
         <ActionIcon icon={ArrowLeft} onClick={() => closeArtifact()} size={'small'} />
         <Text className={cx(oneLineEllipsis)} type={'secondary'}>
           {artifactTitle}
@@ -65,6 +65,7 @@ const Header = () => {
               },
             ]}
             size={'small'}
+            style={{ flexShrink: 0 }}
             value={displayMode}
           />
         )}
