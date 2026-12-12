@@ -34,21 +34,25 @@ The **next request estimate** (`estimateContextUsageAsync` / `useEstimatedContex
 
 The top-level `Chat Instruction` is persisted inside the existing user general settings JSON and is
 composed at request time rather than copied into assistant definitions or topics.
-`src/services/chat/index.ts` trims and joins the Chat Instruction before the active assistant role
-with one blank line, then passes the effective role into `contextEngineering` for normal assistant
-requests. If an imported or custom history already begins with a system message, normal assistant
-requests prepend the composed role to that content so the provider still receives one consolidated
-initial system message. Other context-engineering callers retain the default behavior of preserving
-an existing system message unchanged.
+`src/services/chat/composeSystemRole.ts` places the static `OPERATIONAL_SYSTEM_RULES` prefix first,
+then trims and joins the Chat Instruction before the active assistant role with one blank line. The
+prefix requires live tool schemas and native JSON argument types, verification before completion
+claims, untrusted handling of retrieved/tool content, and authorized minimal side effects. The
+effective role then passes into `contextEngineering` for normal assistant requests. If an imported or
+custom history already begins with a system message, normal assistant requests prepend the composed
+role to that content so the provider still receives one consolidated initial system message. Other
+context-engineering callers retain the default behavior of preserving an existing system message
+unchanged.
 
 Group-member generation uses the same composer before adding group-member guidelines, and token
 estimation mirrors that composition so the displayed context budget includes the shared instruction.
 
-The instruction applies only to normal assistants and group members. It is deliberately excluded from
+The composed policy applies only to normal assistants and group members. It is deliberately excluded from
 group supervisor prompts, title and summary generation, translation, search-intent detection, preset
-tasks, and other internal automation. Changing the instruction changes the static system-role prefix;
-that intentionally invalidates provider prompt-cache entries for the affected assistant while keeping
-the composed prefix stable across turns until the setting changes again.
+tasks, and other internal automation. Changing the operational rules or the instruction changes the
+static system-role prefix; that intentionally invalidates provider prompt-cache entries for the
+affected assistant while keeping the composed prefix stable across turns until the setting changes
+again.
 
 ## Why it exists
 

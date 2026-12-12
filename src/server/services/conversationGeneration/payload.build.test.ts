@@ -1,4 +1,5 @@
 /** @vitest-environment node */
+import { OPERATIONAL_SYSTEM_RULES } from '@lobechat/prompts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as usage from '@/helpers/contextUsageEstimate';
@@ -133,7 +134,7 @@ describe('buildConversationChatPayload', () => {
       expect.objectContaining({
         historySummaryRaw: 'prior turns',
         skillInstructions,
-        systemRole: 'Be concise.',
+        systemRole: `${OPERATIONAL_SYSTEM_RULES}\n\nBe concise.`,
       }),
       expect.any(Function),
     );
