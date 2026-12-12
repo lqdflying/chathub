@@ -30,11 +30,20 @@ const swrCalls = vi.hoisted(
     }>,
 );
 
+const predicateCalls = vi.hoisted(
+  () => [] as Array<{ predicate: (key: readonly unknown[]) => boolean; scope: string }>,
+);
+
 vi.mock('zustand/traditional', async (importOriginal) => await importOriginal());
 
 vi.mock('@/const/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/const/auth')>()),
   enableAuth: true,
+}));
+
+vi.mock('@/store/serverConfig', () => ({
+  useServerConfigStore: (selector: (state: unknown) => unknown) =>
+    selector({ serverConfig: { aiProvider: { openaiimage: { enabled: false } } } }),
 }));
 
 vi.mock('swr', () => ({
@@ -43,6 +52,10 @@ vi.mock('swr', () => ({
 
 vi.mock('@/libs/swr', () => ({
   mutateAccountSWR: (key: unknown) => mutate(key),
+  mutateAccountSWRByPredicate: (scope: string, predicate: (key: readonly unknown[]) => boolean) => {
+    predicateCalls.push({ predicate, scope });
+    return mutate((key: readonly unknown[]) => predicate(key));
+  },
   useClientDataSWR: (
     key: unknown,
     _fetcher: unknown,
@@ -82,13 +95,16 @@ describe('AI provider runtime ownership', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     swrCalls.length = 0;
+    predicateCalls.length = 0;
     useUserStore.setState({
       authUserId: 'account-a',
       isLoaded: true,
       isSignedIn: true,
+      isUserStateInit: true,
       ownershipInvalidationGeneration: 0,
       user: { id: 'account-a' },
       userStateInitializationFailure: undefined,
+      userStateScope: 'user:account-a',
     });
     useAiInfraStore.setState({
       activeAiProvider: undefined,
@@ -129,7 +145,11 @@ describe('AI provider runtime ownership', () => {
     const accountACall = swrCalls.find(
       ({ key }) => Array.isArray(key) && key[1] === 'user:account-a',
     );
-    expect(accountACall?.key).toEqual(['FETCH_AI_PROVIDER_RUNTIME_STATE', 'user:account-a']);
+    expect(accountACall?.key).toEqual([
+      'FETCH_AI_PROVIDER_RUNTIME_STATE',
+      'user:account-a',
+      false,
+    ]);
 
     act(() => {
       accountACall?.onSuccess?.(createRuntimeState('account-a-secret'));
@@ -244,10 +264,27 @@ describe('AI provider runtime ownership', () => {
       await useAiInfraStore.getState().refreshAiProviderRuntimeState();
     });
 
-    expect(mutate).toHaveBeenCalledWith([
-      'FETCH_AI_PROVIDER_RUNTIME_STATE',
-      'user:account-a',
-    ]);
+    expect(predicateCalls).toHaveLength(1);
+    const predicateCall = predicateCalls[0];
+    expect(predicateCall.scope).toBe('user:account-a');
+    expect(
+      predicateCall.predicate([
+        'FETCH_AI_PROVIDER_RUNTIME_STATE',
+        'user:account-a',
+        false,
+        ['account-cache-epoch', 0],
+      ]),
+    ).toBe(true);
+    expect(
+      predicateCall.predicate([
+        'FETCH_AI_PROVIDER_RUNTIME_STATE',
+        'user:account-a',
+        true,
+        ['account-cache-epoch', 0],
+      ]),
+    ).toBe(true);
+    expect(predicateCall.predicate(['FETCH_AI_PROVIDER_LIST', 'user:account-a'])).toBe(false);
+    expect(mutate).toHaveBeenCalledWith(expect.any(Function));
     expect(useAiInfraStore.getState().runtimeStateInitializationFailure).toBeUndefined();
   });
 
@@ -376,9 +413,11 @@ describe('AI provider mutation ownership', () => {
       authUserId: 'account-a',
       isLoaded: true,
       isSignedIn: true,
+      isUserStateInit: true,
       ownershipInvalidationGeneration: 0,
       user: { id: 'account-a' },
       userStateInitializationFailure: undefined,
+      userStateScope: 'user:account-a',
     });
     useAiInfraStore.setState({
       activeAiProvider: 'active-provider',

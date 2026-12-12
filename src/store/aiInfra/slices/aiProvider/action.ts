@@ -11,7 +11,7 @@ import { useEffect } from 'react';
 import { SWRResponse } from 'swr';
 import { StateCreator } from 'zustand/vanilla';
 
-import { mutateAccountSWR, useClientDataSWR } from '@/libs/swr';
+import { mutateAccountSWR, mutateAccountSWRByPredicate, useClientDataSWR } from '@/libs/swr';
 import { aiProviderService } from '@/services/aiProvider';
 import {
   captureAccountMutationSnapshot,
@@ -352,7 +352,10 @@ export const createAiProviderSlice: StateCreator<
       );
     }
 
-    await mutateAccountSWR([AiProviderSwrKey.fetchAiProviderRuntimeState, userScope]);
+    await mutateAccountSWRByPredicate(
+      userScope,
+      (key) => key[0] === AiProviderSwrKey.fetchAiProviderRuntimeState,
+    );
   },
   removeAiProvider: async (id) => {
     const checkpoint = captureAiProviderMutationCheckpoint(get, id);
