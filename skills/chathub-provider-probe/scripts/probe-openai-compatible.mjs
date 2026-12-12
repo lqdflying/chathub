@@ -1809,7 +1809,7 @@ function responseInputMessage(role, text, options = {}) {
 
 function chatCacheMessages(round, options = {}) {
   // ChatHub sends the gpt-6.2-astra and gpt-6.3-astra system prompts with the developer role on Chat Completions.
-  const systemRole = /^gpt-6\.2-astra(?:-|$)/.test(model) ? 'developer' : 'system';
+  const systemRole = /^gpt-6\.(?:2|3)-astra(?:-|$)/.test(model) ? 'developer' : 'system';
 
   return [
     chatMessage(systemRole, longStablePrefix(), options),
