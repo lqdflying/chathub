@@ -12,13 +12,16 @@ const GPT61_SOL_MODEL_PATTERN = /^gpt-6\.1-sol(?:-|$)/;
 /** Official GPT-6.2 Astra plus dated snapshots (`gpt-6.2-astra-…`). */
 const GPT62_ASTRA_MODEL_PATTERN = /^gpt-6\.2-astra(?:-|$)/;
 
+/** Official GPT-6.3 Astra plus dated snapshots (`gpt-6.3-astra-…`). */
+const GPT63_ASTRA_MODEL_PATTERN = /^gpt-6\.3-astra(?:-|$)/;
+
 // Gateways that translate Chat Completions to Responses map `system` messages to top-level
-// `instructions`. GPT-6.2 appends `instructions` after the input, outside every cache boundary,
+// `instructions`. GPT-6.2 and GPT-6.3 append `instructions` after the input, outside every cache boundary,
 // so the system prompt would be billed uncached on every request. A `developer` message stays at
 // the start of the input and stays cacheable.
 // https://developers.openai.com/api/docs/guides/prompt-caching
 const withCacheableSystemRole = (model: string, messages: any[]) =>
-  GPT62_ASTRA_MODEL_PATTERN.test(model)
+  GPT62_ASTRA_MODEL_PATTERN.test(model) || GPT63_ASTRA_MODEL_PATTERN.test(model)
     ? messages.map((message) =>
         message.role === 'system' ? { ...message, role: 'developer' } : message,
       )
@@ -72,7 +75,8 @@ export const LobeOpenAICompatibleAI = createOpenAICompatibleRuntime({
         isResponses ||
         GPT6_ASTRA_MODEL_PATTERN.test(model) ||
         GPT61_SOL_MODEL_PATTERN.test(model) ||
-        GPT62_ASTRA_MODEL_PATTERN.test(model);
+        GPT62_ASTRA_MODEL_PATTERN.test(model) ||
+        GPT63_ASTRA_MODEL_PATTERN.test(model);
 
       const result: Record<string, any> = {
         model,

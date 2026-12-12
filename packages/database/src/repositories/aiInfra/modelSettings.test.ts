@@ -5,6 +5,8 @@ import { injectModelSettings } from './index';
 
 describe('injectModelSettings', () => {
   it.each([
+    'gpt-6.3-astra',
+    'gpt-6.3-astra-2026-12-11',
     'gpt-6.2-astra',
     'gpt-6.2-astra-2026-11-17',
     'gpt-6-astra',
@@ -25,7 +27,7 @@ describe('injectModelSettings', () => {
     });
   });
 
-  it.each(['gpt-6.2-astra', 'gpt-6.1-sol'])(
+  it.each(['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.1-sol'])(
     'uses the built-in OpenAI-compatible context window over a stored value for %s',
     (modelId) => {
       const model = injectModelSettings(ModelProvider.OpenAICompatible, {

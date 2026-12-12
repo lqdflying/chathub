@@ -207,6 +207,7 @@ describe('LobeOpenAICompatibleAI', () => {
 
   it.each([
     ['gpt-6.2-astra', 'developer'],
+    ['gpt-6.3-astra', 'developer'],
     ['gpt-6.1-sol', 'system'],
   ])(
     'sends the %s generateObject Chat Completions system prompt with role %s',
@@ -414,7 +415,7 @@ describe('LobeOpenAICompatibleAI', () => {
     expect(createCall).not.toHaveProperty('presence_penalty');
   });
 
-  it.each(['gpt-6.1-sol', 'gpt-6.2-astra'])(
+  it.each(['gpt-6.1-sol', 'gpt-6.2-astra', 'gpt-6.3-astra'])(
     'keeps %s function tools on Chat Completions by default',
     async (model) => {
       const completionsCreate = vi
@@ -466,7 +467,14 @@ describe('LobeOpenAICompatibleAI', () => {
     },
   );
 
-  it.each(['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.2-astra', 'gpt-6.2-astra-2026-11-17'])(
+  it.each([
+    'gpt-6-astra',
+    'gpt-6.1-sol',
+    'gpt-6.2-astra',
+    'gpt-6.2-astra-2026-11-17',
+    'gpt-6.3-astra',
+    'gpt-6.3-astra-2026-12-11',
+  ])(
     'strips %s Chat Completions temperature and top_p',
     async (model) => {
       await consumeChat({
@@ -490,6 +498,8 @@ describe('LobeOpenAICompatibleAI', () => {
   it.each([
     ['gpt-6.2-astra', 'developer'],
     ['gpt-6.2-astra-2026-11-17', 'developer'],
+    ['gpt-6.3-astra', 'developer'],
+    ['gpt-6.3-astra-2026-12-11', 'developer'],
     ['gpt-6.1-sol', 'system'],
   ])('sends the %s Chat Completions system prompt with role %s', async (model, systemRole) => {
     await consumeChat({

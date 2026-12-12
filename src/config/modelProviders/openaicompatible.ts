@@ -7,6 +7,20 @@ const OpenAICompatible: ModelProviderCard = {
     {
       contextWindowTokens: 1_050_000,
       description:
+        'GPT-6.3 Astra through an OpenAI-compatible Chat Completions or Responses gateway.',
+      displayName: 'GPT-6.3 Astra',
+      enabled: true,
+      functionCall: true,
+      id: 'gpt-6.3-astra',
+      maxOutput: 128_000,
+      reasoning: true,
+      releasedAt: '2026-12-11',
+      search: false,
+      vision: true,
+    },
+    {
+      contextWindowTokens: 1_050_000,
+      description:
         'GPT-6.2 Astra through an OpenAI-compatible Chat Completions or Responses gateway.',
       displayName: 'GPT-6.2 Astra',
       enabled: true,

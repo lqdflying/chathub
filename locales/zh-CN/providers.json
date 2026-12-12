@@ -129,7 +129,7 @@
     "description": "通过 OpenAI Images API 托管图像生成，提供固定的 GPT Image 2 模型目录，凭证由服务器配置。"
   },
   "openaicompatible": {
-    "description": "连接兼容 OpenAI Chat Completions 的网关，使用 ChatHub 固定的纯聊天模型目录：gpt-6.2-astra 和 gpt-6.1-sol。配置网关地址和 API 密钥；图像生成请使用独立的 OpenAI Image 提供方。"
+    "description": "连接兼容 OpenAI Chat Completions 的网关，使用 ChatHub 固定的纯聊天模型目录：gpt-6.3-astra、gpt-6.2-astra 和 gpt-6.1-sol。配置网关地址和 API 密钥；图像生成请使用独立的 OpenAI Image 提供方。"
   },
   "openrouter": {
     "description": "OpenRouter 是一个提供多种前沿大模型接口的服务平台，支持 OpenAI、Anthropic、LLaMA 及更多，适合多样化的开发和应用需求。用户可根据自身需求灵活选择最优的模型和价格，助力AI体验的提升。"

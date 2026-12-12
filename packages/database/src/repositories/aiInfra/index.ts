@@ -105,7 +105,8 @@ const inferProviderExtendParams = (
     (modelId.startsWith('gpt-5.') ||
       modelId.startsWith('gpt-6-astra') ||
       modelId.startsWith('gpt-6.1-sol') ||
-      modelId.startsWith('gpt-6.2-astra'))
+      modelId.startsWith('gpt-6.2-astra') ||
+      modelId.startsWith('gpt-6.3-astra'))
   ) {
     return ['gpt5ReasoningEffort', 'textVerbosity'];
   }

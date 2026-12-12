@@ -4,7 +4,7 @@
 
 > Self-hosted AI chat for Docker and PostgreSQL — a fork of [LobeChat](https://github.com/lobehub/lobe-chat) that grew into its own product.
 
-**ChatHub 2.1** is this GA. 2.0 made the server keep working after you leave, gave Knowledge Base its own embedding keys, and dropped the desktop app. 2.1 replaces the Dify interpreter with Sandbox Hub, runs chat pictures on the durable worker, and ships the current model bank (GPT-6.2 Astra, StepFun Step 5, Xiaomi MiMo, xAI Grok, MiniMax M4).
+**ChatHub 2.1** is this GA. 2.0 made the server keep working after you leave, gave Knowledge Base its own embedding keys, and dropped the desktop app. 2.1 replaces the Dify interpreter with Sandbox Hub, runs chat pictures on the durable worker, and ships the current model bank (GPT-6.3 Astra, StepFun Step 5, Xiaomi MiMo, xAI Grok, MiniMax M4).
 
 Upgrade from 2.0.x the same way as a patch: pull `:latest` or `2.1.0`, restart, let migrations run. If the Compose file still has a Dify `code-interpreter` service, remove it. The Sandbox tool runs only on an OpenSandbox server you operate beside ChatHub. [Release notes](https://github.com/lqdflying/chathub/releases/tag/v2.1.0) · [OpenSandbox setup](https://github.com/lqdflying/chathub/wiki/Code-Interpreter-with-OpenSandbox) · [Wiki](https://github.com/lqdflying/chathub/wiki)
 
@@ -16,7 +16,7 @@ Upgrade from 2.0.x the same way as a patch: pull `:latest` or `2.1.0`, restart, 
 
 **Chat pictures follow the turn.** In-chat Image generation runs in the durable worker, including after you switch topic. OpenAI Image is a separate managed provider: set `OPENAIIMAGE_API_KEY` (optional `OPENAIIMAGE_PROXY_URL`). The catalog is only `gpt-image-2`. It does not use `OPENAI_API_KEY` or the OpenAI-compatible gateway. A saved `openaicompatible` / `gpt-image-2` choice resolves to OpenAI Image the next time you generate. [Image Generation](https://github.com/lqdflying/chathub/wiki/Image-Generation)
 
-**The model bank is the 2026 set.** OpenAI and OpenAI Compatible lead with GPT-6.2 Astra and GPT-6.1 Sol. StepFun Step 5, Xiaomi MiMo, xAI Grok 4.7, and MiniMax M4 are built-in providers. DeepSeek can search from the model or as its own search-and-crawl provider. [Model Providers](https://github.com/lqdflying/chathub/wiki/Model-Providers)
+**The model bank is the 2026 set.** OpenAI and OpenAI Compatible lead with GPT-6.3 Astra, GPT-6.2 Astra, and GPT-6.1 Sol. StepFun Step 5, Xiaomi MiMo, xAI Grok 4.7, and MiniMax M4 are built-in providers. DeepSeek can search from the model or as its own search-and-crawl provider. [Model Providers](https://github.com/lqdflying/chathub/wiki/Model-Providers)
 
 **Settings shows what the key can spend.** Balance & usage covers DeepSeek, Moonshot, Zhipu, MiniMax, StepFun, OpenAI, Anthropic, and xAI. OpenAI can also sign in with ChatGPT and show the Codex 5-hour and weekly windows for chat. Images and embeddings still need a Platform key. [Model Providers](https://github.com/lqdflying/chathub/wiki/Model-Providers) · [ChatGPT Codex Subscription](https://github.com/lqdflying/chathub/wiki/ChatGPT-Codex-Subscription)
 
@@ -26,7 +26,7 @@ Upgrade from 2.0.x the same way as a patch: pull `:latest` or `2.1.0`, restart, 
 | --- | --- | --- |
 | Interpreter | Dify Code Interpreter sidecar | Sandbox Hub on OpenSandbox |
 | Chat images | Compatible `gpt-image-2` | Durable worker; managed OpenAI Image |
-| Lead models | GPT-5.x | GPT-6.2 Astra, Step 5, MiMo, Grok, M4 |
+| Lead models | GPT-5.x | GPT-6.3 Astra, Step 5, MiMo, Grok, M4 |
 | Spend | Token popover | Provider balance cards and Codex windows |
 | Assistant memory | Fixed cards and dynamic rollups | Server memory dream with dated cards |
 

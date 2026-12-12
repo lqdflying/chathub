@@ -48,6 +48,30 @@ describe('GPT-5 reasoning effort contract', () => {
     });
   });
 
+  it('applies the GPT-6.3 Astra contract to current and dated model IDs', () => {
+    const expected = {
+      effortValues: ['low', 'medium', 'high', 'xhigh', 'max'],
+      sendWhenUnset: true,
+    };
+
+    expect(resolveGPT5ReasoningEffort('gpt-6.3-astra', undefined)).toEqual({
+      ...expected,
+      effort: 'xhigh',
+    });
+    expect(resolveGPT5ReasoningEffort('gpt-6.3-astra', 'none')).toEqual({
+      ...expected,
+      effort: 'xhigh',
+    });
+    expect(resolveGPT5ReasoningEffort('gpt-6.3-astra', 'max')).toEqual({
+      ...expected,
+      effort: 'max',
+    });
+    expect(resolveGPT5ReasoningEffort('gpt-6.3-astra-2026-12-11', 'low')).toEqual({
+      ...expected,
+      effort: 'low',
+    });
+  });
+
   it.each([
     ['none', 'high'],
     ['minimal', 'high'],

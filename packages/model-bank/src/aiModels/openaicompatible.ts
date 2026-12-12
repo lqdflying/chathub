@@ -3,7 +3,7 @@ import { openaiChatModels } from './openai';
 
 export { GPT_IMAGE_2_SIZE_PRESETS, gptImage2CompatibleParamsSchema } from './openai';
 
-const compatibleChatModelIds = ['gpt-6.2-astra', 'gpt-6.1-sol'];
+const compatibleChatModelIds = ['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.1-sol'];
 const retiredCompatibleChatModelIds = ['gpt-6-astra', 'gpt-5.6-sol', 'gpt-5.5'];
 
 const toCompatibleChatModel = (modelId: string): AIChatModelCard => {

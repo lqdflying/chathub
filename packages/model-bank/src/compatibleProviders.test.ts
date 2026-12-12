@@ -27,13 +27,41 @@ describe('compatible provider fixed model lists', () => {
   );
 
   it('has no retired OpenAI Compatible card for an id that is still listed', () => {
+    expect(findRetiredModelCard('gpt-6.3-astra', 'openaicompatible')).toBeUndefined();
     expect(findRetiredModelCard('gpt-6.2-astra', 'openaicompatible')).toBeUndefined();
     expect(findRetiredModelCard('gpt-6.1-sol', 'openaicompatible')).toBeUndefined();
   });
 
-  it('locks OpenAI Compatible to GPT-6.2 Astra and GPT-6.1 Sol', () => {
+  it('locks OpenAI Compatible to GPT-6.3 Astra, GPT-6.2 Astra, and GPT-6.1 Sol', () => {
+    const sourceGpt63Astra = openaiChatModels.find((model) => model.id === 'gpt-6.3-astra');
     const sourceGpt62Astra = openaiChatModels.find((model) => model.id === 'gpt-6.2-astra');
     const sourceGpt61Sol = openaiChatModels.find((model) => model.id === 'gpt-6.1-sol');
+    expect(sourceGpt63Astra).toMatchObject({
+      abilities: {
+        functionCall: true,
+        reasoning: true,
+        search: true,
+        structuredOutput: true,
+        vision: true,
+      },
+      contextWindowTokens: 1_050_000,
+      displayName: 'GPT-6.3 Astra',
+      enabled: true,
+      maxOutput: 128_000,
+      pricing: {
+        units: [
+          { name: 'textInput', rate: 8, strategy: 'fixed', unit: 'millionTokens' },
+          { name: 'textOutput', rate: 40, strategy: 'fixed', unit: 'millionTokens' },
+          { name: 'textInput_cacheRead', rate: 0.4, strategy: 'fixed', unit: 'millionTokens' },
+        ],
+      },
+      releasedAt: '2026-12-11',
+      settings: {
+        extendParams: ['gpt5ReasoningEffort', 'textVerbosity'],
+        searchImpl: 'params',
+      },
+      type: 'chat',
+    });
     expect(sourceGpt62Astra).toMatchObject({
       abilities: {
         functionCall: true,
@@ -85,9 +113,13 @@ describe('compatible provider fixed model lists', () => {
         searchImpl: 'params',
       },
     });
-    expect(openaicompatible.map((model) => model.id)).toEqual(['gpt-6.2-astra', 'gpt-6.1-sol']);
+    expect(openaicompatible.map((model) => model.id)).toEqual([
+      'gpt-6.3-astra',
+      'gpt-6.2-astra',
+      'gpt-6.1-sol',
+    ]);
 
-    for (const modelId of ['gpt-6.2-astra', 'gpt-6.1-sol']) {
+    for (const modelId of ['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.1-sol']) {
       const compatibleModel = openaicompatible.find((model) => model.id === modelId);
       expect(compatibleModel).toMatchObject({
         abilities: {

@@ -7,6 +7,7 @@ import {
   GPT6_ASTRA_MODEL_PATTERN,
   GPT61_SOL_MODEL_PATTERN,
   GPT62_ASTRA_MODEL_PATTERN,
+  GPT63_ASTRA_MODEL_PATTERN,
   LobeOpenAI,
   hasOpenAIToolCallingTurn,
   isGpt6AstraModel,
@@ -654,11 +655,14 @@ describe('LobeOpenAI', () => {
       expect(isGpt6AstraModel('gpt-5.6-sol')).toBe(false);
       expect(isGpt6AstraModel('gpt-6.1-sol')).toBe(false);
       expect(isGpt6AstraModel('gpt-6.2-astra')).toBe(false);
+      expect(isGpt6AstraModel('gpt-6.3-astra')).toBe(false);
       expect(requiresOpenAIResponsesForTools('gpt-6-astra')).toBe(true);
       expect(requiresOpenAIResponsesForTools('gpt-6.1-sol')).toBe(true);
       expect(requiresOpenAIResponsesForTools('gpt-6.1-sol-2026-09-29')).toBe(true);
       expect(requiresOpenAIResponsesForTools('gpt-6.2-astra')).toBe(true);
       expect(requiresOpenAIResponsesForTools('gpt-6.2-astra-2026-11-17')).toBe(true);
+      expect(requiresOpenAIResponsesForTools('gpt-6.3-astra')).toBe(true);
+      expect(requiresOpenAIResponsesForTools('gpt-6.3-astra-2026-12-11')).toBe(true);
       expect(requiresOpenAIResponsesForTools('gpt-5.6-sol')).toBe(false);
       expect(GPT61_SOL_MODEL_PATTERN.test('gpt-6.1-sol')).toBe(true);
       expect(GPT61_SOL_MODEL_PATTERN.test('gpt-6-astra')).toBe(false);
@@ -666,6 +670,10 @@ describe('LobeOpenAI', () => {
       expect(GPT62_ASTRA_MODEL_PATTERN.test('gpt-6.2-astra-2026-11-17')).toBe(true);
       expect(GPT62_ASTRA_MODEL_PATTERN.test('gpt-6.2-astrafoo')).toBe(false);
       expect(GPT62_ASTRA_MODEL_PATTERN.test('gpt-6-astra')).toBe(false);
+      expect(GPT63_ASTRA_MODEL_PATTERN.test('gpt-6.3-astra')).toBe(true);
+      expect(GPT63_ASTRA_MODEL_PATTERN.test('gpt-6.3-astra-2026-12-11')).toBe(true);
+      expect(GPT63_ASTRA_MODEL_PATTERN.test('gpt-6.3-astrafoo')).toBe(false);
+      expect(GPT63_ASTRA_MODEL_PATTERN.test('gpt-6.2-astra')).toBe(false);
       expect(
         hasOpenAIToolCallingTurn({
           messages: [{ content: 'hi', role: 'user' }],
@@ -714,7 +722,12 @@ describe('LobeOpenAI', () => {
       expect(createCall).not.toHaveProperty('temperature');
     });
 
-    it.each(['gpt-6.2-astra', 'gpt-6.2-astra-2026-11-17'])(
+    it.each([
+      'gpt-6.2-astra',
+      'gpt-6.2-astra-2026-11-17',
+      'gpt-6.3-astra',
+      'gpt-6.3-astra-2026-12-11',
+    ])(
       'sends %s function tools to Responses and does not call Chat Completions',
       async (model) => {
         const responsesCreate = vi
@@ -873,6 +886,7 @@ describe('LobeOpenAI', () => {
         GPT6_ASTRA_MODEL_PATTERN,
         GPT61_SOL_MODEL_PATTERN,
         GPT62_ASTRA_MODEL_PATTERN,
+        GPT63_ASTRA_MODEL_PATTERN,
       ]);
     });
 
@@ -883,6 +897,8 @@ describe('LobeOpenAI', () => {
       'gpt-6.1-sol-2026-09-29',
       'gpt-6.2-astra',
       'gpt-6.2-astra-2026-11-17',
+      'gpt-6.3-astra',
+      'gpt-6.3-astra-2026-12-11',
     ])('sends %s supervisor tools through Responses without responseApi', async (model) => {
       const responsesCreate = vi.spyOn(instance['client'].responses, 'create').mockResolvedValue({
         output: [
