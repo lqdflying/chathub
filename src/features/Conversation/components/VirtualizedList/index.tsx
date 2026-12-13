@@ -81,7 +81,7 @@ const VirtualizedList = memo<VirtualizedListProps>(({ mobile, dataSource, itemCo
     };
   }, []);
 
-  // Desktop: one extra viewport. Mobile: half visualViewport, capped.
+  // Desktop: half the visual viewport. Mobile: half, capped at 400px.
   // https://virtuoso.dev/react-virtuoso/
   // https://developer.mozilla.org/en-US/docs/Web/API/Visual_Viewport_API
   const overscan = resolveVirtuosoOverscan(mobile);
