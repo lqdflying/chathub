@@ -101,7 +101,11 @@ A live Codex row is a credential even with no vault key and no `OPENAI_API_KEY`.
   `originator: chathub`, `User-Agent: ChatHub`
 - Body: `store: false`, `stream: true`, top-level `instructions`, `input`
   from non-system messages, `include: ["reasoning.encrypted_content"]`,
-  optional `text.verbosity` / `reasoning.effort`, tools with `strict: false`
+  optional `text.verbosity` / `reasoning.effort`, function tools with `strict: false`
+- When `enabledSearch` is true, `buildCodexResponsesPayload` appends
+  `{ type: "web_search", external_web_access: true }` even if there are no
+  function tools. This follows [Codex live search](https://github.com/openai/codex/blob/rust-v0.154.0/codex-rs/core/src/tools/hosted_spec.rs).
+  The subscription path bypasses the Platform adapter that adds search for API keys.
 
 Live catalog: `GET .../codex/models?client_version=0.154.0` (pinned Codex CLI
 version). Static fallback if the fetch fails.

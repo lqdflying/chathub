@@ -93,11 +93,12 @@ export const buildCodexResponsesPayload = async (
   const input = await convertOpenAIResponseInputs(inputMessages as any, 'openai');
   const verbosity = payload.text?.verbosity || payload.verbosity;
   const effort = payload.reasoning?.effort || payload.reasoning_effort;
-  const tools = payload.tools?.map((tool) => ({
+  const tools: CodexResponsesRequest['tools'] = (payload.tools ?? []).map((tool) => ({
     strict: false,
     type: tool.type,
     ...tool.function,
   }));
+  if (payload.enabledSearch) tools.push({ external_web_access: true, type: 'web_search' });
 
   return {
     include: ['reasoning.encrypted_content'],
@@ -108,7 +109,7 @@ export const buildCodexResponsesPayload = async (
     stream: true,
     ...(verbosity ? { text: { verbosity } } : {}),
     ...(effort ? { reasoning: { effort } } : {}),
-    ...(tools?.length ? { tools } : {}),
+    ...(tools.length ? { tools } : {}),
   };
 };
 
