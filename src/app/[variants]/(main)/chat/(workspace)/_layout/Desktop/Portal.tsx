@@ -21,12 +21,19 @@ const useStyles = createStyles(({ css, token }) => ({
   content: css`
     display: flex;
     flex-direction: column;
+
+    min-width: 0;
+    max-width: 100% !important;
     height: 100% !important;
   `,
   drawer: css`
     z-index: 10;
+
+    min-width: 0;
+    max-width: 100% !important;
     height: 100%;
     border-inline-start: 1px solid ${token.colorBorderSecondary};
+
     background: ${token.colorBgLayout};
   `,
   panel: css`
@@ -95,6 +102,7 @@ const PortalPanel = memo(({ children }: PropsWithChildren) => {
           flex: 'none',
           height: '100%',
           maxHeight: '100vh',
+          maxWidth: '100%',
           minWidth: CHAT_PORTAL_WIDTH,
         }}
       >
