@@ -13,13 +13,13 @@ describe('resolveVirtuosoOverscan', () => {
     vi.unstubAllGlobals();
   });
 
-  it('uses one desktop viewport from visualViewport', () => {
+  it('uses half a desktop viewport from visualViewport', () => {
     vi.stubGlobal('window', {
       innerHeight: 2000,
       visualViewport: { height: 800 },
     });
 
-    expect(resolveVirtuosoOverscan(false)).toBe(800);
+    expect(resolveVirtuosoOverscan(false)).toBe(400);
   });
 
   it('caps mobile overscan to half the visual viewport', () => {

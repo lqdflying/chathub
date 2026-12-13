@@ -1,5 +1,5 @@
 /** Extra pixels Virtuoso mounts above/below the visible area. */
-export const DESKTOP_OVERSCAN_VIEWPORTS = 1;
+export const DESKTOP_OVERSCAN_VIEWPORTS = 0.5;
 export const MOBILE_OVERSCAN_VIEWPORTS = 0.5;
 export const MOBILE_OVERSCAN_MAX_PX = 400;
 
