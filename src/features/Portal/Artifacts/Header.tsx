@@ -27,8 +27,8 @@ const Header = () => {
       ];
     });
 
-  // show switch only when artifact is closed and the type is not code
-  const showSwitch = isArtifactTagClosed && artifactType !== ArtifactType.Code;
+  // Code artifacts have no alternate display mode
+  const showSwitch = artifactType !== ArtifactType.Code;
 
   return (
     <Flexbox align={'center'} flex={1} gap={12} horizontal justify={'space-between'} width={'100%'}>
@@ -49,6 +49,7 @@ const Header = () => {
       >
         {showSwitch && (
           <Segmented
+            disabled={!isArtifactTagClosed}
             onChange={(value) => {
               useChatStore.setState({ portalArtifactDisplayMode: value as ArtifactDisplayMode });
             }}
@@ -66,7 +67,7 @@ const Header = () => {
             ]}
             size={'small'}
             style={{ flexShrink: 0 }}
-            value={displayMode}
+            value={isArtifactTagClosed ? displayMode : ArtifactDisplayMode.Code}
           />
         )}
       </ConfigProvider>
