@@ -5,10 +5,7 @@ import { ReactNode, memo, useEffect, useLayoutEffect, useMemo, useRef, useState 
 import { Flexbox } from 'react-layout-kit';
 
 import {
-  removeVirtuosoVisibleItem,
-  upsertVirtuosoVisibleItem,
-} from '@/features/Conversation/components/VirtualizedList/VirtuosoContext';
-import {
+  ENABLE_LIGHT_SCROLL_MARKDOWN,
   LIGHT_SCROLL_RELEASE_MS,
   captureSettledRowHeight,
   resolveFrozenRowMinHeight,
@@ -79,53 +76,11 @@ const Item = memo<ChatListItemProps>(
 
     const [isMessageLoading] = useChatStore((s) => [chatSelectors.isMessageLoading(id)(s)]);
 
-    // ======================= Performance Optimization ======================= //
-    // these useMemo/useCallback are all for the performance optimization
-    // maybe we can remove it in React 19
-    // ======================================================================== //
-
-    useEffect(() => {
-      if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') return;
-
-      const element = containerRef.current;
-      if (!element) return;
-
-      const root = element.closest('[data-virtuoso-scroller]');
-      const options: any = { threshold: 0 };
-
-      if (root instanceof Element) options.root = root;
-
-      const observer = new IntersectionObserver((entries) => {
-        entries.forEach((entry) => {
-          if (entry.target !== element) return;
-
-          if (entry.isIntersecting) {
-            const { bottom, top } = entry.intersectionRect;
-
-            upsertVirtuosoVisibleItem(index, {
-              bottom,
-              ratio: entry.intersectionRatio,
-              top,
-            });
-          } else {
-            removeVirtuosoVisibleItem(index);
-          }
-        });
-      }, options);
-
-      observer.observe(element);
-
-      return () => {
-        observer.disconnect();
-        removeVirtuosoVisibleItem(index);
-      };
-    }, [index]);
-
     // Sample idle height only. Measuring after light markdown freezes the
     // short <pre> and the Shiki restore jumps the list (PC hover shiver).
     // https://virtuoso.dev/react-virtuoso/virtuoso/scroll-handling/
     useLayoutEffect(() => {
-      if (lockRowHeight) return;
+      if (!ENABLE_LIGHT_SCROLL_MARKDOWN || lockRowHeight) return;
 
       const measured = containerRef.current?.getBoundingClientRect().height;
       settledHeightRef.current = captureSettledRowHeight(false, measured, settledHeightRef.current);
@@ -149,6 +104,8 @@ const Item = memo<ChatListItemProps>(
     // ResizeObserver reports those boxes ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserver)).
     // Write the ref only — do not setState here, or minHeight would loop the observer.
     useEffect(() => {
+      if (!ENABLE_LIGHT_SCROLL_MARKDOWN) return;
+
       const element = containerRef.current;
       if (!element || typeof ResizeObserver === 'undefined') return;
 

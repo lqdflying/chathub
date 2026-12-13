@@ -1,65 +1,90 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
+import { VirtuosoHandle } from 'react-virtuoso';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.stubGlobal('React', React);
-
+import { VirtuosoContext } from '@/features/Conversation/components/VirtualizedList/VirtuosoContext';
+import { ChatStoreState } from '@/store/chat';
 import { chatSelectors } from '@/store/chat/selectors';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
-const selectors = vi.hoisted(() => ({
-  seen: [] as Array<(state: any) => unknown>,
-}));
+import ChatMinimap from './index';
+
+vi.stubGlobal('React', React);
 
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
-
-vi.mock('antd-style', () => ({
-  createStyles: () => () => ({ cx: (...args: unknown[]) => args.filter(Boolean).join(' '), styles: {} }),
-  useTheme: () => ({ colorFill: '#000', colorText: '#111' }),
-}));
-
-vi.mock('antd', () => ({
-  Popover: ({ children }: { children: unknown }) => children,
-  Tooltip: ({ children }: { children: unknown }) => children,
+  useTranslation: () => ({
+    t: (key: string, options?: { index: number }) => key + (options?.index ?? ''),
+  }),
 }));
 
 vi.mock('@lobehub/ui', () => ({
   Icon: () => null,
 }));
 
-vi.mock('@/features/Conversation/components/VirtualizedList/VirtuosoContext', () => ({
-  getVirtuosoActiveIndex: () => null,
-  getVirtuosoGlobalRef: () => null,
-  subscribeVirtuosoActiveIndex: () => () => undefined,
-  subscribeVirtuosoGlobalRef: () => () => undefined,
-}));
+const state = {
+  activeId: 'session-1',
+  messagesMap: {
+    [messageMapKey('session-1')]: [
+      { content: 'First\n  question', id: '1', role: 'user' },
+      { content: 'Tool call', id: '2', role: 'tool' },
+      { content: 'Side question', id: '3', role: 'user', threadId: 'side' },
+      { content: 'Answer', id: '4', role: 'assistant' },
+      { content: 'Plan', id: '5', role: 'supervisor' },
+      { content: 'Long '.repeat(60), id: '6', role: 'user' },
+      { content: '', fileList: [{ name: 'notes.md' }], id: '7', role: 'user' },
+    ],
+  },
+} as unknown as ChatStoreState;
 
 vi.mock('@/store/chat', () => ({
-  useChatStore: (selector: (state: any) => unknown) => {
-    selectors.seen.push(selector);
-    return selector({
-      activeId: 'session-1',
-      activeTopicId: undefined,
-      messagesMap: {
-        [messageMapKey('session-1')]: [
-          { content: 'one', id: '1', role: 'user' },
-          { content: 'two', id: '2', role: 'assistant' },
-        ],
-      },
-    });
-  },
+  useChatStore: (selector: (s: ChatStoreState) => unknown) => selector(state),
 }));
 
-import ChatMinimap from './index';
+const displayIds = chatSelectors.mainDisplayChatIDs(state);
+
+const renderNavigation = (activeIndex: number, atBottom = false) => {
+  const scrollToIndex = vi.fn();
+  const ref = { current: { scrollToIndex } as unknown as VirtuosoHandle };
+  render(
+    <VirtuosoContext value={ref}>
+      <ChatMinimap activeIndex={activeIndex} atBottom={atBottom} displayIds={displayIds} />
+    </VirtuosoContext>,
+  );
+  return scrollToIndex;
+};
 
 describe('ChatMinimap', () => {
-  it('subscribes to display IDs and the raw map, not cloned display chats', () => {
-    selectors.seen = [];
-    render(<ChatMinimap />);
+  it('lists only displayed questions and jumps directly to their full list indices', () => {
+    const scrollToIndex = renderNavigation(0);
+    const questions = screen.getAllByRole('button', { name: /jumpToMessage/ });
+    expect(questions.map((button) => button.title)).toEqual([
+      'First question',
+      'Long '.repeat(20).trimEnd() + '…',
+      'notes.md',
+    ]);
 
-    expect(selectors.seen).toContain(chatSelectors.mainDisplayChatIDs);
-    expect(selectors.seen).not.toContain(chatSelectors.mainDisplayChats);
+    fireEvent.click(questions[1]);
+    expect(scrollToIndex).toHaveBeenCalledWith({ align: 'start', behavior: 'auto', index: 3 });
+  });
+
+  it('keeps the preceding question active through its answer and skips to the next question', () => {
+    const scrollToIndex = renderNavigation(2);
+    expect(screen.getByText('First question').closest('button')?.getAttribute('aria-current')).toBe(
+      'true',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'minimap.nextMessage' }));
+    expect(scrollToIndex).toHaveBeenCalledWith({ align: 'start', behavior: 'auto', index: 3 });
+  });
+
+  it('steps through short questions that share the bottom scroll position', () => {
+    const scrollToIndex = renderNavigation(1, true);
+    expect(screen.getByText('notes.md').closest('button')?.getAttribute('aria-current')).toBe(
+      'true',
+    );
+    const previous = screen.getByRole('button', { name: 'minimap.previousMessage' });
+    fireEvent.click(previous);
+    fireEvent.click(previous);
+    expect(scrollToIndex.mock.calls.map(([target]) => target.index)).toEqual([3, 0]);
   });
 });

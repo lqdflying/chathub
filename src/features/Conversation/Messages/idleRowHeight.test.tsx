@@ -6,6 +6,18 @@ import { LIGHT_SCROLL_RELEASE_MS } from '@/features/Conversation/components/Virt
 
 vi.stubGlobal('React', React);
 
+const lightScroll = vi.hoisted(() => ({ enabled: true }));
+
+vi.mock(
+  '@/features/Conversation/components/VirtualizedList/scrollViewport',
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    get ENABLE_LIGHT_SCROLL_MARKDOWN() {
+      return lightScroll.enabled;
+    },
+  }),
+);
+
 const RAW_MESSAGE = {
   content: 'unchanged wrapping text',
   createdAt: 1,
@@ -73,17 +85,10 @@ describe('ChatItem idle row height cache', () => {
   let measuredHeight = 1200;
 
   beforeEach(() => {
+    lightScroll.enabled = true;
     measuredHeight = 1200;
     resizeCallbacks.length = 0;
     vi.stubGlobal('ResizeObserver', MockResizeObserver);
-    vi.stubGlobal(
-      'IntersectionObserver',
-      class {
-        disconnect() {}
-        observe() {}
-        unobserve() {}
-      },
-    );
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
       return {
         bottom: measuredHeight,
@@ -103,6 +108,15 @@ describe('ChatItem idle row height cache', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('skips row measurements and resize observers when light markdown is disabled', () => {
+    lightScroll.enabled = false;
+    const { container } = render(<Item id="message" index={0} />);
+
+    expect(container.querySelector('[data-index="0"]')).toBeTruthy();
+    expect(HTMLElement.prototype.getBoundingClientRect).not.toHaveBeenCalled();
+    expect(resizeCallbacks).toHaveLength(0);
   });
 
   it('uses the resized idle height when scrolling starts, not the first sample', () => {

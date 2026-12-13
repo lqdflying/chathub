@@ -1,392 +1,235 @@
 'use client';
 
 import { Icon } from '@lobehub/ui';
-import { Popover, Tooltip } from 'antd';
-import { createStyles, useTheme } from 'antd-style';
-import debug from 'debug';
-import isEqual from 'fast-deep-equal';
+import { createStyles } from 'antd-style';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { memo, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { memo, use, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Flexbox } from 'react-layout-kit';
 
 import {
-  getVirtuosoActiveIndex,
-  getVirtuosoGlobalRef,
-  subscribeVirtuosoActiveIndex,
-  subscribeVirtuosoGlobalRef,
+  ListNavigationProps,
+  VirtuosoContext,
 } from '@/features/Conversation/components/VirtualizedList/VirtuosoContext';
-import { useChatStore } from '@/store/chat';
+import { ChatStoreState, useChatStore } from '@/store/chat';
 import { chatSelectors } from '@/store/chat/selectors';
 
-const log = debug('lobe-react:chat-minimap');
-
-const MIN_WIDTH = 16;
-const MAX_WIDTH = 30;
-const MAX_CONTENT_LENGTH = 320;
-const MIN_MESSAGES = 4;
-
 const useStyles = createStyles(({ css, token }) => ({
-  arrow: css`
-    cursor: pointer;
-
-    transform: translateX(4px);
-
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    border: none;
-    border-radius: 6px;
-
-    color: ${token.colorTextTertiary};
-
-    opacity: 0;
-    background: none;
-
-    transition: opacity 0.2s ease;
-
-    &:hover {
-      color: ${token.colorText};
-      background: ${token.colorFill};
-    }
-
-    &:focus-visible {
-      outline: none;
-      box-shadow: 0 0 0 2px ${token.colorPrimaryBorder};
-    }
-  `,
-  arrowVisible: css`
-    opacity: 1;
-  `,
   container: css`
     pointer-events: none;
 
     position: absolute;
     z-index: 1;
-    inset-block: 16px 120px;
-    inset-inline-end: 8px;
+    inset-block: 12px;
+    inset-inline-end: 12px;
 
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+
+    width: min(300px, 80%);
+  `,
+  number: css`
+    flex: none;
     width: 32px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
   `,
-  indicator: css`
-    cursor: pointer;
+  preview: css`
+    overflow: hidden;
 
-    flex-shrink: 0;
+    padding-inline-end: 8px;
 
-    min-width: ${MIN_WIDTH}px;
-    height: 12px;
-    padding-block: 4px;
-    padding-inline: 4px;
-    border: none;
-    border-radius: 3px;
+    font-size: 13px;
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  `,
+  questions: css`
+    scrollbar-width: none;
 
-    background: none;
+    position: relative;
 
-    transition:
-      transform 0.2s ease,
-      background-color 0.2s ease,
-      box-shadow 0.2s ease;
+    overflow-y: auto;
+    overscroll-behavior: contain;
 
-    &:hover {
-      transform: scaleX(1.05);
-      background: ${token.colorFill};
-    }
-
-    &:focus-visible {
-      outline: none;
-      box-shadow: 0 0 0 2px ${token.colorPrimaryBorder};
-    }
-  `,
-  indicatorActive: css`
-    transform: scaleX(1.1);
-    background: ${token.colorPrimary};
-    box-shadow: 0 0 0 1px ${token.colorPrimaryHover};
-  `,
-  indicatorContent: css`
-    width: 100%;
-    height: 100%;
-    border-radius: 3px;
-    background: ${token.colorFillSecondary};
-  `,
-  indicatorContentActive: css`
-    background: ${token.colorPrimary};
-  `,
-  popoverContent: css`
-    max-width: 300px;
-  `,
-  popoverLabel: css`
-    margin-block-end: 4px;
-    font-size: 12px;
-    font-weight: 600;
-    color: ${token.colorTextSecondary};
-  `,
-  popoverText: css`
-    color: ${token.colorText};
-    word-break: break-word;
+    min-height: 0;
   `,
   rail: css`
     pointer-events: auto;
 
     display: flex;
     flex-direction: column;
-    gap: 0;
-    align-items: end;
-    justify-content: space-between;
 
-    width: 100%;
-    height: fit-content;
-    margin-block: 0;
-    margin-inline: auto;
+    width: 32px;
+    max-height: min(60vh, 100%);
+    padding-block: 4px;
+    border-radius: ${token.borderRadiusLG}px;
 
-    &:hover .arrow {
-      opacity: 1;
+    &:hover,
+    &:has(:focus-visible) {
+      width: 100%;
+      background: ${token.colorBgElevated};
+      box-shadow: ${token.boxShadowSecondary};
     }
-  `,
-  railContent: css`
-    scrollbar-width: none;
 
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 0;
-    align-items: end;
-    justify-content: space-between;
+    & > button {
+      justify-content: center;
+    }
 
-    max-height: round(down, 50vh, 12px);
+    button {
+      cursor: pointer;
 
-    /* Hide scrollbar for IE, Edge and Firefox */
-    -ms-overflow-style: none;
+      overflow: hidden;
+      display: flex;
+      flex: none;
+      align-items: center;
 
-    /* Hide scrollbar for Chrome, Safari and Opera */
-    &::-webkit-scrollbar {
-      display: none;
+      width: 100%;
+      height: 28px;
+      padding: 0;
+      border: 0;
+      border-radius: ${token.borderRadius}px;
+
+      font: inherit;
+      font-size: 12px;
+      color: ${token.colorTextSecondary};
+
+      background: none;
+
+      &:focus-visible {
+        outline: 2px solid ${token.colorPrimary};
+        outline-offset: -2px;
+      }
+
+      &:disabled {
+        cursor: default;
+        color: ${token.colorTextDisabled};
+      }
+
+      &[aria-current] {
+        font-weight: 600;
+        color: ${token.colorPrimary};
+        background: ${token.colorPrimaryBg};
+      }
+
+      &:hover:enabled {
+        color: ${token.colorText};
+        background: ${token.colorFillTertiary};
+      }
     }
   `,
 }));
 
-const getIndicatorWidth = (content: string | undefined) => {
-  if (!content) return MIN_WIDTH;
+const selectUserMessages = (state: ChatStoreState) =>
+  chatSelectors.activeRawChats(state).filter((message) => message.role === 'user');
 
-  const ratio = Math.min(content.length / MAX_CONTENT_LENGTH, 1);
-
-  return MIN_WIDTH + (MAX_WIDTH - MIN_WIDTH) * ratio;
+const getPreviewText = (content: string) => {
+  const text = content?.trim() || '';
+  return text.slice(0, 100).replaceAll(/\s+/g, ' ').trimEnd() + (text.length > 100 ? '…' : '');
 };
 
-const getPreviewText = (content: string | undefined) => {
-  if (!content) return '';
-
-  const normalized = content.replaceAll(/\s+/g, ' ').trim();
-  if (!normalized) return '';
-
-  return normalized.slice(0, 100) + (normalized.length > 100 ? '…' : '');
-};
-
-interface MinimapIndicator {
-  id: string;
-  preview: string;
-  role: 'user' | 'assistant';
-  virtuosoIndex: number;
-  width: number;
-}
-
-const ChatMinimap = () => {
+const ChatMinimap = memo<ListNavigationProps>(({ activeIndex, atBottom, displayIds }) => {
   const { t } = useTranslation('chat');
-  const { styles, cx } = useStyles();
-  const [isHovered, setIsHovered] = useState(false);
-  const virtuosoRef = useSyncExternalStore(
-    subscribeVirtuosoGlobalRef,
-    getVirtuosoGlobalRef,
-    () => null,
-  );
-  const activeIndex = useSyncExternalStore(
-    subscribeVirtuosoActiveIndex,
-    getVirtuosoActiveIndex,
-    () => null,
-  );
-  const displayIds = useChatStore(chatSelectors.mainDisplayChatIDs, isEqual);
-  const rawMessages = useChatStore((s) =>
-    s.activeId ? s.messagesMap[chatSelectors.currentChatKey(s)] : undefined,
-  );
+  const { styles } = useStyles();
+  const virtuosoRef = use(VirtuosoContext);
+  const activeButton = useRef<HTMLButtonElement>(null);
+  const [selectedId, setSelectedId] = useState<string>();
+  const userMessages = useChatStore(selectUserMessages);
 
-  const theme = useTheme();
+  const questions = useMemo(() => {
+    const byId = new Map(userMessages.map((m) => [m.id, m]));
 
-  const indicators = useMemo<MinimapIndicator[]>(() => {
-    const byId = new Map((rawMessages ?? []).map((message) => [message.id, message]));
-
-    return displayIds.reduce<MinimapIndicator[]>((acc, id, virtuosoIndex) => {
+    return displayIds.flatMap((id, index) => {
       const message = byId.get(id);
-      if (!message || (message.role !== 'user' && message.role !== 'assistant')) return acc;
+      if (!message) return [];
 
-      acc.push({
-        id: message.id,
-        preview: getPreviewText(message.content),
-        role: message.role,
-        virtuosoIndex,
-        width: getIndicatorWidth(message.content),
-      });
-
-      return acc;
-    }, []);
-  }, [displayIds, rawMessages]);
-
-  const indicatorIndexMap = useMemo(() => {
-    const map = new Map<number, number>();
-    indicators.forEach(({ virtuosoIndex }, position) => {
-      map.set(virtuosoIndex, position);
+      const preview = getPreviewText(message.content) || message.fileList?.[0]?.name;
+      return [{ id, index, preview }];
     });
-    return map;
-  }, [indicators]);
+  }, [displayIds, userMessages]);
 
-  const activeIndicatorPosition = useMemo(() => {
-    if (activeIndex === null) return null;
+  // Several short final turns may share the same maximum scroll position.
+  const current = atBottom
+    ? questions.findIndex((q) => q.id === selectedId && q.index >= activeIndex)
+    : questions.findLastIndex((q) => q.index <= activeIndex);
+  const position = atBottom && current < 0 ? questions.length - 1 : current;
 
-    log('> activeIndex', activeIndex);
-    log('> indicatorIndexMap', indicatorIndexMap);
+  useEffect(() => {
+    if (!atBottom) setSelectedId(undefined);
+  }, [atBottom]);
 
-    return indicatorIndexMap.get(activeIndex) ?? null;
-  }, [activeIndex, indicatorIndexMap]);
+  useEffect(() => setSelectedId(undefined), [questions.length]);
 
-  const handleJump = useCallback(
-    (virtIndex: number) => {
-      virtuosoRef?.current?.scrollToIndex({
-        align: 'start',
-        behavior: 'smooth',
-        index: virtIndex,
-        // The current index detection will be off by 1, so we need to add 1 here
-        offset: 6,
-      });
-    },
-    [virtuosoRef],
-  );
+  useEffect(() => {
+    const button = activeButton.current;
+    const list = button?.parentElement;
+    if (!button || !list) return;
 
-  const handleStep = useCallback(
-    (direction: 'prev' | 'next') => {
-      const ref = virtuosoRef?.current;
-      if (!ref || indicators.length === 0) return;
+    if (button.offsetTop < list.scrollTop) list.scrollTop = button.offsetTop;
+    else if (button.offsetTop + button.offsetHeight > list.scrollTop + list.clientHeight)
+      list.scrollTop = button.offsetTop + button.offsetHeight - list.clientHeight;
+  }, [position]);
 
-      let targetPosition: number;
+  const jumpToQuestion = (target: number) => {
+    const question = questions[target];
+    if (!question) return;
 
-      if (activeIndicatorPosition !== null) {
-        log('activeIndicatorPosition', activeIndicatorPosition);
-        // We're on an indicator, move to prev/next
-        const delta = direction === 'prev' ? -1 : 1;
-        targetPosition = Math.min(
-          Math.max(activeIndicatorPosition + delta, 0),
-          Math.max(indicators.length - 1, 0),
-        );
-      } else if (activeIndex !== null) {
-        // We're not on an indicator, find the nearest one in the direction
-        if (direction === 'prev') {
-          let matched = -1;
-          for (let pos = indicators.length - 1; pos >= 0; pos -= 1) {
-            if (indicators[pos].virtuosoIndex < activeIndex) {
-              matched = pos;
-              break;
-            }
-          }
-          targetPosition = matched === -1 ? 0 : matched;
-        } else {
-          let matched = indicators.length - 1;
-          for (const [pos, indicator] of indicators.entries()) {
-            if (indicator.virtuosoIndex > activeIndex) {
-              matched = pos;
-              break;
-            }
-          }
-          targetPosition = matched;
-        }
-      } else {
-        // No active index, go to first/last
-        targetPosition = direction === 'prev' ? indicators.length - 1 : 0;
-      }
+    setSelectedId(question.id);
+    virtuosoRef?.current?.scrollToIndex({
+      align: 'start',
+      behavior: 'auto',
+      index: question.index,
+    });
+  };
 
-      const targetIndicator = indicators[targetPosition];
-
-      if (!targetIndicator) return;
-
-      ref.scrollToIndex({
-        align: 'start',
-        behavior: 'smooth',
-        index: targetIndicator.virtuosoIndex,
-        offset: 6,
-      });
-    },
-    [activeIndex, activeIndicatorPosition, indicators, virtuosoRef],
-  );
-
-  if (indicators.length <= MIN_MESSAGES) return null;
+  if (!questions.length) return null;
 
   return (
-    <Flexbox align={'center'} className={styles.container} justify={'center'}>
-      <Flexbox
-        className={styles.rail}
-        onMouseEnter={() => setIsHovered(true)}
-        onMouseLeave={() => setIsHovered(false)}
-        role={'group'}
-      >
-        <Tooltip mouseEnterDelay={0.1} placement={'left'} title={t('minimap.previousMessage')}>
-          <button
-            aria-label={t('minimap.previousMessage')}
-            className={cx(styles.arrow, isHovered && styles.arrowVisible)}
-            onClick={() => handleStep('prev')}
-            type={'button'}
-          >
-            <Icon color={theme.colorTextTertiary} icon={ChevronUp} size={16} />
-          </button>
-        </Tooltip>
-        <Flexbox className={styles.railContent}>
-          {indicators.map(({ id, width, preview, role, virtuosoIndex }, position) => {
-            const isActive = activeIndicatorPosition === position;
-            const senderLabel =
-              role === 'user' ? t('minimap.senderUser') : t('minimap.senderAssistant');
-
-            const popoverContent = preview ? (
-              <div className={styles.popoverContent}>
-                <div className={styles.popoverLabel}>{senderLabel}</div>
-                <div className={styles.popoverText}>{preview}</div>
-              </div>
-            ) : undefined;
-
+    <div className={styles.container}>
+      <div aria-label={t('minimap.questions')} className={styles.rail} role="group">
+        <button
+          aria-label={t('minimap.previousMessage')}
+          disabled={position <= 0}
+          onClick={() => jumpToQuestion(position - 1)}
+          title={t('minimap.previousMessage')}
+          type="button"
+        >
+          <Icon icon={ChevronUp} size={16} />
+        </button>
+        <div className={styles.questions}>
+          {questions.map(({ id, preview }, index) => {
+            const active = position === index;
+            const label = t('minimap.jumpToMessage', { index: index + 1 });
             return (
-              <Popover content={popoverContent} key={id} mouseEnterDelay={0.1} placement={'left'}>
-                <button
-                  aria-current={isActive ? 'true' : undefined}
-                  aria-label={t('minimap.jumpToMessage', { index: position + 1 })}
-                  className={styles.indicator}
-                  onClick={() => handleJump(virtuosoIndex)}
-                  style={{
-                    width,
-                  }}
-                  type={'button'}
-                >
-                  <div
-                    className={cx(
-                      styles.indicatorContent,
-                      isActive && styles.indicatorContentActive,
-                    )}
-                  />
-                </button>
-              </Popover>
+              <button
+                aria-current={active || undefined}
+                aria-label={preview ? `${label} · ${preview}` : label}
+                key={id}
+                onClick={() => jumpToQuestion(index)}
+                ref={active ? activeButton : undefined}
+                title={preview || label}
+                type="button"
+              >
+                <span className={styles.number}>{index + 1}</span>
+                <span className={styles.preview} dir="auto">
+                  {preview || label}
+                </span>
+              </button>
             );
           })}
-        </Flexbox>
-        <Tooltip mouseEnterDelay={0.1} placement={'left'} title={t('minimap.nextMessage')}>
-          <button
-            aria-label={t('minimap.nextMessage')}
-            className={cx(styles.arrow, isHovered && styles.arrowVisible)}
-            onClick={() => handleStep('next')}
-            type={'button'}
-          >
-            <Icon icon={ChevronDown} size={16} />
-          </button>
-        </Tooltip>
-      </Flexbox>
-    </Flexbox>
+        </div>
+        <button
+          aria-label={t('minimap.nextMessage')}
+          disabled={position >= questions.length - 1}
+          onClick={() => jumpToQuestion(position + 1)}
+          title={t('minimap.nextMessage')}
+          type="button"
+        >
+          <Icon icon={ChevronDown} size={16} />
+        </button>
+      </div>
+    </div>
   );
-};
+});
 
-export default memo(ChatMinimap);
+export default ChatMinimap;

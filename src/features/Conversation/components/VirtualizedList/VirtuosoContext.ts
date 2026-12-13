@@ -1,92 +1,54 @@
-import { RefObject, createContext } from 'react';
-import { VirtuosoHandle } from 'react-virtuoso';
+import { RefObject, createContext, useCallback, useEffect, useRef, useState } from 'react';
+import { ListItem, VirtuosoHandle } from 'react-virtuoso';
 
 export const VirtuosoContext = createContext<RefObject<VirtuosoHandle | null> | null>(null);
 
-type VirtuosoRef = RefObject<VirtuosoHandle | null> | null;
+export interface ListNavigationProps {
+  activeIndex: number;
+  atBottom: boolean;
+  displayIds: string[];
+}
 
-let currentVirtuosoRef: VirtuosoRef = null;
-const refListeners = new Set<() => void>();
+// Virtuoso includes offscreen rows in its rendered range. Use its measured offsets
+// to track the top of this list without observing or measuring every chat bubble.
+export const useListNavigation = () => {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const scroller = useRef<HTMLElement | null>(null);
+  const rows = useRef<ListItem<string>[]>([]);
+  const frame = useRef<number | null>(null);
 
-const visibleItems = new Map<number, { bottom: number; ratio: number; top: number }>();
-let currentActiveIndex: number | null = null;
-const activeIndexListeners = new Set<() => void>();
+  const scheduleUpdate = useCallback(() => {
+    if (frame.current !== null) return;
 
-const notifyActiveIndex = (next: number | null) => {
-  if (currentActiveIndex === next) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = null;
+      if (!scroller.current) return;
 
-  currentActiveIndex = next;
-  activeIndexListeners.forEach((listener) => listener());
-};
+      const top = scroller.current.scrollTop;
+      const first = rows.current.find((row) => row.offset + row.size > top);
+      if (first) setActiveIndex(first.index);
+    });
+  }, []);
 
-const recalculateActiveIndex = () => {
-  if (visibleItems.size === 0) {
-    notifyActiveIndex(null);
-    return;
-  }
+  const itemsRendered = useCallback(
+    (items: ListItem<string>[]) => {
+      rows.current = items;
+      scheduleUpdate();
+    },
+    [scheduleUpdate],
+  );
 
-  let candidate: number | null = null;
-  let minTop = Infinity;
-  let maxRatio = -Infinity;
+  const scrollerRef = useCallback((element: HTMLElement | Window | null) => {
+    scroller.current = element instanceof HTMLElement ? element : null;
+  }, []);
 
-  visibleItems.forEach(({ top, ratio }, index) => {
-    const shouldUpdate =
-      top < minTop ||
-      (top === minTop &&
-        (ratio > maxRatio || (ratio === maxRatio && index < (candidate ?? Infinity))));
+  useEffect(
+    () => () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
+    },
+    [],
+  );
 
-    if (shouldUpdate) {
-      candidate = index;
-      minTop = top;
-      maxRatio = ratio;
-    }
-  });
-
-  notifyActiveIndex(candidate ?? null);
-};
-
-export const setVirtuosoGlobalRef = (ref: VirtuosoRef) => {
-  currentVirtuosoRef = ref;
-  refListeners.forEach((listener) => listener());
-};
-
-export const getVirtuosoGlobalRef = () => currentVirtuosoRef;
-
-export const subscribeVirtuosoGlobalRef = (listener: () => void) => {
-  refListeners.add(listener);
-
-  return () => {
-    refListeners.delete(listener);
-  };
-};
-
-export const upsertVirtuosoVisibleItem = (
-  index: number,
-  metrics: { bottom: number; ratio: number; top: number },
-) => {
-  visibleItems.set(index, metrics);
-  recalculateActiveIndex();
-};
-
-export const removeVirtuosoVisibleItem = (index: number) => {
-  if (!visibleItems.delete(index)) return;
-
-  recalculateActiveIndex();
-};
-
-export const resetVirtuosoVisibleItems = () => {
-  if (visibleItems.size === 0 && currentActiveIndex === null) return;
-
-  visibleItems.clear();
-  notifyActiveIndex(null);
-};
-
-export const getVirtuosoActiveIndex = () => currentActiveIndex;
-
-export const subscribeVirtuosoActiveIndex = (listener: () => void) => {
-  activeIndexListeners.add(listener);
-
-  return () => {
-    activeIndexListeners.delete(listener);
-  };
+  return { activeIndex, itemsRendered, onScroll: scheduleUpdate, scrollerRef };
 };

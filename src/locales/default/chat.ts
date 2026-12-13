@@ -396,11 +396,10 @@ export default {
   },
 
   minimap: {
-    jumpToMessage: '跳转至第 {{index}} 条消息',
-    nextMessage: '下一条消息',
-    previousMessage: '上一条消息',
-    senderAssistant: 'Agent',
-    senderUser: '你',
+    jumpToMessage: '跳转至第 {{index}} 个问题',
+    nextMessage: '下一个问题',
+    previousMessage: '上一个问题',
+    questions: '我的问题',
   },
 
   newAgent: '新建助手',

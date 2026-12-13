@@ -369,11 +369,10 @@
     }
   },
   "minimap": {
-    "jumpToMessage": "Jump to message {{index}}",
-    "nextMessage": "Next message",
-    "previousMessage": "Previous message",
-    "senderAssistant": "Agent",
-    "senderUser": "You"
+    "jumpToMessage": "Jump to question {{index}}",
+    "nextMessage": "Next question",
+    "previousMessage": "Previous question",
+    "questions": "My questions"
   },
   "newAgent": "New Assistant",
   "newGroupChat": "New Agent Team",

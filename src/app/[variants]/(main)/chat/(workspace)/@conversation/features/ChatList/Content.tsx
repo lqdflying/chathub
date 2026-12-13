@@ -10,6 +10,7 @@ import { useConversationGenerationSync } from '@/hooks/useConversationGeneration
 import { useChatStore } from '@/store/chat';
 import { chatSelectors } from '@/store/chat/selectors';
 
+import ChatMinimap from '../ChatMinimap';
 import MainChatItem from './ChatItem';
 import Welcome from './WelcomeChatItem';
 
@@ -45,7 +46,14 @@ const Content = memo<ListProps>(({ mobile }) => {
       </WideScreenContainer>
     );
 
-  return <VirtualizedList dataSource={data} itemContent={itemContent} mobile={mobile} />;
+  return (
+    <VirtualizedList
+      dataSource={data}
+      itemContent={itemContent}
+      mobile={mobile}
+      navigation={mobile ? undefined : ChatMinimap}
+    />
+  );
 });
 
 Content.displayName = 'ChatListRender';
