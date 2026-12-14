@@ -573,7 +573,7 @@ export const invokeConversationTool = async ({
       url: mcp.url,
     };
     try {
-      const data = await mcpService.callTool(
+      const { data, error } = await mcpService.callTool(
         params,
         payload.apiName,
         payload.arguments,
@@ -581,22 +581,20 @@ export const invokeConversationTool = async ({
         { signal },
       );
       const content = stringifyToolResult(data);
-      const isError = Boolean((data as { isError?: unknown } | null)?.isError);
-      const persisted = await messageModel.persistMCPResult(toolMessage.id, invocationId, content);
+      const persisted = await messageModel.persistMCPResult(
+        toolMessage.id,
+        invocationId,
+        content,
+        error,
+      );
       if (!persisted) throw new Error('MCP result was superseded before it could be persisted.');
-      if (isError) {
-        const normalized = toToolError(new Error(content));
-        await messageModel.updatePluginError(toolMessage.id, normalized);
-      } else {
-        await messageModel.updatePluginError(toolMessage.id, null);
-      }
       return {
         content,
         inputHash,
         isHttpMcp: true,
         messageId: toolMessage.id,
         shouldContinue: true,
-        success: !isError,
+        success: !error,
       };
     } catch (error) {
       // Caller aborted (stop / heartbeat lost): do not persist a bogus tool
@@ -605,9 +603,13 @@ export const invokeConversationTool = async ({
       if (signal?.aborted) throw error;
       const normalized = toToolError(error);
       const content = JSON.stringify({ error: normalized.message, type: normalized.type });
-      const persisted = await messageModel.persistMCPResult(toolMessage.id, invocationId, content);
+      const persisted = await messageModel.persistMCPResult(
+        toolMessage.id,
+        invocationId,
+        content,
+        normalized,
+      );
       if (!persisted) throw error;
-      await messageModel.updatePluginError(toolMessage.id, normalized);
       return {
         content,
         inputHash,

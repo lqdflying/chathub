@@ -1,5 +1,10 @@
 import { CURRENT_VERSION } from '@lobechat/const';
-import { ChatToolPayload, CustomPluginMetadata, ToolCacheDebugMetadata } from '@lobechat/types';
+import {
+  ChatToolPayload,
+  type ConversationGenerationError,
+  CustomPluginMetadata,
+  ToolCacheDebugMetadata,
+} from '@lobechat/types';
 import { safeParseJSON } from '@lobechat/utils';
 import { CallReportRequest } from '@lobehub/market-types';
 import { nanoid } from 'nanoid';
@@ -18,6 +23,7 @@ import { rpcDiagnosticsService } from './rpcDiagnostics';
 export interface MCPToolCallResult {
   content: string;
   persistence: 'failed' | 'persisted' | 'superseded';
+  pluginError?: ConversationGenerationError | null;
 }
 
 /**
@@ -156,10 +162,9 @@ class MCPService {
 
     // 记录调用开始时间
     const callStartTime = Date.now();
-    let success = false;
     let errorCode: string | undefined;
     let errorMessage: string | undefined;
-    let result: any;
+    let result: MCPToolCallResult | undefined;
 
     try {
       result = await toolsClient.mcp.callTool.mutate(data, {
@@ -167,10 +172,8 @@ class MCPService {
         signal,
       });
 
-      success = true;
       return result;
     } catch (error) {
-      success = false;
       if (signal?.aborted || isAbortError(error)) throw error;
 
       const responseError = findToolsRPCResponseError(error);
@@ -200,7 +203,6 @@ class MCPService {
             );
             if (recoveredResult) {
               result = recoveredResult;
-              success = true;
               return recoveredResult;
             }
           } catch (recoveryError) {
@@ -243,6 +245,7 @@ class MCPService {
 
       const requestSizeBytes = calculateObjectSizeBytes(inputParams);
       // 计算响应大小
+      const success = !!result && !result.pluginError;
       const responseSizeBytes = success ? calculateObjectSizeBytes(result) : 0;
 
       const isCustomPlugin = !!customPlugin;

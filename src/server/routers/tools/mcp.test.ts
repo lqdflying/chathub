@@ -142,6 +142,7 @@ describe('mcpRouter OAuth public boundary', () => {
       'tool-message-id',
       'mi_12345678901234567890',
       JSON.stringify({ result: 'ok' }),
+      null,
     );
     expect(getOAuthTokenMock).toHaveBeenCalledWith('user-id', 'tavily');
     expect(refreshOAuthTokenMock).toHaveBeenCalledTimes(1);
@@ -153,6 +154,37 @@ describe('mcpRouter OAuth public boundary', () => {
     expect(new Headers(transportFetch.mock.calls[1][1]?.headers).get('authorization')).toBe(
       'Bearer refreshed-access-token',
     );
+  });
+
+  it('persists an SDK rejection as a failed tool result without replaying the call', async () => {
+    const { ErrorCode, McpError } = await import('@modelcontextprotocol/sdk/types.js');
+    const rejection = new McpError(ErrorCode.InvalidParams, 'Invalid parameters', {
+      detail: 'private SDK data',
+    });
+    sdkCallToolMock.mockRejectedValueOnce(rejection);
+    const { mcpRouter } = await loadRouterWithTransportFetch(vi.fn() as unknown as typeof fetch);
+    const caller = mcpRouter.createCaller(createCallerContext());
+    const ids = { invocationId: 'mi_12345678901234567890', messageId: 'tool-message-id' };
+
+    const result = await caller.callTool({
+      ...ids,
+      args: '{}',
+      params: oauthParams,
+      toolName: 'tavily_extract',
+    });
+
+    const content = JSON.stringify(rejection.message);
+    const pluginError = { message: rejection.message, type: 'ToolExecutionError' };
+    expect(result).toEqual({ content, persistence: 'persisted', pluginError });
+    expect(persistMCPResultMock).toHaveBeenCalledWith(
+      ids.messageId,
+      ids.invocationId,
+      content,
+      pluginError,
+    );
+    recoverMCPResultMock.mockResolvedValueOnce({ content, error: pluginError });
+    await expect(caller.recoverToolResult(ids)).resolves.toEqual({ ...result, recovered: true });
+    expect(sdkCallToolMock).toHaveBeenCalledTimes(1);
   });
 
   it('surfaces malformed MCP errors without HTML, tokens, or URL secrets', async () => {
@@ -226,6 +258,7 @@ describe('mcpRouter OAuth public boundary', () => {
           messageId,
           `mi_1234567890123456${index.toString().padStart(4, '0')}`,
           JSON.stringify({ tool: toolName }),
+          null,
         ]),
       ),
     );
@@ -259,7 +292,7 @@ describe('mcpRouter OAuth public boundary', () => {
     const caller = mcpRouter.createCaller(createCallerContext());
     recoverMCPResultMock.mockImplementation(async (_messageId, invocationId) =>
       invocationId === 'mi_12345678901234567890'
-        ? { content: '{"result":"persisted"}' }
+        ? { content: '{"result":"persisted"}', error: null }
         : undefined,
     );
 
@@ -271,6 +304,7 @@ describe('mcpRouter OAuth public boundary', () => {
     ).resolves.toEqual({
       content: '{"result":"persisted"}',
       persistence: 'persisted',
+      pluginError: null,
       recovered: true,
     });
     await expect(

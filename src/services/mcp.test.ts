@@ -77,6 +77,36 @@ describe('MCPService result recovery', () => {
     vi.useRealTimers();
   });
 
+  it.each(['direct', 'recovered'])('reports a %s MCP rejection as failed', async (path) => {
+    const result = {
+      content: '"MCP error -32602: Invalid parameters"',
+      persistence: 'persisted',
+      pluginError: { message: 'MCP error -32602: Invalid parameters', type: 'ToolExecutionError' },
+    };
+    if (path === 'direct') {
+      mocks.callTool.mockResolvedValueOnce(result);
+    } else {
+      mocks.callTool.mockRejectedValueOnce(
+        new ToolsRPCResponseError({
+          bodyKind: 'network_error',
+          durationMs: 125,
+          failurePhase: 'network',
+          reason: 'network_error',
+        }),
+      );
+      mocks.recoverToolResult.mockResolvedValueOnce(result);
+    }
+
+    await expect(
+      mcpService.invokeMcpToolCall(payload, { messageId: 'tool-message-id' }),
+    ).resolves.toEqual(result);
+    expect(mocks.callTool).toHaveBeenCalledTimes(1);
+    expect(mocks.reportPluginCall).toHaveBeenCalledWith(
+      expect.objectContaining({ success: false }),
+    );
+    expect(JSON.stringify(mocks.reportPluginCall.mock.calls)).not.toContain('Invalid parameters');
+  });
+
   it('recovers a server-persisted result after the call response is lost', async () => {
     const responseError = new ToolsRPCResponseError({
       bodyKind: 'network_error',

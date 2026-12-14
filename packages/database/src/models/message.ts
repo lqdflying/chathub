@@ -918,6 +918,7 @@ export class MessageModel {
     id: string,
     invocationId: string,
     content: string,
+    error: ConversationGenerationError | null,
   ): Promise<boolean> => {
     return this.db.transaction(async (trx) => {
       const persistedRecoveryState: MCPResultRecoveryState = {
@@ -927,6 +928,7 @@ export class MessageModel {
       const pluginResult = await trx
         .update(messagePlugins)
         .set({
+          error,
           state: sql`coalesce(${messagePlugins.state}, '{}'::jsonb) || jsonb_build_object(${MCP_RESULT_RECOVERY_STATE_KEY}::text, ${JSON.stringify(persistedRecoveryState)}::jsonb)`,
         })
         .where(
@@ -956,10 +958,11 @@ export class MessageModel {
   recoverMCPResult = async (
     id: string,
     invocationId: string,
-  ): Promise<{ content: string } | undefined> => {
+  ): Promise<{ content: string; error: ConversationGenerationError | null } | undefined> => {
     const result = await this.db
       .select({
         content: messages.content,
+        error: messagePlugins.error,
         state: messagePlugins.state,
       })
       .from(messages)
@@ -982,7 +985,7 @@ export class MessageModel {
       return undefined;
     }
 
-    return { content: item.content };
+    return { content: item.content, error: item.error as ConversationGenerationError | null };
   };
 
   recoverPersistedMCPResult = async (
@@ -1010,13 +1013,6 @@ export class MessageModel {
     }
 
     return { content: item.content, error: item.error as ConversationGenerationError | null };
-  };
-
-  updatePluginError = async (id: string, error: ConversationGenerationError | null) => {
-    return this.db
-      .update(messagePlugins)
-      .set({ error })
-      .where(and(eq(messagePlugins.id, id), eq(messagePlugins.userId, this.userId)));
   };
 
   findChatImageMessagesByOperation = async (operationId: string) => {

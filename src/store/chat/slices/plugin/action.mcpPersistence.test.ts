@@ -168,6 +168,62 @@ describe('MCP tool-result persistence recovery', () => {
     expect(updateMessageContent).not.toHaveBeenCalled();
   });
 
+  it('counts a saved MCP rejection as failed and lets the model correct the call', async () => {
+    const assistant = {
+      content: '',
+      id: 'assistant-id',
+      role: 'assistant',
+      tools: [{ ...payload, id: 'call-id' }],
+    } as UIChatMessage;
+    const pluginError = {
+      message: 'MCP error -32602: Invalid parameters',
+      type: 'ToolExecutionError',
+    };
+    const content = JSON.stringify(pluginError.message);
+    vi.spyOn(mcpService, 'invokeMcpToolCall').mockResolvedValue({
+      content,
+      persistence: 'persisted',
+      pluginError,
+    });
+    const report = vi
+      .spyOn(toolTelemetryService, 'reportToolCompletion')
+      .mockResolvedValue({ reported: true });
+    const batch = vi
+      .spyOn(toolTelemetryService, 'reportToolBatch')
+      .mockResolvedValue({ reported: true });
+    const dispatch = vi.fn();
+    const triggerAIMessage = vi.fn();
+    useChatStore.setState({
+      internal_constructToolsCallingContext: vi.fn().mockReturnValue({ topicId: 'topic-id' }),
+      internal_createMessage: vi.fn().mockResolvedValue('message-id'),
+      internal_dispatchMessage: dispatch,
+      internal_toggleMessageInToolsCalling: vi.fn(),
+      messagesMap: {
+        [messageMapKey('session-id', 'topic-id')]: [
+          assistant,
+          { content: '', id: 'message-id', role: 'tool' } as UIChatMessage,
+        ],
+      },
+      triggerAIMessage,
+    });
+
+    await useChatStore.getState().triggerToolCalls(assistant.id);
+
+    expect(dispatch).toHaveBeenCalledWith({
+      id: 'message-id',
+      type: 'updateMessage',
+      value: { content, pluginError },
+    });
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: 'failed', runtimeType: 'mcp' }),
+    );
+    expect(batch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ failureCount: 1, resultCount: 0 }),
+      'settled',
+    );
+    expect(triggerAIMessage).toHaveBeenCalledTimes(1);
+  });
+
   it('continues optimistically without reposting when server persistence fails', async () => {
     const toolResult = '{"results":[{"title":"in-memory"}]}';
     const dispatchMessage = vi.fn();

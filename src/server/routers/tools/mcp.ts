@@ -230,7 +230,7 @@ export const mcpRouter = router({
         oauthContext = { oauthService, pluginIdentifier: input.params.name, userId: ctx.userId! };
       }
 
-      const data = await mcpService.callTool(
+      const { data, error: pluginError } = await mcpService.callTool(
         resolvedParams,
         input.toolName,
         input.args,
@@ -252,6 +252,7 @@ export const mcpRouter = router({
             input.messageId,
             input.invocationId,
             serialized,
+            pluginError,
           );
 
           if (!persisted) {
@@ -287,7 +288,7 @@ export const mcpRouter = router({
           toolCache: protectExternalToolCacheDebugMetadata(input.toolCacheDebug) ?? null,
           toolName: input.toolName,
         });
-        return { content: serialized, persistence };
+        return { content: serialized, persistence, pluginError };
       } catch (error) {
         logToolsDebugSafe('call_tool_failed', {
           ...describeToolsDebugError(error),
@@ -317,6 +318,7 @@ export const mcpRouter = router({
         ? {
             content: recovered.content,
             persistence: 'persisted' as const,
+            pluginError: recovered.error,
             recovered: true as const,
           }
         : null;

@@ -31,7 +31,6 @@ const messageMocks = vi.hoisted(() => ({
   recoverPersistedMCPResult: vi.fn(),
   update: vi.fn(),
   updateMetadata: vi.fn(),
-  updatePluginError: vi.fn(),
   updatePluginState: vi.fn(),
 }));
 const searchMocks = vi.hoisted(() => ({
@@ -64,7 +63,6 @@ vi.mock('@/database/models/message', () => ({
     recoverPersistedMCPResult = messageMocks.recoverPersistedMCPResult;
     update = messageMocks.update;
     updateMetadata = messageMocks.updateMetadata;
-    updatePluginError = messageMocks.updatePluginError;
     updatePluginState = messageMocks.updatePluginState;
   },
 }));
@@ -466,6 +464,7 @@ describe('executeConversationToolStep', () => {
       'tool-message-1',
       expect.stringMatching(/^mi_/),
       expect.stringContaining('remote tool failed'),
+      expect.objectContaining({ message: 'remote tool failed', type: 'ToolExecutionError' }),
     );
     expect(messageMocks.create).toHaveBeenCalledWith(
       expect.objectContaining({ metadata: { serverExecuted: true } }),
@@ -473,21 +472,19 @@ describe('executeConversationToolStep', () => {
     expect(messageMocks.updatePluginState).toHaveBeenCalledWith('tool-message-1', {
       success: false,
     });
-    expect(messageMocks.updatePluginError).toHaveBeenCalledWith(
-      'tool-message-1',
-      expect.objectContaining({ type: 'ToolExecutionError' }),
-    );
     expect(generationMocks.updateStep).toHaveBeenCalledWith(
       'step-1',
       expect.objectContaining({ status: 'succeeded' }),
     );
   });
 
-  it('treats MCP isError payloads as failed tool results', async () => {
+  it('keeps an MCP rejection available for model correction and records a failure', async () => {
     pluginMocks.findById.mockResolvedValue({
       customParams: { mcp: { type: 'http', url: 'https://mcp.example.test' } },
     });
-    mcpMocks.callTool.mockResolvedValue({ content: 'denied', isError: true });
+    const data = 'MCP error -32602: Invalid parameters';
+    const error = { message: data, type: 'ToolExecutionError' };
+    mcpMocks.callTool.mockResolvedValue({ data, error });
 
     const result = await executeConversationToolStep({
       assistantMessage,
@@ -499,11 +496,22 @@ describe('executeConversationToolStep', () => {
       userId: 'user-1',
     });
 
-    expect(result.success).toBe(false);
-    expect(messageMocks.updatePluginError).toHaveBeenCalledWith(
+    expect(result).toMatchObject({
+      content: data,
+      isHttpMcp: true,
+      shouldContinue: true,
+      success: false,
+    });
+    expect(messageMocks.persistMCPResult).toHaveBeenCalledWith(
       'tool-message-1',
-      expect.objectContaining({ type: 'ToolExecutionError' }),
+      expect.stringMatching(/^mi_/),
+      data,
+      error,
     );
+    expect(messageMocks.updatePluginState).toHaveBeenCalledWith('tool-message-1', {
+      success: false,
+    });
+    expect(mcpMocks.callTool).toHaveBeenCalledTimes(1);
   });
 
   it('dispatches a Sandbox API by name, including under the legacy identifier', async () => {
@@ -738,7 +746,7 @@ describe('executeConversationToolStep', () => {
     pluginMocks.findById.mockResolvedValue({
       customParams: { mcp: { type: 'http', url: 'https://mcp.example.test' } },
     });
-    mcpMocks.callTool.mockResolvedValue({ content: 'ok' });
+    mcpMocks.callTool.mockResolvedValue({ data: { content: 'ok' }, error: null });
     messageMocks.findToolMessageByCall.mockResolvedValue({ id: 'tool-message-1' });
     messageMocks.beginMCPResultInvocation.mockResolvedValue(true);
     messageMocks.persistMCPResult.mockResolvedValue(true);

@@ -1,4 +1,4 @@
-import { CustomPluginMetadata } from '@lobechat/types';
+import { type ConversationGenerationError, CustomPluginMetadata } from '@lobechat/types';
 import { safeParseJSON } from '@lobechat/utils';
 import { LobeChatPluginApi, LobeChatPluginManifest, PluginSchema } from '@lobehub/chat-plugin-sdk';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
@@ -280,7 +280,7 @@ export class MCPService {
     });
   }
 
-  // callTool now accepts MCPClientParams, toolName, and args
+  // Keep the protocol outcome separate from tool-owned JSON, which can have its own isError field.
   async callTool(
     params: MCPClientParams,
     toolName: string,
@@ -290,7 +290,7 @@ export class MCPService {
       retriedOnStaleSession = false,
       signal,
     }: { retriedOnStaleSession?: boolean; signal?: AbortSignal } = {},
-  ): Promise<any> {
+  ): Promise<{ data: unknown; error: ConversationGenerationError | null }> {
     return runWithToolsDebugContext(
       this.getDebugContext(params, 'call_tool', toolName),
       async () => {
@@ -363,7 +363,12 @@ export class MCPService {
             toolName,
           });
           this.recordCircuitSuccess(circuitKey);
-          return normalized;
+          return {
+            data: normalized,
+            error: isError
+              ? { message: JSON.stringify(normalized), type: 'ToolExecutionError' }
+              : null,
+          };
         } catch (error) {
           // A stale streamable-HTTP session means the request never reached the
           // server, so evicting the poisoned client and retrying once on a fresh
@@ -396,12 +401,16 @@ export class MCPService {
           }
 
           if (error instanceof McpError) {
+            if (signal?.aborted) throw error;
             // SDK request timeouts indicate an unhealthy server; other McpErrors
             // are application-level results and do not count toward the breaker.
             if (error.code === ErrorCode.RequestTimeout) {
               this.recordCircuitFailure(circuitKey, error, toolName);
             }
-            return error.message;
+            return {
+              data: error.message,
+              error: { message: error.message, type: 'ToolExecutionError' },
+            };
           }
 
           this.recordCircuitFailure(circuitKey, error, toolName);

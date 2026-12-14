@@ -1450,8 +1450,11 @@ export const chatPlugin: StateCreator<
           dispatchPluginMessage(get(), messageResource, {
             id,
             type: 'updateMessage',
-            value: { content: data },
+            value: { content: data, pluginError: result.pluginError },
           });
+          if (result.pluginError) {
+            return { data, outcome: 'failed', shouldContinue: !isHardCancelled() };
+          }
           return isHardCancelled() ? { data, shouldContinue: false } : { data };
         }
 
@@ -1463,7 +1466,7 @@ export const chatPlugin: StateCreator<
           dispatchPluginMessage(get(), messageResource, {
             id,
             type: 'updateMessage',
-            value: { content: data },
+            value: { content: data, pluginError: result.pluginError },
           });
           if (!isHardCancelled()) {
             const { notification } = await import('@/components/AntdStaticMethods');

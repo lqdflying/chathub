@@ -236,7 +236,7 @@ describe('MCPService', () => {
 
       const result = await mcpService.callTool(mockParams, 'testTool', '{}');
 
-      expect(result).toEqual([]);
+      expect(result).toEqual({ data: [], error: null });
     });
 
     it('should return original data when content is null or undefined', async () => {
@@ -247,11 +247,11 @@ describe('MCPService', () => {
 
       const result = await mcpService.callTool(mockParams, 'testTool', '{}');
 
-      expect(result).toBeNull();
+      expect(result).toEqual({ data: null, error: null });
     });
 
-    it('should return parsed JSON when single element contains valid JSON', async () => {
-      const jsonData = { message: 'Hello World', status: 'success' };
+    it('keeps an isError field in tool-owned JSON separate from the protocol outcome', async () => {
+      const jsonData = { isError: true, message: 'This is tool-owned JSON' };
       mockClient.callTool.mockResolvedValue({
         content: [{ type: 'text', text: JSON.stringify(jsonData) }],
         isError: false,
@@ -259,7 +259,7 @@ describe('MCPService', () => {
 
       const result = await mcpService.callTool(mockParams, 'testTool', '{}');
 
-      expect(result).toEqual(jsonData);
+      expect(result).toEqual({ data: jsonData, error: null });
     });
 
     it('should return plain text when single element contains non-JSON text', async () => {
@@ -271,7 +271,7 @@ describe('MCPService', () => {
 
       const result = await mcpService.callTool(mockParams, 'testTool', '{}');
 
-      expect(result).toBe(textData);
+      expect(result).toEqual({ data: textData, error: null });
     });
 
     it('should strip protocol-level _meta from results during normalization', async () => {
@@ -283,7 +283,7 @@ describe('MCPService', () => {
 
       const result = await mcpService.callTool(mockParams, 'testTool', '{}');
 
-      expect(result).toEqual([{ type: 'text', text: '' }]);
+      expect(result).toEqual({ data: [{ type: 'text', text: '' }], error: null });
     });
 
     it('should strip _meta from error results', async () => {
@@ -295,7 +295,7 @@ describe('MCPService', () => {
 
       const result = await mcpService.callTool(mockParams, 'testTool', '{}');
 
-      expect(result).toEqual({
+      expect(result.data).toEqual({
         content: [{ type: 'text', text: 'boom' }],
         isError: true,
       });
@@ -310,7 +310,7 @@ describe('MCPService', () => {
 
       const result = await mcpService.callTool(mockParams, 'testTool', '{}');
 
-      expect(result).toEqual(contentData);
+      expect(result).toEqual({ data: contentData, error: null });
     });
 
     it('should return complete array when content has multiple elements', async () => {
@@ -328,7 +328,7 @@ describe('MCPService', () => {
       const result = await mcpService.callTool(mockParams, 'testTool', '{}');
 
       // 应该直接返回完整的数组，不进行任何处理
-      expect(result).toEqual(multipleContent);
+      expect(result).toEqual({ data: multipleContent, error: null });
     });
 
     it('should return complete array when content has two elements', async () => {
@@ -344,7 +344,7 @@ describe('MCPService', () => {
 
       const result = await mcpService.callTool(mockParams, 'testTool', '{}');
 
-      expect(result).toEqual(twoContent);
+      expect(result).toEqual({ data: twoContent, error: null });
     });
 
     it('should return error result when isError is true', async () => {
@@ -357,7 +357,25 @@ describe('MCPService', () => {
 
       const result = await mcpService.callTool(mockParams, 'testTool', '{}');
 
-      expect(result).toEqual(errorResult);
+      expect(result).toEqual({
+        data: errorResult,
+        error: { message: JSON.stringify(errorResult), type: 'ToolExecutionError' },
+      });
+    });
+
+    it('propagates a cancelled SDK call without recording a tool failure or retrying', async () => {
+      const { McpError, ErrorCode } = await import('@modelcontextprotocol/sdk/types.js');
+      const controller = new AbortController();
+      const error = new McpError(ErrorCode.RequestTimeout, 'cancelled');
+      mockClient.callTool.mockImplementationOnce(async () => {
+        controller.abort();
+        throw error;
+      });
+
+      await expect(
+        mcpService.callTool(mockParams, 'testTool', '{}', undefined, { signal: controller.signal }),
+      ).rejects.toBe(error);
+      expect(mockClient.callTool).toHaveBeenCalledTimes(1);
     });
 
     it('should throw TRPCError when client throws error', async () => {
@@ -378,7 +396,7 @@ describe('MCPService', () => {
       const result = await mcpService.callTool(mockParams, 'testTool', '{}');
 
       expect(mockClient.callTool).toHaveBeenCalledTimes(2);
-      expect(result).toBe('recovered');
+      expect(result).toEqual({ data: 'recovered', error: null });
     });
 
     it('should fail after a single stale-session retry, never replaying further', async () => {
@@ -828,7 +846,7 @@ describe('MCPService', () => {
 
         const result = await service.callTool(params, 'tool', '{}');
 
-        expect(result).toEqual([]);
+        expect(result).toEqual({ data: [], error: null });
         expect(client.callTool).toHaveBeenCalledTimes(1);
         expect((service as any).circuitState.has(key)).toBe(false);
       });

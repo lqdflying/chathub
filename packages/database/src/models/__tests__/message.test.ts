@@ -1770,12 +1770,13 @@ describe('MessageModel', () => {
           'mcp-tool-message',
           'mi_12345678901234567890',
           '{"result":"persisted"}',
+          null,
         ),
       ).resolves.toBe(true);
 
       await expect(
         messageModel.recoverMCPResult('mcp-tool-message', 'mi_12345678901234567890'),
-      ).resolves.toEqual({ content: '{"result":"persisted"}' });
+      ).resolves.toEqual({ content: '{"result":"persisted"}', error: null });
       await expect(
         messageModel.recoverMCPResult('mcp-tool-message', 'mi_00000000000000000000'),
       ).resolves.toBeUndefined();
@@ -1783,6 +1784,27 @@ describe('MessageModel', () => {
         where: eq(messagePlugins.id, 'mcp-tool-message'),
       });
       expect(plugin?.state).toMatchObject({ existing: 'value' });
+    });
+
+    it('recovers the MCP failure with its content and clears it on a successful retry', async () => {
+      const id = 'mcp-tool-message';
+      const first = 'mi_11111111111111111111';
+      const retry = 'mi_22222222222222222222';
+      const content = 'MCP error -32602: Invalid parameters';
+      const error = { message: content, type: 'ToolExecutionError' };
+
+      await messageModel.beginMCPResultInvocation(id, first);
+      await expect(messageModel.persistMCPResult(id, first, content, error)).resolves.toBe(true);
+      await expect(messageModel.recoverMCPResult(id, first)).resolves.toEqual({ content, error });
+      await expect(messageModel.recoverPersistedMCPResult(id)).resolves.toEqual({ content, error });
+
+      await messageModel.beginMCPResultInvocation(id, retry);
+      await expect(messageModel.persistMCPResult(id, retry, 'ok', null)).resolves.toBe(true);
+      await expect(messageModel.persistMCPResult(id, first, content, error)).resolves.toBe(false);
+      await expect(messageModel.recoverPersistedMCPResult(id)).resolves.toEqual({
+        content: 'ok',
+        error: null,
+      });
     });
 
     it('does not let a second invocation steal a pending MCP result', async () => {
@@ -1797,11 +1819,12 @@ describe('MessageModel', () => {
           'mcp-tool-message',
           'mi_11111111111111111111',
           '{"result":"current"}',
+          null,
         ),
       ).resolves.toBe(true);
       await expect(
         messageModel.recoverMCPResult('mcp-tool-message', 'mi_11111111111111111111'),
-      ).resolves.toEqual({ content: '{"result":"current"}' });
+      ).resolves.toEqual({ content: '{"result":"current"}', error: null });
     });
   });
 

@@ -2974,15 +2974,16 @@ describe('executeConversationGeneration tool continuation ids', () => {
     );
   });
 
-  it('reports HTTP MCP tool completions with runtimeType mcp', async () => {
+  it.each([true, false])('reports HTTP MCP success=%s and resumes the model', async (success) => {
     const report = vi.spyOn(toolDiagnostics, 'reportConversationToolCompletion');
+    const batch = vi.spyOn(toolDiagnostics, 'reportConversationToolBatch');
     vi.mocked(executeConversationToolStep).mockResolvedValue({
-      content: 'mcp ok',
+      content: success ? 'mcp ok' : 'MCP error -32602: Invalid parameters',
       inputHash: 'hash-mcp',
       isHttpMcp: true,
       messageId: 'tool-mcp',
       shouldContinue: true,
-      success: true,
+      success,
     });
     const row = {
       assistantMessageId: assistant.id,
@@ -2999,7 +3000,13 @@ describe('executeConversationGeneration tool continuation ids', () => {
     vi.mocked(consumeProtocolResponse)
       .mockResolvedValueOnce({
         content: 'calling tool',
-        toolCalls: [{ function: { arguments: '{}', name: 'notion____search' }, id: 'call-mcp' }],
+        toolCalls: [
+          {
+            function: { arguments: '{}', name: 'notion____search' },
+            id: 'call-mcp',
+            type: 'function',
+          },
+        ],
       })
       .mockResolvedValueOnce({ content: 'final answer' });
 
@@ -3009,10 +3016,15 @@ describe('executeConversationGeneration tool continuation ids', () => {
       expect.objectContaining({
         identifier: 'notion',
         isHttpMcp: true,
-        outcome: 'completed',
+        outcome: success ? 'completed' : 'failed',
         toolCallId: 'call-mcp',
       }),
     );
+    expect(batch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ failureCount: success ? 0 : 1, resultCount: success ? 1 : 0 }),
+      'settled',
+    );
+    expect(consumeProtocolResponse).toHaveBeenCalledTimes(2);
   });
 
   it('reports failed tool completions when executeConversationToolStep throws', async () => {
