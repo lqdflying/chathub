@@ -67,7 +67,7 @@ const gpt56Settings: AiModelSettings = {
 export const openaiChatModels: AIChatModelCard[] = [
   {
     abilities: { ...gpt56Abilities },
-    contextWindowTokens: 1_050_000,
+    contextWindowTokens: 872_000,
     description:
       "GPT-6.3 Astra is OpenAI's flagship model for complex coding, visual design, research, and native audio and video understanding.",
     displayName: 'GPT-6.3 Astra',

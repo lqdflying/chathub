@@ -5,7 +5,7 @@ import { ModelProviderCard } from '@/types/llm';
 const OpenAICompatible: ModelProviderCard = {
   chatModels: [
     {
-      contextWindowTokens: 1_050_000,
+      contextWindowTokens: 872_000,
       description:
         'GPT-6.3 Astra through an OpenAI-compatible Chat Completions or Responses gateway.',
       displayName: 'GPT-6.3 Astra',

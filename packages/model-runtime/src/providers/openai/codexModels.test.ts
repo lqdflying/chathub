@@ -29,11 +29,16 @@ describe('codexModels', () => {
       accountId: 'acct',
       fetchFn: vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({ data: [{ id: 'gpt-5.4' }, { id: 'o3' }] }),
+        json: async () => ({ data: [{ id: 'gpt-6.3-astra' }, { id: 'o3' }] }),
       }),
     });
 
-    expect(models.map((model) => model.id)).toEqual(expect.arrayContaining(['gpt-5.4', 'o3']));
+    expect(models).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ contextWindowTokens: 872_000, id: 'gpt-6.3-astra' }),
+        expect.objectContaining({ id: 'o3' }),
+      ]),
+    );
   });
 
   it('normalizes live catalog shapes', () => {

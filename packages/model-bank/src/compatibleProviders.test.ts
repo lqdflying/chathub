@@ -44,7 +44,7 @@ describe('compatible provider fixed model lists', () => {
         structuredOutput: true,
         vision: true,
       },
-      contextWindowTokens: 1_050_000,
+      contextWindowTokens: 872_000,
       displayName: 'GPT-6.3 Astra',
       enabled: true,
       maxOutput: 128_000,
@@ -125,7 +125,7 @@ describe('compatible provider fixed model lists', () => {
         abilities: {
           search: false,
         },
-        contextWindowTokens: 1_050_000,
+        contextWindowTokens: modelId === 'gpt-6.3-astra' ? 872_000 : 1_050_000,
         enabled: true,
         maxOutput: 128_000,
         settings: {

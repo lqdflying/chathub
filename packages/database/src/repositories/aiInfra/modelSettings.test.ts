@@ -36,7 +36,7 @@ describe('injectModelSettings', () => {
         type: 'chat',
       });
 
-      expect(model.contextWindowTokens).toBe(1_050_000);
+      expect(model.contextWindowTokens).toBe(modelId === 'gpt-6.3-astra' ? 872_000 : 1_050_000);
     },
   );
 
