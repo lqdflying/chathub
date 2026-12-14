@@ -2,11 +2,12 @@
  * CHATHUB_OPENAI_CODEX_DEBUG — prefixed JSON for ChatGPT / Codex OAuth and
  * chatgpt.com/backend-api/codex traffic. Value semantics match
  * CHATHUB_TOOLS_DEBUG (unset/0/false/off → off; 1/true/on/safe → on;
- * verbose/2 → same records). Never logs tokens, device codes, emails,
+ * verbose/2 → same records). Never logs credentials, device codes, emails,
  * prompts, or response text.
  *
  * @see https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status
  */
+import type OpenAI from 'openai';
 
 const OFF_VALUES = new Set(['', '0', 'false', 'off']);
 const ON_VALUES = new Set(['1', 'true', 'on', 'safe', '2', 'verbose']);
@@ -33,6 +34,62 @@ export type OpenAICodexDebugEvent =
 export const isOpenAICodexDebugEnabled = (): boolean => {
   const value = (process.env.CHATHUB_OPENAI_CODEX_DEBUG ?? '').trim().toLowerCase();
   return ON_VALUES.has(value) && !OFF_VALUES.has(value);
+};
+
+export const createCodexStreamDiagnostics = (startedAt: number) => {
+  if (!isOpenAICodexDebugEnabled()) return;
+
+  // The same call can appear in a completion event, a finished item and the final output.
+  const actions = new Map<string | number, string | undefined>();
+  let firstTextMs: number | undefined;
+  let reasoningTokens: number | undefined;
+
+  const recordSearch = (item: OpenAI.Responses.ResponseOutputItem, index: number) => {
+    if (item?.type !== 'web_search_call' || item.status !== 'completed') return;
+    const key = item.id ?? index;
+    actions.set(key, item.action?.type ?? actions.get(key));
+  };
+
+  return {
+    observe(event: OpenAI.Responses.ResponseStreamEvent) {
+      switch (event?.type) {
+        case 'response.output_text.delta': {
+          if (firstTextMs === undefined && typeof event.delta === 'string' && event.delta.trim()) {
+            firstTextMs = Date.now() - startedAt;
+          }
+          break;
+        }
+        case 'response.web_search_call.completed': {
+          const key = event.item_id ?? event.output_index;
+          if (!actions.has(key)) actions.set(key, undefined);
+          break;
+        }
+        case 'response.output_item.done': {
+          recordSearch(event.item, event.output_index);
+          break;
+        }
+        case 'response.completed':
+        case 'response.incomplete':
+        case 'response.failed': {
+          const response = event.response;
+          if (Array.isArray(response?.output)) response.output.forEach(recordSearch);
+          reasoningTokens = response?.usage?.output_tokens_details?.reasoning_tokens;
+          break;
+        }
+      }
+    },
+    summary() {
+      const types = [...actions.values()];
+      return {
+        findInPageCount: types.filter((type) => type === 'find_in_page').length,
+        firstTextMs,
+        openPageCount: types.filter((type) => type === 'open_page').length,
+        reasoningTokens,
+        searchCount: types.filter((type) => type === 'search').length,
+        webSearchCallCount: actions.size,
+      };
+    },
+  };
 };
 
 export const classifyCodexMediaType = (value?: string | null): string => {
@@ -124,6 +181,10 @@ export const logOpenAICodexDebugSafe = (
   };
 
   for (const [key, value] of Object.entries(fields)) {
+    if (key === 'requestHash') {
+      if (typeof value === 'string' && /^[\da-f]{32}$/.test(value)) record[key] = value;
+      continue;
+    }
     if (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) {
       record[key] = value;
       continue;

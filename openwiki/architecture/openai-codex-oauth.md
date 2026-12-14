@@ -128,14 +128,26 @@ logging. It ignores client-supplied cache keys. The body field follows the
 The fingerprint covers the outgoing body, so it changes as the conversation grows.
 
 `CHATHUB_OPENAI_CODEX_DEBUG=1` emits prefixed JSON
-`[chathub-openai-codex-debug:<event>]`. Safe fields only: HTTP status,
-media-type class, durations, SSE event counts, allowlisted outcomes
+`[chathub-openai-codex-debug:<event>]`. The chat events include the keyed
+`requestHash` when cache diagnostics supply it. `chat_request_started` reports
+`requestBytes` for the serialized UTF-8 body and `webSearchEnabled` from the
+outgoing tool list. `chat_stream_settled` records `firstTextMs` from the request
+timer to the first nonblank output text delta and `reasoningTokens` from
+`usage.output_tokens_details.reasoning_tokens`. Missing values stay absent.
+
+The stream observer counts completed `web_search_call` items once across
+completion events, finished items and terminal output. `webSearchCallCount`
+includes calls with no action detail. `searchCount`, `openPageCount` and
+`findInPageCount` count reported actions. A search action can contain multiple
+queries. The observer never logs item IDs, queries, URLs or search results.
+
+Other fields include HTTP status, media-type class, durations, SSE event counts and outcomes
 (`ok` / `empty` / `failed` / `incomplete` / `unexpected_end` /
 `parse_error` / `cancelled` / `error` / `pending` / `connected` /
 `denied` / `live` / `missing` / `codex` / `platform` / `transient`).
 `usage_fetch_settled` reports HTTP status and whether 5-hour / weekly windows were present. `chat_request_settled` `ok` is HTTP 200 only. `chat_stream_settled`
 follows the Responses lifecycle (`onCompletion` / `onError` terminal
-reason / cancel), not whether any SSE frame parsed. Tokens, device
+reason / cancel). Credentials, device
 codes, emails, and prompt/response text are never logged. Platform
 `DEBUG_OPENAI_CHAT_COMPLETION` / `DEBUG_OPENAI_RESPONSES` do **not** cover
 this path — `LobeOpenAI.chat` bypasses the factory when

@@ -1,3 +1,5 @@
+import type OpenAI from 'openai';
+
 import { GPT63_ASTRA_MODEL_PATTERN } from '../../const/models';
 import {
   createModelCacheDiagnosticCallbacks,
@@ -11,6 +13,7 @@ import { StreamingResponse } from '../../utils/response';
 import {
   classifyCodexMediaType,
   classifyCodexStreamSettled,
+  createCodexStreamDiagnostics,
   describeOpenAICodexErrorClass,
   logOpenAICodexDebugSafe,
 } from './codexDebug';
@@ -129,7 +132,7 @@ export const buildCodexResponsesPayload = async (
 
 export async function* parseCodexResponsesSse(
   response: Response,
-): AsyncGenerator<Record<string, unknown>> {
+): AsyncGenerator<OpenAI.Responses.ResponseStreamEvent> {
   if (!response.body) return;
 
   const reader = response.body.getReader();
@@ -152,7 +155,7 @@ export async function* parseCodexResponsesSse(
           .map((line) => line.slice(5).trim())
           .join('\n');
         if (!data || data === '[DONE]') continue;
-        yield JSON.parse(data) as Record<string, unknown>;
+        yield JSON.parse(data) as OpenAI.Responses.ResponseStreamEvent;
       }
 
       if (done) break;
@@ -191,10 +194,6 @@ export const chatWithCodexResponses = async ({
   const startedAt = Date.now();
 
   await options?.onRequestPrepared?.(body, { apiMode: 'responses' });
-  logOpenAICodexDebugSafe('chat_request_started', {
-    operation: 'chat',
-    provider: 'openai',
-  });
 
   const diagnostics = options?.cacheDiagnostics;
   const requestHash = emitModelCacheRequest(diagnostics, {
@@ -214,10 +213,21 @@ export const chatWithCodexResponses = async ({
     requestHash,
   });
 
+  const streamDiagnostics = createCodexStreamDiagnostics(startedAt);
   let response: Response;
   try {
+    const requestBody = JSON.stringify(body);
+    if (streamDiagnostics) {
+      logOpenAICodexDebugSafe('chat_request_started', {
+        operation: 'chat',
+        provider: 'openai',
+        requestBytes: new TextEncoder().encode(requestBody).byteLength,
+        requestHash,
+        webSearchEnabled: !!body.tools?.some((tool) => tool.type === 'web_search'),
+      });
+    }
     response = await fetchFn(url, {
-      body: JSON.stringify(body),
+      body: requestBody,
       headers,
       method: 'POST',
       signal: options?.signal,
@@ -228,6 +238,7 @@ export const chatWithCodexResponses = async ({
       errorClass: describeOpenAICodexErrorClass(error),
       outcome: 'transport_error',
       provider: 'openai',
+      requestHash,
     });
     await cacheCallbacks?.onError?.(error);
     throw error;
@@ -241,6 +252,7 @@ export const chatWithCodexResponses = async ({
     mediaType,
     outcome: response.ok ? 'ok' : 'http_error',
     provider: 'openai',
+    requestHash,
   });
 
   if (!response.ok) {
@@ -280,14 +292,17 @@ export const chatWithCodexResponses = async ({
       durationMs: Date.now() - streamStartedAt,
       outcome: classified.outcome,
       provider: 'openai',
+      requestHash,
       ...(classified.reason ? { reason: classified.reason } : {}),
       sseEventCount: streamState.sseEventCount,
+      ...streamDiagnostics?.summary(),
     });
   };
 
   async function* countedCodexSse() {
     for await (const event of parseCodexResponsesSse(response)) {
       streamState.sseEventCount += 1;
+      streamDiagnostics?.observe(event);
       yield event;
     }
   }

@@ -3,6 +3,7 @@ import { CrawlImplType, Crawler } from '@lobechat/web-crawler';
 import pMap from 'p-map';
 
 import { toolsEnv } from '@/envs/tools';
+import { isToolsDebugEnabled, logToolsDebugSafe } from '@/libs/logger/toolsDebug';
 
 import { SearchImplType, SearchServiceImpl, createSearchServiceImpl } from './impls';
 
@@ -10,6 +11,36 @@ const parseImplEnv = (envString: string = '') => {
   // Handle full-width commas and extra whitespace
   const envValue = envString.replaceAll('，', ',').trim();
   return envValue.split(',').filter(Boolean);
+};
+
+const measureBuiltinSearch = async <T extends { results: unknown[] }>(
+  operation: 'crawlPages' | 'webSearch',
+  run: () => Promise<T>,
+) => {
+  if (!isToolsDebugEnabled()) return run();
+
+  const startedAt = Date.now();
+  let results: unknown[] | undefined;
+  try {
+    const response = await run();
+    results = response.results;
+    return response;
+  } finally {
+    const durationMs = Date.now() - startedAt;
+    let resultBytes: number | undefined;
+    try {
+      if (results) resultBytes = Buffer.byteLength(JSON.stringify(results));
+    } catch {
+      // A provider value that cannot be serialized must not change the search outcome.
+    }
+    logToolsDebugSafe('builtin_search_settled', {
+      durationMs,
+      operation,
+      outcome: results ? 'ok' : 'failed',
+      resultBytes,
+      resultCount: results?.length,
+    });
+  }
 };
 
 /**
@@ -30,17 +61,13 @@ export class SearchService {
   }
 
   async crawlPages(input: { impls?: CrawlImplType[]; urls: string[] }) {
-    const crawler = new Crawler({ impls: this.crawlerImpls });
-
-    const results = await pMap(
-      input.urls,
-      async (url) => {
-        return await crawler.crawl({ impls: input.impls, url });
-      },
-      { concurrency: 3 },
-    );
-
-    return { results };
+    return measureBuiltinSearch('crawlPages', async () => {
+      const crawler = new Crawler({ impls: this.crawlerImpls });
+      const results = await pMap(input.urls, (url) => crawler.crawl({ impls: input.impls, url }), {
+        concurrency: 3,
+      });
+      return { results };
+    });
   }
 
   private get searchImpls() {
@@ -54,7 +81,16 @@ export class SearchService {
     return this.searchImpl.query(query, params);
   }
 
-  async webSearch({ query, searchCategories, searchEngines, searchTimeRange }: SearchQuery) {
+  async webSearch(input: SearchQuery) {
+    return measureBuiltinSearch('webSearch', () => this.searchWithFallbacks(input));
+  }
+
+  private async searchWithFallbacks({
+    query,
+    searchCategories,
+    searchEngines,
+    searchTimeRange,
+  }: SearchQuery) {
     const supportsParam = (param: keyof SearchParams) =>
       !this.searchImpl.unsupportedSearchParams?.includes(param);
 

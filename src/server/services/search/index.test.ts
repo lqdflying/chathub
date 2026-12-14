@@ -1,7 +1,7 @@
 // @vitest-environment node
 import type { SearchParams } from '@lobechat/types';
 import { Crawler } from '@lobechat/web-crawler';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { toolsEnv } from '@/envs/tools';
 
@@ -34,6 +34,74 @@ describe('SearchService', () => {
     mockSearchImpl = createMockSearchImpl();
     vi.mocked(createSearchServiceImpl).mockReturnValue(mockSearchImpl as any);
     searchService = new SearchService();
+  });
+
+  describe('built-in search diagnostics', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllEnvs();
+    });
+
+    it('reports one duration across retries and measures only the final results', async () => {
+      vi.stubEnv('CHATHUB_TOOLS_DEBUG', '1');
+      const logs = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+      const results = [{ content: 'private 你好', url: 'https://private.test' }];
+      mockSearchImpl.query
+        .mockImplementationOnce(async () => {
+          clock.mockReturnValue(1040);
+          return { results: [] };
+        })
+        .mockImplementationOnce(async () => {
+          clock.mockReturnValue(1120);
+          return { results };
+        });
+      const result = await searchService.webSearch({
+        query: 'private query',
+        searchEngines: ['google'],
+      });
+
+      expect(result.results).toBe(results);
+      expect(logs).toHaveBeenCalledTimes(1);
+      const [prefix, record] = logs.mock.calls[0];
+      expect(prefix).toBe('[chathub-tools-debug:builtin_search_settled]');
+      expect(JSON.parse(record)).toMatchObject({
+        durationMs: 120,
+        operation: 'webSearch',
+        outcome: 'ok',
+        resultBytes: Buffer.byteLength(JSON.stringify(results)),
+        resultCount: 1,
+      });
+      expect(record).not.toContain('private');
+    });
+
+    it('preserves crawl errors and keeps the error and page URL out of logs', async () => {
+      vi.stubEnv('CHATHUB_TOOLS_DEBUG', 'verbose');
+      const logs = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const error = new Error('private error');
+      vi.mocked(Crawler).mockImplementation(
+        () => ({ crawl: vi.fn().mockRejectedValue(error) }) as any,
+      );
+      await expect(searchService.crawlPages({ urls: ['https://private.test'] })).rejects.toBe(
+        error,
+      );
+      expect(logs).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(logs.mock.calls[0][1])).toMatchObject({
+        operation: 'crawlPages',
+        outcome: 'failed',
+      });
+      expect(JSON.stringify(logs.mock.calls)).not.toContain('private');
+    });
+
+    it('skips result measurement and logging when disabled', async () => {
+      vi.stubEnv('CHATHUB_TOOLS_DEBUG', '0');
+      const logs = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const toJSON = vi.fn();
+      mockSearchImpl.query.mockResolvedValue({ results: [{ toJSON }] });
+      await searchService.webSearch({ query: 'test' });
+      expect(toJSON).not.toHaveBeenCalled();
+      expect(logs).not.toHaveBeenCalled();
+    });
   });
 
   describe('constructor', () => {

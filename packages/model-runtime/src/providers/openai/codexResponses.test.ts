@@ -277,6 +277,92 @@ describe('codexResponses', () => {
       return { logs, response };
     };
 
+    it('measures Codex search actions and first text without logging the payload', async () => {
+      vi.stubEnv('CHATHUB_OPENAI_CODEX_DEBUG', '1');
+      const logs = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+      const requestHash = 'a'.repeat(32);
+      const search = {
+        action: { queries: ['private query'], type: 'search' },
+        id: 'private-call',
+        status: 'completed',
+        type: 'web_search_call',
+      };
+      const events = [
+        { item_id: search.id, type: 'response.web_search_call.completed' },
+        { item: search, output_index: 0, type: 'response.output_item.done' },
+        { delta: 'private text', type: 'response.output_text.delta' },
+        {
+          response: {
+            id: 'private-response',
+            output: [
+              search,
+              { ...search, action: { type: 'open_page', url: 'https://private.test' }, id: 'p' },
+              { ...search, action: { type: 'find_in_page' }, id: 'f' },
+              { ...search, id: 'failed', status: 'failed' },
+            ],
+            status: 'completed',
+            usage: {
+              input_tokens: 64,
+              output_tokens: 9,
+              output_tokens_details: { reasoning_tokens: 7 },
+              total_tokens: 73,
+            },
+          },
+          type: 'response.completed',
+        },
+      ];
+      let stream!: ReadableStreamDefaultController<Uint8Array>;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          stream = controller;
+          controller.enqueue(new TextEncoder().encode(createdFrame));
+        },
+      });
+      const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(new Response(body));
+      const response = await chatWithCodexResponses({
+        accessToken: 'private-token',
+        accountId: 'private-account',
+        fetchFn,
+        options: {
+          cacheDiagnostics: {
+            emit: vi.fn(),
+            fingerprint: () => requestHash,
+            provider: 'openai',
+            runtimeFamily: 'openai',
+          },
+        },
+        payload: {
+          enabledSearch: true,
+          messages: [{ content: 'private 你好', role: 'user' }],
+          model: 'gpt-6.3-astra',
+        },
+      });
+      clock.mockReturnValue(1123);
+      stream.enqueue(new TextEncoder().encode(events.map(sseFrame).join('')));
+      stream.close();
+      expect(await response.text()).toContain('private text');
+      const request = logs.mock.calls.find(
+        ([prefix]) => prefix === `[${OPENAI_CODEX_DEBUG_NAMESPACE}:chat_request_started]`,
+      );
+      expect(JSON.parse(request![1] as string)).toMatchObject({
+        requestBytes: Buffer.byteLength(fetchFn.mock.calls[0][1]!.body as string),
+        requestHash,
+        webSearchEnabled: true,
+      });
+      expect(readChatStreamSettled(logs)).toMatchObject({
+        findInPageCount: 1,
+        firstTextMs: 123,
+        openPageCount: 1,
+        outcome: 'ok',
+        reasoningTokens: 7,
+        requestHash,
+        searchCount: 1,
+        webSearchCallCount: 3,
+      });
+      expect(JSON.stringify(logs.mock.calls)).not.toContain('private');
+    });
+
     it('logs ok only after a completed Responses lifecycle', async () => {
       const onCompletion = vi.fn();
       const onError = vi.fn();
@@ -291,10 +377,15 @@ describe('codexResponses', () => {
       await response.text();
       expect(onCompletion).toHaveBeenCalledTimes(1);
       expect(onError).not.toHaveBeenCalled();
-      expect(readChatStreamSettled(logs)).toMatchObject({
+      const settled = readChatStreamSettled(logs);
+      expect(settled).toMatchObject({
         outcome: 'ok',
         sseEventCount: 1,
+        webSearchCallCount: 0,
       });
+      expect(settled).not.toHaveProperty('firstTextMs');
+      expect(settled).not.toHaveProperty('reasoningTokens');
+      expect(settled).not.toHaveProperty('requestHash');
     });
 
     it.each([

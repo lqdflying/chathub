@@ -222,6 +222,14 @@ Provider-native tools are not local completions. OpenAI web search, Moonshot
 This distinction prevents provider-side search from being counted as a
 successful local result.
 
+With `CHATHUB_TOOLS_DEBUG=1`, `SearchService` emits one `builtin_search_settled`
+record per `webSearch` or `crawlPages` operation for both browser and worker
+calls. `durationMs` includes fallback attempts. `resultCount` and `resultBytes`
+measure the final results array and its UTF-8 JSON size before the web-browsing
+runtime trims and formats it. A rejected operation reports `failed` without
+result data. See [Codex diagnostics](../architecture/openai-codex-oauth.md#diagnostics)
+for provider-hosted search actions.
+
 Useful phase events include `tools_rpc_started|complete|failed`,
 `tool_result_persistence_started|complete|failed`, `client_cache_lookup`,
 `client_initialization_*`, `oauth_operation_*`, `transport_request_*`,

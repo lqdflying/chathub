@@ -41,6 +41,7 @@ export type ToolsDebugEvent =
   | 'assistant_finalization_rpc_failed'
   | 'assistant_finalization_rpc_handler_error'
   | 'assistant_finalization_rpc_started'
+  | 'builtin_search_settled'
   | 'call_tool'
   | 'call_tool_complete'
   | 'call_tool_error'
