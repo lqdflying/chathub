@@ -1,3 +1,4 @@
+import { GPT63_ASTRA_MODEL_PATTERN } from '../../const/models';
 import {
   createModelCacheDiagnosticCallbacks,
   emitModelCacheRequest,
@@ -22,7 +23,7 @@ import {
 export type CodexResponsesRequest = {
   include: string[];
   input: unknown[];
-  instructions: string;
+  instructions?: string;
   model: string;
   prompt_cache_key?: string;
   reasoning?: { effort?: string };
@@ -96,7 +97,13 @@ export const buildCodexResponsesPayload = async (
     instructionMessages.map((message) => messageText(message.content)).filter(Boolean).join('\n\n') ||
     'You are a helpful assistant.';
 
-  const input = await convertOpenAIResponseInputs(inputMessages as any, 'openai');
+  // GPT-6.3 Astra renders top-level instructions after the last cacheable input.
+  const useDeveloperPrefix = GPT63_ASTRA_MODEL_PATTERN.test(payload.model);
+  if (useDeveloperPrefix) {
+    inputMessages.unshift({ content: instructions, role: 'developer' });
+  }
+
+  const input = await convertOpenAIResponseInputs(inputMessages, 'openai');
   const verbosity = payload.text?.verbosity || payload.verbosity;
   const effort = payload.reasoning?.effort || payload.reasoning_effort;
   const tools: CodexResponsesRequest['tools'] = (payload.tools ?? []).map((tool) => ({
@@ -109,7 +116,7 @@ export const buildCodexResponsesPayload = async (
   return {
     include: ['reasoning.encrypted_content'],
     input,
-    instructions,
+    ...(useDeveloperPrefix ? {} : { instructions }),
     model: payload.model,
     store: false,
     stream: true,

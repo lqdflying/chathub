@@ -99,9 +99,15 @@ A live Codex row is a credential even with no vault key and no `OPENAI_API_KEY`.
 - Headers: `Authorization: Bearer`, `chatgpt-account-id`,
   `OpenAI-Beta: responses=experimental`, `accept: text/event-stream`,
   `originator: chathub`, `User-Agent: ChatHub`
-- Body: `store: false`, `stream: true`, top-level `instructions`, `input`
-  from non-system messages, `include: ["reasoning.encrypted_content"]`,
-  optional `text.verbosity` / `reasoning.effort`, function tools with `strict: false`
+- The body uses `store: false`, `stream: true`, `include: ["reasoning.encrypted_content"]`,
+  optional `text.verbosity` / `reasoning.effort`, and function tools with `strict: false`.
+- For `gpt-6.3-astra` and dated snapshots, `buildCodexResponsesPayload` combines system
+  and developer text in order as the first `developer` message in `input`.
+  [Astra places top-level instructions outside the cacheable prefix](https://developers.openai.com/api/docs/guides/prompt-caching),
+  so the adapter omits `instructions` on this path, as the
+  [Codex client does](https://github.com/openai/codex/commit/c9253c4977e485d6a098282ad583a6db9585d7ff).
+  The default prompt uses the same leading message when no text is supplied.
+  Other models keep the combined text in `instructions`.
 - When `enabledSearch` is true, `buildCodexResponsesPayload` appends
   `{ type: "web_search", external_web_access: true }` even if there are no
   function tools. This follows [Codex live search](https://github.com/openai/codex/blob/rust-v0.154.0/codex-rs/core/src/tools/hosted_spec.rs).

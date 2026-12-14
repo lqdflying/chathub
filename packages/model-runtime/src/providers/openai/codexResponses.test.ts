@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readStreamChunk } from '../../core/streams/utils';
+import type { OpenAIChatMessage } from '../../types';
 import { OPENAI_CODEX_DEBUG_NAMESPACE } from './codexDebug';
 import {
   buildCodexResponsesHeaders,
@@ -76,6 +77,44 @@ describe('codexResponses', () => {
     expect(JSON.stringify(body.input)).toContain('Hello');
     expect(JSON.stringify(body.input)).not.toContain('Be brief.');
   });
+
+  it.each(['gpt-6.3-astra', 'gpt-6.3-astra-2026-12-11'])(
+    'keeps the %s developer prefix intact across a tool continuation',
+    async (model) => {
+      const messages: OpenAIChatMessage[] = [
+        { content: 'Be brief.', role: 'system' },
+        { content: [{ text: 'Use lookup.', type: 'text' }], role: 'developer' },
+        { content: 'Hello', role: 'user' },
+      ];
+      const first = await buildCodexResponsesPayload({ messages, model });
+      const next = await buildCodexResponsesPayload({
+        messages: [
+          ...messages,
+          {
+            content: '',
+            role: 'assistant',
+            tool_calls: [
+              { function: { arguments: '{}', name: 'lookup' }, id: 'a', type: 'function' },
+            ],
+          },
+          { content: 'Found', role: 'tool', tool_call_id: 'a' },
+        ],
+        model,
+      });
+
+      expect(first).not.toHaveProperty('instructions');
+      expect(next).not.toHaveProperty('instructions');
+      expect(first.input).toEqual([
+        { content: 'Be brief.\n\nUse lookup.', role: 'developer' },
+        { content: 'Hello', role: 'user' },
+      ]);
+      expect(next.input).toEqual([
+        ...first.input,
+        { arguments: '{}', call_id: 'a', name: 'lookup', type: 'function_call' },
+        { call_id: 'a', output: 'Found', type: 'function_call_output' },
+      ]);
+    },
+  );
 
   it('parses Codex SSE fixtures into JSON events', async () => {
     const stream = new ReadableStream({
@@ -166,11 +205,18 @@ describe('codexResponses', () => {
     await readStreamChunk(response.body!);
 
     const init = fetchFn.mock.calls[0][1];
-    expect(JSON.parse(init.body).prompt_cache_key).toBe('trusted-topic');
+    const body = JSON.parse(init.body);
+    expect(body.prompt_cache_key).toBe('trusted-topic');
+    expect(body).not.toHaveProperty('instructions');
+    expect(body.input).toEqual([
+      { content: 'You are a helpful assistant.', role: 'developer' },
+      { content: 'private prompt', role: 'user' },
+    ]);
     expect(init.headers.session_id).toBe('trusted-topic');
     expect(emit.mock.calls.map(([event]) => event)).toMatchObject([
       {
         cachePolicy: { promptCacheKey: true, sessionAffinity: true },
+        inputItemCount: 2,
         requestHash: 'request-hash',
         type: 'request',
       },

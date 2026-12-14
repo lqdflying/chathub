@@ -1,3 +1,6 @@
+/** Official GPT-6.3 Astra plus dated snapshots (`gpt-6.3-astra-…`). */
+export const GPT63_ASTRA_MODEL_PATTERN = /^gpt-6\.3-astra(?:-|$)/;
+
 export const systemToUserModels = new Set([
   'o1-preview',
   'o1-preview-2024-09-12',

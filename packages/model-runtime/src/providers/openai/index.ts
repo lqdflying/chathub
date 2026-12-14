@@ -1,6 +1,10 @@
 import { ModelProvider } from 'model-bank';
 
-import { isDisableStreamModel, isResponsesAPIOnlyModel } from '../../const/models';
+import {
+  GPT63_ASTRA_MODEL_PATTERN,
+  isDisableStreamModel,
+  isResponsesAPIOnlyModel,
+} from '../../const/models';
 import { pruneReasoningPayload } from '../../core/contextBuilders/openai';
 import {
   OpenAICompatibleFactoryOptions,
@@ -39,8 +43,7 @@ export const GPT61_SOL_MODEL_PATTERN = /^gpt-6\.1-sol(?:-|$)/;
 /** Official GPT-6.2 Astra plus dated snapshots (`gpt-6.2-astra-…`). */
 export const GPT62_ASTRA_MODEL_PATTERN = /^gpt-6\.2-astra(?:-|$)/;
 
-/** Official GPT-6.3 Astra plus dated snapshots (`gpt-6.3-astra-…`). */
-export const GPT63_ASTRA_MODEL_PATTERN = /^gpt-6\.3-astra(?:-|$)/;
+export { GPT63_ASTRA_MODEL_PATTERN } from '../../const/models';
 
 export const isGpt6AstraModel = (model: string): boolean => GPT6_ASTRA_MODEL_PATTERN.test(model);
 
