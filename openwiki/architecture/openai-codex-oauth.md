@@ -110,7 +110,16 @@ A live Codex row is a credential even with no vault key and no `OPENAI_API_KEY`.
 Live catalog: `GET .../codex/models?client_version=0.154.0` (pinned Codex CLI
 version). Static fallback if the fetch fails.
 
+The Codex adapter sends the same server-derived conversation key in
+`session_id` and `prompt_cache_key` when available, independently of debug
+logging. It ignores client-supplied cache keys. The body field follows the
+[Codex Responses client](https://github.com/openai/codex/blob/main/codex-rs/core/src/client.rs).
+
 ## Diagnostics
+
+`DEBUG_OPENAI_CACHE=1` connects the OAuth adapter to the shared
+`model-cache-debug` request and usage events. Match them by `requestHash`.
+The fingerprint covers the outgoing body, so it changes as the conversation grows.
 
 `CHATHUB_OPENAI_CODEX_DEBUG=1` emits prefixed JSON
 `[chathub-openai-codex-debug:<event>]`. Safe fields only: HTTP status,

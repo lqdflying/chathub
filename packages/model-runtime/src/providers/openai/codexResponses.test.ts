@@ -71,6 +71,7 @@ describe('codexResponses', () => {
       stream: true,
       text: { verbosity: 'low' },
     });
+    expect(body).not.toHaveProperty('prompt_cache_key');
     expect(body.tools?.[0]).toMatchObject({ name: 'lookup', strict: false });
     expect(JSON.stringify(body.input)).toContain('Hello');
     expect(JSON.stringify(body.input)).not.toContain('Be brief.');
@@ -122,6 +123,65 @@ describe('codexResponses', () => {
     expect(callbacks.onCompletion).toHaveBeenCalledTimes(1);
     expect(callbacks.onFinal).toHaveBeenCalledTimes(1);
     expect(callbacks.onCancel).not.toHaveBeenCalled();
+  });
+
+  it('sends only the trusted key and correlates Codex cache usage with the request', async () => {
+    const emit = vi.fn();
+    const fetchFn = vi.fn().mockResolvedValue(
+      new Response(
+        sseFrame({
+          response: {
+            id: 'resp_cached',
+            status: 'completed',
+            usage: {
+              input_tokens: 2048,
+              input_tokens_details: { cached_tokens: 1024 },
+              output_tokens: 1,
+              total_tokens: 2049,
+            },
+          },
+          type: 'response.completed',
+        }),
+      ),
+    );
+    const response = await chatWithCodexResponses({
+      accessToken: 'tok',
+      accountId: 'acct_1',
+      fetchFn,
+      options: {
+        cacheDiagnostics: {
+          emit,
+          fingerprint: (scope) => scope + '-hash',
+          provider: 'openai',
+          runtimeFamily: 'openai',
+        },
+        trustedPromptCacheKey: 'trusted-topic',
+      },
+      payload: {
+        messages: [{ content: 'private prompt', role: 'user' }],
+        model: 'gpt-6.3-astra',
+        prompt_cache_key: 'untrusted',
+      } as any,
+    });
+    await readStreamChunk(response.body!);
+
+    const init = fetchFn.mock.calls[0][1];
+    expect(JSON.parse(init.body).prompt_cache_key).toBe('trusted-topic');
+    expect(init.headers.session_id).toBe('trusted-topic');
+    expect(emit.mock.calls.map(([event]) => event)).toMatchObject([
+      {
+        cachePolicy: { promptCacheKey: true, sessionAffinity: true },
+        requestHash: 'request-hash',
+        type: 'request',
+      },
+      {
+        cacheStatus: 'mixed',
+        requestHash: 'request-hash',
+        type: 'usage',
+        usage: { inputCachedTokens: 1024, totalInputTokens: 2048 },
+      },
+    ]);
+    expect(JSON.stringify(emit.mock.calls)).not.toMatch(/private prompt|trusted-topic/);
   });
 
   it('invokes onCancel once when the consumer cancels the stream', async () => {

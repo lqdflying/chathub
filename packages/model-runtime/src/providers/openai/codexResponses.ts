@@ -1,3 +1,7 @@
+import {
+  createModelCacheDiagnosticCallbacks,
+  emitModelCacheRequest,
+} from '../../core/cacheDiagnostics';
 import { convertOpenAIResponseInputs } from '../../core/contextBuilders/openai';
 import { OpenAIResponsesStream } from '../../core/streams';
 import type { ChatMethodOptions, ChatStreamPayload, OpenAIChatMessage } from '../../types';
@@ -20,6 +24,7 @@ export type CodexResponsesRequest = {
   input: unknown[];
   instructions: string;
   model: string;
+  prompt_cache_key?: string;
   reasoning?: { effort?: string };
   store: false;
   stream: true;
@@ -78,6 +83,7 @@ export const buildCodexResponsesHeaders = ({
 
 export const buildCodexResponsesPayload = async (
   payload: ChatStreamPayload,
+  trustedPromptCacheKey?: string,
 ): Promise<CodexResponsesRequest> => {
   const messages = payload.messages ?? [];
   const instructionMessages = messages.filter(
@@ -107,6 +113,7 @@ export const buildCodexResponsesPayload = async (
     model: payload.model,
     store: false,
     stream: true,
+    ...(trustedPromptCacheKey ? { prompt_cache_key: trustedPromptCacheKey } : {}),
     ...(verbosity ? { text: { verbosity } } : {}),
     ...(effort ? { reasoning: { effort } } : {}),
     ...(tools.length ? { tools } : {}),
@@ -170,8 +177,8 @@ export const chatWithCodexResponses = async ({
   options?: ChatMethodOptions;
   payload: ChatStreamPayload;
 }): Promise<Response> => {
-  const body = await buildCodexResponsesPayload(payload);
   const requestId = options?.trustedPromptCacheKey;
+  const body = await buildCodexResponsesPayload(payload, requestId);
   const headers = buildCodexResponsesHeaders({ accessToken, accountId, requestId });
   const url = buildCodexResponsesUrl();
   const startedAt = Date.now();
@@ -180,6 +187,24 @@ export const chatWithCodexResponses = async ({
   logOpenAICodexDebugSafe('chat_request_started', {
     operation: 'chat',
     provider: 'openai',
+  });
+
+  const diagnostics = options?.cacheDiagnostics;
+  const requestHash = emitModelCacheRequest(diagnostics, {
+    apiType: 'responses',
+    cacheMechanism: requestId ? 'request-key' : 'automatic',
+    cachePolicy: { promptCacheKey: !!requestId, sessionAffinity: !!requestId, store: body.store },
+    cacheSupport: 'supported',
+    inputItemCount: body.input.length,
+    model: body.model,
+    requestFingerprintSource: body,
+    stream: body.stream,
+    toolCount: body.tools?.length ?? 0,
+  });
+  const cacheCallbacks = createModelCacheDiagnosticCallbacks(diagnostics, {
+    apiType: 'responses',
+    cacheSupport: 'supported',
+    requestHash,
   });
 
   let response: Response;
@@ -197,6 +222,7 @@ export const chatWithCodexResponses = async ({
       outcome: 'transport_error',
       provider: 'openai',
     });
+    await cacheCallbacks?.onError?.(error);
     throw error;
   }
 
@@ -212,7 +238,7 @@ export const chatWithCodexResponses = async ({
 
   if (!response.ok) {
     const errorText = await response.text().catch(() => '');
-    throw AgentRuntimeError.chat({
+    const error = AgentRuntimeError.chat({
       error: {
         message: errorText || `Codex responses failed (HTTP ${response.status}).`,
         status: response.status,
@@ -220,6 +246,8 @@ export const chatWithCodexResponses = async ({
       errorType: 'ProviderBizError',
       provider: 'openai',
     });
+    await cacheCallbacks?.onError?.(error);
+    throw error;
   }
 
   const streamStartedAt = Date.now();
@@ -269,10 +297,12 @@ export const chatWithCodexResponses = async ({
           },
           onError: async (error, metadata) => {
             streamState.terminalReason = metadata?.terminalReason;
+            await cacheCallbacks?.onError?.(error, metadata);
             await caller?.onError?.(error, metadata);
           },
           onFinal: async (data) => {
             try {
+              await cacheCallbacks?.onFinal?.(data);
               await caller?.onFinal?.(data);
             } finally {
               settleStream();
