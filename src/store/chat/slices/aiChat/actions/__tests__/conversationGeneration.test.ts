@@ -134,6 +134,58 @@ describe('conversationGeneration store actions', () => {
     expect(useChatStore.getState().chatLoadingIds).toEqual([]);
   });
 
+  it('keeps a newer streamed tool step when visibility sync returns an older revision', async () => {
+    const key = messageMapKey(TEST_IDS.SESSION_ID, TEST_IDS.TOPIC_ID);
+    const operation = {
+      assistantMessageId: 'step-1',
+      id: 'cgo_reconnect',
+      kind: 'chat',
+      lane: 'lane-main',
+      phase: 'tools',
+      revision: 1,
+      sessionId: TEST_IDS.SESSION_ID,
+      status: 'processing',
+      topicId: TEST_IDS.TOPIC_ID,
+    };
+    let releaseSync!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      releaseSync = resolve;
+    });
+    vi.mocked(conversationGenerationService.listActive)
+      .mockResolvedValueOnce([operation] as any)
+      .mockImplementationOnce(async () => {
+        await pending;
+        return [operation] as any;
+      });
+    const store = useChatStore.getState();
+    await store.syncActiveConversationGenerations({ reason: 'initial' });
+    expect(useChatStore.getState().chatLoadingIds).toEqual(['step-1']);
+
+    const sync = store.syncActiveConversationGenerations({ reason: 'visibility' });
+    const phaseEnteredAt = new Date().toISOString();
+    const streamed = { assistantMessageId: 'step-2', phase: 'planning', phaseEnteredAt };
+    const result = store.applyConversationGenerationEvent({
+      createdAt: phaseEnteredAt,
+      id: 2,
+      operationId: operation.id,
+      payload: streamed,
+      revision: 2,
+      type: 'snapshot',
+      userId: 'user-1',
+    });
+    expect(result.applied).toBe(true);
+    useChatStore.setState({ conversationNavigationGeneration: 1 });
+    releaseSync();
+    await sync;
+
+    expect(useChatStore.getState().serverGenerationOperations[key][operation.id]).toMatchObject({
+      ...streamed,
+      generation: 1,
+      revision: 2,
+    });
+    expect(useChatStore.getState().chatLoadingIds).toEqual(['step-2']);
+  });
+
   it('persists planning phase from snapshot and status events', () => {
     const { result } = renderHook(() => useChatStore());
     const key = messageMapKey(TEST_IDS.SESSION_ID, TEST_IDS.TOPIC_ID);

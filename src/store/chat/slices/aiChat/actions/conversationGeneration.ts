@@ -534,8 +534,23 @@ export const conversationGeneration: StateCreator<
       generation: state.conversationNavigationGeneration,
     };
     const key = conversationKeyFor(attached.sessionId, attached.topicId);
+    const operations = state.serverGenerationOperations[key] || {};
+    const current = operations[attached.operationId];
+    // A snapshot can advance the tool loop while listActive is in flight.
+    // Keep that progress while rebasing the attachment to the current navigation.
+    if (
+      current?.revision !== undefined &&
+      attached.revision !== undefined &&
+      current.revision > attached.revision
+    ) {
+      attached.assistantMessageId = current.assistantMessageId;
+      attached.phase = current.phase;
+      attached.phaseEnteredAt = current.phaseEnteredAt;
+      attached.revision = current.revision;
+    }
+
     // A reconnect can skip the snapshot that moved a tool loop to its next assistant.
-    const replaced = Object.values(get().serverGenerationOperations[key] || {}).filter(
+    const replaced = Object.values(operations).filter(
       (item) =>
         (item.operationId === attached.operationId || item.lane === attached.lane) &&
         item.assistantMessageId !== attached.assistantMessageId,
