@@ -8,6 +8,8 @@ import { LegacyCodeInterpreterIdentifier, SandboxManifest, isSandboxToolIdentifi
 import SandboxRender from './sandbox/Render';
 import { SkillLoaderManifest } from './skills';
 import SkillLoaderRender from './skills/Render';
+import { TopicHistoryIdentifier } from './topicHistory';
+import TopicHistoryRender from './topicHistory/Render';
 import { WebBrowsingManifest } from './web-browsing';
 import WebBrowsing from './web-browsing/Render';
 
@@ -19,6 +21,7 @@ export const BuiltinToolsRenders: Record<string, BuiltinRender> = {
   [LegacyCodeInterpreterIdentifier]: SandboxRender as BuiltinRender,
   [MemoryManifest.identifier]: MemoryRender as BuiltinRender,
   [SkillLoaderManifest.identifier]: SkillLoaderRender as BuiltinRender,
+  [TopicHistoryIdentifier]: TopicHistoryRender as BuiltinRender,
 };
 
 /** Every Sandbox Hub profile (`lobe-sandbox--<id>`) shares the Sandbox render. */

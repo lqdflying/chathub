@@ -7,6 +7,12 @@ import { builtinToolSelectors } from './selectors';
 
 describe('builtinToolSelectors', () => {
   describe('metaList', () => {
+    it('offers Topic History in the built-in picker without requiring image generation', () => {
+      expect(builtinToolSelectors.metaList(false)(initialState)).toContainEqual(
+        expect.objectContaining({ identifier: 'lobe-topic-history', type: 'builtin' }),
+      );
+    });
+
     it('should return meta list excluding Dalle when showDalle is false', () => {
       const state = {
         ...initialState,

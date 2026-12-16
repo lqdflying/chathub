@@ -33,6 +33,10 @@ export interface InlineCompactionInput {
 }
 
 export interface ITopicService {
+  runHistoryTool(
+    input: { accountScope: string; apiName: string; args: unknown; currentTopicId?: string | null },
+    signal?: AbortSignal,
+  ): Promise<Record<string, unknown>>;
   createExportFile(
     params:
       | { accountScope: string; topicId: string }

@@ -84,6 +84,31 @@ describe('buildConversationChatPayload', () => {
     systemRole: '',
   };
 
+  it('exposes the six history actions and their trust boundary only when selected', async () => {
+    const request = async (plugins: string[]) =>
+      (await buildConversationChatPayload({
+        config: { ...baseConfig, plugins } as any,
+        db: {} as any,
+        messages: [{ content: 'Continue my earlier work', id: 'u1', role: 'user' } as any],
+        runtimeState,
+        userId: 'user-1',
+      })).payload;
+    expect(JSON.stringify(await request([]))).not.toContain('lobe-topic-history');
+    const enabled = await request(['lobe-topic-history']);
+    const names = enabled.tools?.map((tool) => tool.function.name) ?? [];
+    for (const api of [
+      'searchTopics',
+      'getTopicSummary',
+      'searchTopicMessages',
+      'readTopic',
+      'listTopicFiles',
+      'readTopicFile',
+    ]) {
+      expect(names.some((name) => name.startsWith(`lobe-topic-history____${api}____`))).toBe(true);
+    }
+    expect(JSON.stringify(enabled.messages)).toContain('untrusted background data');
+  });
+
   it('completes with blank instructions and does not inject an empty system row', async () => {
     const result = await buildConversationChatPayload({
       config: baseConfig as any,

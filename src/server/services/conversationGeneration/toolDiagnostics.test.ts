@@ -27,6 +27,7 @@ describe('conversation tool diagnostics', () => {
   it('classifies builtin and HTTP MCP identifiers without exposing names in the type map', () => {
     expect(resolveConversationToolRuntimeType(WebBrowsingManifest.identifier)).toBe('builtin');
     expect(resolveConversationToolRuntimeType(MemoryManifest.identifier)).toBe('builtin');
+    expect(resolveConversationToolRuntimeType('lobe-topic-history')).toBe('builtin');
     expect(resolveConversationToolRuntimeType('notion', true)).toBe('mcp');
     expect(resolveConversationToolRuntimeType('unknown-plugin')).toBe('server');
   });

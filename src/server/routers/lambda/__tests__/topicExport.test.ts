@@ -62,6 +62,12 @@ describe('topic.createExportFile', () => {
     mocks.messages.mockResolvedValue([
       { content: 'Hello', id: '1', role: 'user' },
       {
+        content: 'earlier topic transcript',
+        id: 'history',
+        plugin: { identifier: 'lobe-topic-history' },
+        role: 'tool',
+      },
+      {
         content: 'hidden output',
         id: '2',
         metadata: { serverExecuted: true },
@@ -80,6 +86,7 @@ describe('topic.createExportFile', () => {
     expect(JSON.parse(bytes.toString())).toEqual({
       messages: [
         { content: 'Hello', id: '1', role: 'user' },
+        { content: '', id: 'history', role: 'tool' },
         { content: '', id: '2', role: 'tool' },
       ],
       topic: { id: 'selected', title: 'OCI' },

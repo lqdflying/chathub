@@ -1674,6 +1674,15 @@ describe('memory provenance (M2)', () => {
       ).toBe(true);
     });
 
+    it('treats retrieved topics and their attachments as untrusted even for a builtin', () => {
+      expect(
+        isMemoryWriteTainted(
+          [{ plugin: { identifier: 'lobe-topic-history' }, role: 'tool' }],
+          () => true,
+        ),
+      ).toBe(true);
+    });
+
     it('does not taint on builtin non-web tools, the memory tool itself, or non-tool roles', () => {
       expect(
         isMemoryWriteTainted(

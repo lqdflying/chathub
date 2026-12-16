@@ -9,6 +9,7 @@ import { createToolCallSetCorrelation, createToolResultDebugSummary } from '@lob
 import { isToolsDebugEnabled, logToolsDebugSafe } from '@/libs/logger/toolsDebug';
 import { MemoryManifest } from '@/tools/memory';
 import { SkillLoaderManifest } from '@/tools/skills';
+import { TopicHistoryIdentifier } from '@/tools/topicHistory';
 import { WebBrowsingManifest } from '@/tools/web-browsing';
 
 export type ConversationToolBatchCorrelation = ToolCallSetCorrelation & {
@@ -19,6 +20,7 @@ export type ConversationToolBatchCorrelation = ToolCallSetCorrelation & {
 const BUILTIN_TOOL_IDENTIFIERS = new Set([
   MemoryManifest.identifier,
   SkillLoaderManifest.identifier,
+  TopicHistoryIdentifier,
   WebBrowsingManifest.identifier,
 ]);
 

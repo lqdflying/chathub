@@ -386,6 +386,18 @@ export default {
 
   showInPortal: '请在工作区中查看详情',
 
+  topicHistory: {
+    apiName: {
+      getTopicSummary: '获取话题摘要',
+      listTopicFiles: '列出话题文件',
+      readTopic: '读取话题记录',
+      readTopicFile: '读取话题文件',
+      searchTopicMessages: '搜索话题内的消息',
+      searchTopics: '搜索历史话题',
+    },
+    title: '话题历史',
+  },
+
   skillLoader: {
     apiName: {
       create_skill: '创建技能',

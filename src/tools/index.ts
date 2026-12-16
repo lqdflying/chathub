@@ -5,6 +5,7 @@ import { DalleManifest } from './dalle';
 import { MemoryManifest } from './memory';
 import { LEGACY_BUILTIN_TOOL_ALIASES, SandboxIdentifier, isSandboxToolIdentifier } from './sandbox';
 import { SkillLoaderManifest } from './skills';
+import { TopicHistoryManifest } from './topicHistory';
 import { WebBrowsingManifest } from './web-browsing';
 
 export const builtinTools: LobeBuiltinTool[] = [
@@ -22,6 +23,11 @@ export const builtinTools: LobeBuiltinTool[] = [
   {
     identifier: DalleManifest.identifier,
     manifest: DalleManifest,
+    type: 'builtin',
+  },
+  {
+    identifier: TopicHistoryManifest.identifier,
+    manifest: TopicHistoryManifest,
     type: 'builtin',
   },
   {

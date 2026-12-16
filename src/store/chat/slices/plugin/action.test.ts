@@ -13,6 +13,8 @@ import { chatService } from '@/services/chat';
 import { messageService } from '@/services/message';
 import { skillService } from '@/services/skill';
 import { toolTelemetryService } from '@/services/toolTelemetry';
+import { topicService } from '@/services/topic';
+import { agentSelectors } from '@/store/agent/selectors';
 import { chatSelectors } from '@/store/chat/selectors';
 import { useChatStore } from '@/store/chat/store';
 import { deferredBrowserGenerationLaneKey } from '@/store/chat/utils/deferredBrowserGeneration';
@@ -1035,6 +1037,46 @@ describe('ChatPluginAction', () => {
   });
 
   describe('invokeBuiltinTool', () => {
+    it.each([false, true])('keeps history on the requesting topic and honors Stop (%s)', async (stop) => {
+      const read = createDeferred<Record<string, unknown>>();
+      const invoke = vi.spyOn(topicService, 'runHistoryTool').mockReturnValue(read.promise);
+      const select = vi.spyOn(agentSelectors, 'getAgentConfigById').mockReturnValue(
+        () => ({ plugins: ['lobe-topic-history'] }) as any,
+      );
+      const controller = new AbortController();
+      const persist = vi.fn();
+      useChatStore.setState({
+        activeId: 'original',
+        activeTopicId: 'current',
+        internal_togglePluginApiCalling: vi.fn().mockReturnValue(controller),
+        internal_updateMessageContent: persist,
+        messagesMap: {
+          [messageMapKey('original', 'current')]: [
+            { id: 'call', role: 'tool', sessionId: 'original', topicId: 'current' } as UIChatMessage,
+          ],
+        },
+      });
+      const call = useChatStore.getState().invokeBuiltinTool('call', {
+        apiName: 'readTopic',
+        arguments: '{"topicId":"source"}',
+        identifier: 'lobe-topic-history',
+        type: 'builtin',
+      } as ChatToolPayload);
+      useChatStore.setState({ activeId: 'elsewhere', activeTopicId: 'other' });
+      if (stop) controller.abort();
+      const response = { messages: [{ content: 'prior answer' }] };
+      read.resolve(response);
+      await expect(call).resolves.toMatchObject({ shouldContinue: !stop });
+      expect(select).toHaveBeenCalledWith('original');
+      expect(invoke).toHaveBeenCalledWith(expect.objectContaining({
+        args: { topicId: 'source' }, currentTopicId: 'current',
+      }), controller.signal);
+      if (stop) expect(persist).not.toHaveBeenCalled();
+      else expect(persist).toHaveBeenCalledWith('call', JSON.stringify(response), {
+        conversationContext: expect.objectContaining({ sessionId: 'original', topicId: 'current' }),
+      });
+    });
+
     it('should invoke a builtin tool and update message content ,then run text2image', async () => {
       const payload = {
         apiName: 'text2image',

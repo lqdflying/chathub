@@ -41,6 +41,8 @@ const searchMocks = vi.hoisted(() => ({
 const pluginMocks = vi.hoisted(() => ({ findById: vi.fn() }));
 const skillMocks = vi.hoisted(() => ({ findById: vi.fn(), queryTopicSkills: vi.fn() }));
 const mcpMocks = vi.hoisted(() => ({ callTool: vi.fn() }));
+const history = vi.hoisted(() => vi.fn());
+vi.mock('@/server/services/topicHistory', () => ({ runTopicHistoryTool: history }));
 const sandboxMocks = vi.hoisted(() => ({ invokeSandboxTool: vi.fn() }));
 const imageMocks = vi.hoisted(() => ({
   resolveConfig: vi.fn(),
@@ -147,6 +149,38 @@ describe('executeConversationToolStep', () => {
       output: [{ data: 'ok', type: 'stdout' }],
       success: true,
     });
+  });
+
+  it('gates Topic History on the enabled plugins and continues with the source result', async () => {
+    const request = {
+      assistantMessage,
+      attempt: 1,
+      config: operationConfig,
+      db: {} as any,
+      operationId: 'operation-1',
+      payload: payload({
+        apiName: 'readTopic',
+        arguments: '{"topicId":"earlier"}',
+        identifier: 'lobe-topic-history',
+        type: 'builtin',
+      }),
+      userId: 'user-1',
+    };
+    expect((await executeConversationToolStep(request)).success).toBe(false);
+    expect(history).not.toHaveBeenCalled();
+    const transcript = { messages: [{ content: 'prior answer' }], topicId: 'earlier' };
+    history.mockResolvedValueOnce(transcript);
+    const result = await executeConversationToolStep({
+      ...request,
+      config: { ...operationConfig, plugins: ['lobe-topic-history'] },
+      operationId: 'operation-2',
+    });
+    expect(history).toHaveBeenCalledWith(request.db, 'user-1', {
+      apiName: 'readTopic',
+      args: { topicId: 'earlier' },
+      currentTopicId: 'topic-1',
+    });
+    expect(result).toMatchObject({ content: JSON.stringify(transcript), shouldContinue: true, success: true });
   });
 
   it('checks the saved topic before loading and persists only a version marker', async () => {
@@ -868,6 +902,16 @@ describe('executeConversationToolStep', () => {
 });
 
 describe('findUnsupportedConversationTool', () => {
+  it('allows Topic History in the worker without an installed plugin', async () => {
+    await expect(
+      findUnsupportedConversationTool({
+        config: { ...operationConfig, plugins: ['lobe-topic-history'] },
+        db: {} as any,
+        userId: 'user-1',
+      }),
+    ).resolves.toBeUndefined();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     imageMocks.resolveConfig.mockResolvedValue({ provider: 'image-provider' });

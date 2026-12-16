@@ -39,6 +39,11 @@ installed list. It no longer presents a marketplace shortcut.
 
 ## Built-in tools
 
+The chat composer's **Extension Tools** menu includes
+[Topic History](../architecture/topic-references.md#topic-history-tool).
+It reads earlier conversations and linked files through ChatHub's own
+server on both worker and browser-fallback turns.
+
 Tools live under `src/app/[variants]/(main)/tools/` and share the left-side
 tools navigation in `src/app/[variants]/(main)/tools/_layout/Desktop/Nav.tsx`.
 The `tools` i18n namespace is sourced from `src/locales/default/tools.ts` and

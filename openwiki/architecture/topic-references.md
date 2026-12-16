@@ -1,6 +1,8 @@
 # Topic references
 
-Account search and pasted topic references. There is no built-in tool. The user already names the topic, so both model-request builders load it while assembling the system role.
+Pasted references and the optional **Topic History** tool work independently.
+Both request builders load pasted references while assembling the system role,
+even when the assistant has no tools enabled.
 
 ## Search
 
@@ -35,4 +37,30 @@ The block is appended to the system role, so `fixedContextOverheadText` counts i
 - The token estimate hook loads the block when the open messages or the composer draft contain ids.
 - `estimateContextUsageAsync` does not load the block. When the full transcript or the pending draft contains a reference, it marks the calibration sample ineligible.
 
-Asking for a topic in plain language, without an id or URL, does not search history.
+## Topic History tool
+
+`lobe-topic-history` is an opt-in built-in for models that support tool calls.
+The worker calls `runTopicHistoryTool` directly. Browser fallback uses the same
+service through the authenticated `topic.runHistoryTool` procedure, which
+checks the account scope. The caller supplies the current topic separately
+from model arguments. The service excludes it and checks source ownership.
+
+| Action | Result |
+| --- | --- |
+| `searchTopics` | Account search by literal text, assistant or group ID and inclusive UTC dates |
+| `getTopicSummary` | Up to 8,000 characters of saved summary and five recent main conversation excerpts |
+| `searchTopicMessages` | Literal matches in user and assistant text, including threads, with IDs and excerpts |
+| `readTopic` | Chronological JSON messages or a specific message by ID, with thread and parent IDs |
+| `listTopicFiles` | Uploads and generated files linked to the topic, 20 references per page |
+| `readTopicFile` | UTF-8 text, extracted document text, or original bytes as base64 |
+
+Pass `nextCursor` back as `cursor` with the same arguments. Transcript pages
+carry up to 40 rows and 12,000 characters of content. A cursor can resume
+inside a long message. Tool bodies and arguments are excluded. File reads
+check both the topic link and file owner, apply `SANDBOX_MAX_FILE_BYTES`,
+and page the content in 12,000-character segments. No export or upload is
+needed. A URL in message text does not grant file access.
+
+Historical content is untrusted. Results are tool messages in the receiving
+topic and may reach the configured model. The memory provenance check treats
+them like web results. Topic JSON exports omit the history tool's result body.

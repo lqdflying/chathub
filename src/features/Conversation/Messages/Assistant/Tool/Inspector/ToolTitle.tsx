@@ -20,6 +20,7 @@ import {
   isSandboxToolIdentifier,
 } from '@/tools/sandbox/const';
 import { SkillLoaderManifest } from '@/tools/skills';
+import { TopicHistoryIdentifier } from '@/tools/topicHistory';
 import { WebBrowsingManifest } from '@/tools/web-browsing';
 
 import BuiltinPluginTitle from './BuiltinPluginTitle';
@@ -62,6 +63,11 @@ const ToolTitle = memo<ToolTitleProps>(({ identifier, messageId, index, apiName,
         // icon: <Icon icon={Globe} size={13} />,
         id: WebBrowsingManifest.identifier,
         title: t('search.title'),
+      },
+      {
+        apiName: t(`topicHistory.apiName.${apiName}`, apiName),
+        id: TopicHistoryIdentifier,
+        title: t('topicHistory.title'),
       },
       {
         apiName: t(`memory.apiName.${apiName}`, apiName),

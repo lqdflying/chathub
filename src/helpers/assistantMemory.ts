@@ -6,6 +6,8 @@ import {
 import type { AssistantMemoryMeta, LobeAgentChatConfig, MemoryEntryOrigin } from '@lobechat/types';
 import dayjs, { type Dayjs } from 'dayjs';
 
+import { TopicHistoryIdentifier } from '@/tools/topicHistory';
+
 const PREAMBLE_PATTERNS = [
   /^here(?:'s| is)\s+(?:the\s+)?(?:updated\s+)?assistant memory\s*[:：]\s*/i,
   /^the\s+(?:updated\s+)?assistant memory\s+is\s*[:：]\s*/i,
@@ -650,7 +652,7 @@ export const MEMORY_TAINT_WINDOW = 10;
 /**
  * Taint rule (M2): a memory write is downgraded to `untrusted` when the
  * writing turn's recent history contains external tool output — MCP/custom
- * plugins or web browsing. The memory tool's own results never taint.
+ * plugins, topic history or web browsing. The memory tool's own results never taint.
  */
 export const isMemoryWriteTainted = (
   recentMessages: Array<{ plugin?: { identifier?: string | null } | null; role?: string | null }>,
@@ -660,7 +662,11 @@ export const isMemoryWriteTainted = (
     if (message.role !== 'tool') return false;
     const identifier = message.plugin?.identifier;
     if (!identifier || identifier === MEMORY_TOOL_IDENTIFIER) return false;
-    return identifier === WEB_BROWSING_IDENTIFIER || !isBuiltinIdentifier(identifier);
+    return (
+      identifier === WEB_BROWSING_IDENTIFIER ||
+      identifier === TopicHistoryIdentifier ||
+      !isBuiltinIdentifier(identifier)
+    );
   });
 
 export interface PartitionedMemoryByTrust {

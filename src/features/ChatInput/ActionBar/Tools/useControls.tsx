@@ -13,6 +13,7 @@ import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfi
 import { useToolStore } from '@/store/tool';
 import { builtinToolSelectors, pluginSelectors } from '@/store/tool/selectors';
 import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
+import { TopicHistoryIdentifier } from '@/tools/topicHistory';
 
 import ToolItem from './ToolItem';
 
@@ -23,7 +24,7 @@ export const useControls = ({
   setModalOpen: (open: boolean) => void;
   setUpdating: (updating: boolean) => void;
 }) => {
-  const { t } = useTranslation('setting');
+  const { t } = useTranslation(['setting', 'plugin']);
   const list = useToolStore(pluginSelectors.installedPluginMetaList, isEqual);
   const { showDalle } = useServerConfigStore(featureFlagsSelectors);
   const [checked, togglePlugin] = useAgentStore((s) => [
@@ -55,7 +56,11 @@ export const useControls = ({
           <ToolItem
             checked={checked.includes(item.identifier)}
             id={item.identifier}
-            label={item.meta?.title}
+            label={
+              item.identifier === TopicHistoryIdentifier
+                ? t('topicHistory.title', { ns: 'plugin' })
+                : item.meta?.title
+            }
             onUpdate={async () => {
               setUpdating(true);
               await togglePlugin(item.identifier);

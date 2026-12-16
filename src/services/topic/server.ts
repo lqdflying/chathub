@@ -3,6 +3,9 @@ import { lambdaClient } from '@/libs/trpc/client';
 import { ITopicService } from '@/services/topic/type';
 
 export class ServerService implements ITopicService {
+  runHistoryTool: ITopicService['runHistoryTool'] = (input, signal) =>
+    lambdaClient.topic.runHistoryTool.mutate(input, { context: { showNotification: false }, signal });
+
   createExportFile: ITopicService['createExportFile'] = (params) =>
     lambdaClient.topic.createExportFile.mutate(params, { context: { showNotification: false } });
 

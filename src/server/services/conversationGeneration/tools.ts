@@ -34,11 +34,13 @@ import { McpOAuthService } from '@/server/services/mcp/oauth';
 import { invokeSandboxTool } from '@/server/services/sandbox';
 import { SearchService } from '@/server/services/search';
 import { prepareSkillTool } from '@/server/services/skillTools';
+import { runTopicHistoryTool } from '@/server/services/topicHistory';
 import { builtinTools, isBuiltinToolIdentifier } from '@/tools';
 import { DalleManifest } from '@/tools/dalle';
 import { MemoryApiName, MemoryManifest } from '@/tools/memory';
 import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
 import { SkillLoaderManifest } from '@/tools/skills';
+import { TopicHistoryIdentifier } from '@/tools/topicHistory';
 import { WebBrowsingApiName, WebBrowsingManifest } from '@/tools/web-browsing';
 import { WebBrowsingExecutionRuntime } from '@/tools/web-browsing/ExecutionRuntime';
 
@@ -405,6 +407,26 @@ export const invokeConversationTool = async ({
   const messageModel = new MessageModel(db, userId);
   const identifier = payload.identifier;
   const args = parseArgs(payload.arguments);
+
+  if (identifier === TopicHistoryIdentifier) {
+    signal?.throwIfAborted();
+    const result = config.plugins?.includes(identifier)
+      ? await runTopicHistoryTool(db, userId, {
+          apiName: payload.apiName,
+          args,
+          currentTopicId: assistantMessage.topicId,
+        })
+      : { error: 'Topic History is disabled.' };
+    signal?.throwIfAborted();
+    const success = !('error' in result);
+    logGenerationDebugSafe('builtin_tool_settled', {
+      operation: payload.apiName,
+      outcome: success ? 'completed' : 'failed',
+      spanId: config.debugSpanId,
+      toolName: identifier,
+    });
+    return { content: JSON.stringify(result), inputHash, shouldContinue: true, success };
+  }
 
   if (identifier === WebBrowsingManifest.identifier) {
     let result;
@@ -802,6 +824,7 @@ export const findUnsupportedConversationTool = async ({
   const allowedBuiltins = new Set([
     MemoryManifest.identifier,
     SkillLoaderManifest.identifier,
+    TopicHistoryIdentifier,
     WebBrowsingManifest.identifier,
   ]);
   const pluginIds = [...new Set(config.plugins || [])];

@@ -373,6 +373,17 @@
     "title": "Configure Plugin Marketplace"
   },
   "showInPortal": "Please view details in the workspace",
+  "topicHistory": {
+    "apiName": {
+      "getTopicSummary": "Get topic summary",
+      "listTopicFiles": "List topic files",
+      "readTopic": "Read transcript",
+      "readTopicFile": "Read topic file",
+      "searchTopicMessages": "Search messages in topic",
+      "searchTopics": "Search topics"
+    },
+    "title": "Topic History"
+  },
   "skillLoader": {
     "apiName": {
       "create_skill": "Create skill",

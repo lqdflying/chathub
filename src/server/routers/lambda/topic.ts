@@ -16,6 +16,7 @@ import { withConversationWriteLockOrThrow } from '@/server/services/conversation
 import { persistMemoryCompactionIfCurrent } from '@/server/services/memoryCompactionPersist';
 import { persistSandboxOutputFiles } from '@/server/services/sandbox/conversationFiles';
 import { sanitizeServerToolMessagesForClient } from '@/server/services/serverToolMessage';
+import { runTopicHistoryTool } from '@/server/services/topicHistory';
 import { loadTopicReferenceBlock } from '@/server/services/topicReference/load';
 import { mergeReportedInputTokenFloorWatermark } from '@/server/services/topicReportedInputTokenFloor';
 import { BatchTaskResult } from '@/types/service';
@@ -306,6 +307,26 @@ export const topicRouter = router({
     .input(z.object({ id: z.string() }))
     .mutation(async ({ input, ctx }) => {
       return ctx.topicModel.delete(input.id);
+    }),
+
+  runHistoryTool: topicProcedure
+    .input(
+      z.object({
+        accountScope: z.string(),
+        apiName: z.string(),
+        args: z.unknown(),
+        currentTopicId: z.string().nullish(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      if (input.accountScope !== resolveAuthenticatedAccountScope(ctx)) {
+        throw new TRPCError({ code: 'FORBIDDEN' });
+      }
+      return runTopicHistoryTool(ctx.serverDB, ctx.userId, {
+        apiName: input.apiName,
+        args: input.args,
+        currentTopicId: input.currentTopicId,
+      });
     }),
 
   searchTopics: topicProcedure

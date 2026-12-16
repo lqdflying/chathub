@@ -102,6 +102,7 @@ import type { InlineCompactionInput } from '@/services/topic/type';
 import { DalleManifest } from '@/tools/dalle';
 import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
 import { SkillLoaderManifest } from '@/tools/skills';
+import { TopicHistoryIdentifier } from '@/tools/topicHistory';
 
 import {
   annotateAssistantError,
@@ -1716,9 +1717,11 @@ const executeChat = async (
           arguments: item.function?.arguments,
           id: item.id,
           identifier: item.function?.name?.split('____')[0] || item.function?.name,
-          type: item.function?.name?.startsWith(SkillLoaderManifest.identifier + '____')
-            ? 'builtin'
-            : 'default',
+          type:
+            item.function?.name?.startsWith(SkillLoaderManifest.identifier + '____') ||
+            item.function?.name?.startsWith(TopicHistoryIdentifier + '____')
+              ? 'builtin'
+              : 'default',
         })) as ChatToolPayload[];
         await messageModel.update(assistantId, {
           content,
@@ -1787,9 +1790,14 @@ const executeChat = async (
               assistantMessage: { ...assistantMessage, tools } as UIChatMessage,
               attempt: operation.attempt,
               config:
-                tool.identifier === SkillLoaderManifest.identifier && !operation.topicId
-                  ? { ...operation.config, activatedSkillIds: availableSkillIds }
-                  : operation.config,
+                tool.identifier === TopicHistoryIdentifier
+                  ? {
+                      ...operation.config,
+                      plugins: operation.config.plugins ?? agent?.plugins ?? undefined,
+                    }
+                  : tool.identifier === SkillLoaderManifest.identifier && !operation.topicId
+                    ? { ...operation.config, activatedSkillIds: availableSkillIds }
+                    : operation.config,
               db,
               debugSpanId: operation.config.debugSpanId,
               onPrepared: async ({ messageId }) => {

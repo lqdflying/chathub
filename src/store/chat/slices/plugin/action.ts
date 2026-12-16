@@ -31,8 +31,11 @@ import { messageService } from '@/services/message';
 import { skillService } from '@/services/skill';
 import { latestUserSkillIds } from '@/services/skill/context';
 import { toolTelemetryService } from '@/services/toolTelemetry';
+import { topicService } from '@/services/topic';
 import type { AccountMutationSnapshot } from '@/store/accountMutation';
 import { captureAccountMutationSnapshot, isAccountMutationCurrent } from '@/store/accountMutation';
+import { getAgentStoreState } from '@/store/agent';
+import { agentSelectors } from '@/store/agent/selectors';
 import { ChatStore } from '@/store/chat/store';
 import type { ConversationContext } from '@/store/chat/types';
 import { resolveConversationClearGeneration } from '@/store/chat/utils/conversationClearGeneration';
@@ -44,6 +47,7 @@ import { pluginSelectors } from '@/store/tool/selectors';
 import { useUserStore } from '@/store/user';
 import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
 import { SkillLoaderManifest } from '@/tools/skills';
+import { TopicHistoryIdentifier } from '@/tools/topicHistory';
 import { merge } from '@/utils/merge';
 import { safeParseJSON } from '@/utils/safeParseJSON';
 import { setNamespace } from '@/utils/storeDebug';
@@ -571,7 +575,10 @@ export const chatPlugin: StateCreator<
     const { internal_togglePluginApiCalling } = get();
     const messageResource = resolvePluginMessageResource(get(), id);
     const conversationContext = createResourceConversationContext(messageResource, get());
-    const params = JSON.parse(payload.arguments);
+    const params =
+      payload.identifier === TopicHistoryIdentifier
+        ? safeParseJSON(payload.arguments)
+        : JSON.parse(payload.arguments);
     const invocationGeneration = get().conversationClearGeneration;
     const abortController = internal_togglePluginApiCalling(
       true,
@@ -583,6 +590,42 @@ export const chatPlugin: StateCreator<
     let settledOutcome: string | undefined;
 
     try {
+      if (payload.identifier === TopicHistoryIdentifier) {
+        const parentId = messageResource?.message.parentId;
+        const agentId =
+          messageResource?.message.agentId ||
+          (parentId && getPluginMessageById(get(), parentId)?.agentId);
+        const selectAgent = agentId
+          ? agentSelectors.getAgentConfigByAgentId(agentId)
+          : agentSelectors.getAgentConfigById(messageResource?.sessionId ?? get().activeId);
+        const enabled = selectAgent(getAgentStoreState()).plugins?.includes(TopicHistoryIdentifier);
+        const result = enabled
+          ? await topicService
+              .runHistoryTool(
+                {
+                  accountScope: accountMutationSnapshot.scope,
+                  apiName: payload.apiName,
+                  args: params,
+                  currentTopicId: messageResource ? messageResource.topicId : get().activeTopicId,
+                },
+                abortController?.signal,
+              )
+              .catch(() => ({ error: 'Topic History unavailable.' }))
+          : { error: 'Topic History is disabled.' };
+        if (isHardCancelled() || abortController?.signal.aborted) {
+          settledOutcome = 'cancelled';
+          return { data: undefined, outcome: 'cancelled', shouldContinue: false };
+        }
+        const data = JSON.stringify(result);
+        await get().internal_updateMessageContent(id, data, { conversationContext });
+        const outcome = 'error' in result ? 'failed' : 'completed';
+        settledOutcome = outcome;
+        return {
+          data,
+          outcome,
+          shouldContinue: !isHardCancelled() && !abortController?.signal.aborted,
+        };
+      }
       if (payload.identifier === SkillLoaderManifest.identifier) {
         const rows = messageResource ? get().messagesMap[messageResource.mapKey] : [];
         const result = await skillService.prepareSkillTool({
