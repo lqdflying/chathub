@@ -6,7 +6,7 @@
 
 **ChatHub 2.1** is this GA. 2.0 made the server keep working after you leave, gave Knowledge Base its own embedding keys, and dropped the desktop app. 2.1 replaces the Dify interpreter with Sandbox Hub, runs chat pictures on the durable worker, and ships the current model bank (GPT-6.3 Astra, StepFun Step 5, Xiaomi MiMo, xAI Grok, MiniMax M4).
 
-Upgrade from 2.0.x the same way as a patch: pull `:latest` or `2.1.2`, restart, let migrations run. If the Compose file still has a Dify `code-interpreter` service, remove it. The Sandbox tool runs only on an OpenSandbox server you operate beside ChatHub. [Release notes](https://github.com/lqdflying/chathub/releases/tag/v2.1.2) · [OpenSandbox setup](https://github.com/lqdflying/chathub/wiki/Code-Interpreter-with-OpenSandbox) · [Wiki](https://github.com/lqdflying/chathub/wiki)
+To upgrade from 2.0.x, pull `:latest` or `2.1.3`, restart ChatHub and let migrations run. If the Compose file still has a Dify `code-interpreter` service, remove it. The Sandbox tool runs only on an OpenSandbox server you operate beside ChatHub. [Release notes](https://github.com/lqdflying/chathub/releases/tag/v2.1.3) · [OpenSandbox setup](https://github.com/lqdflying/chathub/wiki/Code-Interpreter-with-OpenSandbox) · [Wiki](https://github.com/lqdflying/chathub/wiki)
 
 ---
 
@@ -148,7 +148,7 @@ Repo layout: [Architecture Overview](https://github.com/lqdflying/chathub/wiki/A
 
 ## Docker Release
 
-GitHub Actions builds `docker.io/lqdflying/chathub` on version tags. GA `v*.*.*` updates `:latest`. Canaries (`v*.*.*-canary.*`) do not. The current GA is **v2.1.2**. The next canary is `v2.1.3-canary.N`. [Release Workflow](https://github.com/lqdflying/chathub/wiki/Release-Workflow)
+GitHub Actions builds `docker.io/lqdflying/chathub` on version tags. GA `v*.*.*` updates `:latest`. Canaries (`v*.*.*-canary.*`) do not. The current GA is **v2.1.3**. The next canary is `v2.1.4-canary.N`. [Release Workflow](https://github.com/lqdflying/chathub/wiki/Release-Workflow)
 
 ---
 
