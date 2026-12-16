@@ -13,6 +13,7 @@ export interface CreateTopicParams {
   /** Optional server topic id when the client pre-allocates one. */
   id?: string;
   messages?: string[];
+  metadata?: Pick<ChatTopicMetadata, 'skillIds'>;
   sessionId?: string | null;
   title: string;
 }

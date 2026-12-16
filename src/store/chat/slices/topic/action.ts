@@ -45,6 +45,7 @@ import { enqueueTitleSummaryPersistence } from '@/store/chat/utils/titleSummaryO
 import { globalHelpers } from '@/store/global/helpers';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
+import { getSkillSelectionKey, getSkillStoreState, skillSelectors } from '@/store/skill';
 import { useUserStore } from '@/store/user';
 import { authSelectors, systemAgentSelectors } from '@/store/user/selectors';
 import { ChatTopic } from '@/types/topic';
@@ -1165,7 +1166,7 @@ export const chatTopic: StateCreator<
       }
     }
   },
-  internal_createTopic: async (params, expectedConversationVersion) => {
+  internal_createTopic: async (input, expectedConversationVersion) => {
     const accountMutationSnapshot = captureAccountMutationSnapshot(useUserStore.getState());
     const requestedGeneration = get().conversationClearGeneration;
     const requestedContainerId = get().activeId;
@@ -1179,6 +1180,12 @@ export const chatTopic: StateCreator<
       requestedContainerId,
       operationId,
     );
+    const skillIds = get().activeTopicId
+      ? []
+      : skillSelectors.selectedSkillIds(getSkillSelectionKey({ sessionId: requestedContainerId }))(
+          getSkillStoreState(),
+        );
+    const params = skillIds.length ? { ...input, metadata: { skillIds } } : input;
     const tmpId = `topic-temp-${nanoid(8)}`;
     get().internal_dispatchTopic(
       { type: 'addTopic', value: { ...params, id: tmpId } },
@@ -1197,7 +1204,7 @@ export const chatTopic: StateCreator<
             createdAt: Date.now(),
             favorite: params.favorite ?? false,
             id: topicId,
-            metadata: {},
+            metadata: params.metadata ?? {},
             sessionId: params.sessionId ?? undefined,
             title: params.title ?? t('defaultTitle', { ns: 'topic' }),
             updatedAt: Date.now(),

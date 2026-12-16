@@ -93,7 +93,7 @@ export const userInstalledSkills = pgTable(
     description: text('description').notNull(),
     instructions: text('instructions').notNull(),
     sourceType: text('source_type', {
-      enum: ['file', 'github', 'registry', 'url'] as const,
+      enum: ['chat', 'file', 'github', 'registry', 'url'] as const,
     }).notNull(),
     sourceUrl: text('source_url'),
     sourceRef: text('source_ref'),

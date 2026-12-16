@@ -375,9 +375,11 @@
   "showInPortal": "Please view details in the workspace",
   "skillLoader": {
     "apiName": {
-      "load_skill": "Load skill"
+      "create_skill": "Create skill",
+      "load_skill": "Load skill",
+      "update_skill": "Update skill"
     },
-    "title": "Skill loader"
+    "title": "Skills"
   },
   "store": {
     "actions": {

@@ -11,6 +11,7 @@ import { Mock, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as generationDebugClient from '@/libs/logger/generationDebugClient';
 import { chatService } from '@/services/chat';
 import { messageService } from '@/services/message';
+import { skillService } from '@/services/skill';
 import { toolTelemetryService } from '@/services/toolTelemetry';
 import { chatSelectors } from '@/store/chat/selectors';
 import { useChatStore } from '@/store/chat/store';
@@ -1019,6 +1020,46 @@ describe('ChatPluginAction', () => {
 
       // Verify that messages were not refreshed
       expect(useChatStore.getState().text2image).not.toHaveBeenCalled();
+    });
+
+    it('keeps a pending skill proposal on the original topic after navigation', async () => {
+      const pending = {
+        identifier: 'reviewer',
+        proposalHash: 'proposal',
+        status: 'pending' as const,
+      };
+      const response = createDeferred<typeof pending>();
+      const prepare = vi.spyOn(skillService, 'prepareSkillTool').mockReturnValue(response.promise);
+      const persist = vi.fn();
+      useChatStore.setState({
+        activeId: 'session-id',
+        activeTopicId: 'topic-id',
+        internal_togglePluginApiCalling: vi.fn().mockReturnValue(new AbortController()),
+        internal_updateMessageContent: persist,
+        messagesMap: {
+          [messageMapKey('session-id', 'topic-id')]: [
+            {
+              id: 'tool',
+              role: 'tool',
+              sessionId: 'session-id',
+              topicId: 'topic-id',
+            } as UIChatMessage,
+          ],
+        },
+      });
+      const call = useChatStore.getState().invokeBuiltinTool('tool', {
+        apiName: 'update_skill',
+        arguments: '{"name":"reviewer","description":"Review code."}',
+        identifier: 'lobe-skill-loader',
+        type: 'builtin',
+      } as ChatToolPayload);
+      useChatStore.setState({ activeTopicId: 'other-topic' });
+      response.resolve(pending);
+      await expect(call).resolves.toMatchObject({ shouldContinue: false });
+      expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ topicId: 'topic-id' }));
+      expect(persist).toHaveBeenCalledWith('tool', JSON.stringify(pending), {
+        conversationContext: expect.objectContaining({ topicId: 'topic-id' }),
+      });
     });
 
     it('keeps a builtin tool result when the user leaves the topic', async () => {

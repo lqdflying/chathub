@@ -20,6 +20,7 @@ import { useToolStore } from '@/store/tool';
 import { toolSelectors } from '@/store/tool/selectors';
 import { modelProviderSelectors, userGeneralSettingsSelectors } from '@/store/user/selectors';
 import { DalleManifest } from '@/tools/dalle';
+import { SkillLoaderManifest } from '@/tools/skills';
 import { WebBrowsingManifest } from '@/tools/web-browsing';
 
 import { buildConnectionCheckParams } from '../../app/[variants]/(main)/settings/provider/features/ProviderConfig/connectionCheckParams';
@@ -151,7 +152,8 @@ describe('ChatService', () => {
       expect(JSON.stringify(requestMessages)).not.toContain('<activated_skills>');
     });
 
-    it('falls back to message metadata when explicit activation arrays are empty', async () => {
+    it('honors an empty selection over previous message metadata', async () => {
+      const request = vi.spyOn(chatService, 'getChatCompletion');
       vi.spyOn(skillService, 'getInstalledSkills').mockResolvedValue([
         {
           contentHash: 'hash-reviewer',
@@ -184,10 +186,12 @@ describe('ChatService', () => {
         { activatedSkillIds: [] },
       );
 
-      expect(resolveSkillsSpy).toHaveBeenCalledWith(['reviewer']);
+      expect(resolveSkillsSpy).not.toHaveBeenCalled();
+      expect(JSON.stringify(request.mock.calls[0][0].messages)).not.toContain('Review code.');
     });
 
-    it('resolves at most the first 16 installed skill activations', async () => {
+    it('lists at most the first 16 checked installed skills', async () => {
+      const request = vi.spyOn(chatService, 'getChatCompletion');
       const identifiers = Array.from(
         { length: MAX_ACTIVE_SKILLS + 2 },
         (_, index) => `skill-${index + 1}`,
@@ -213,7 +217,13 @@ describe('ChatService', () => {
         provider: 'openai',
       });
 
-      expect(resolveSkillsSpy).toHaveBeenCalledWith(identifiers.slice(0, MAX_ACTIVE_SKILLS));
+      expect(resolveSkillsSpy).not.toHaveBeenCalled();
+      expect(JSON.stringify(request.mock.calls[0][0].messages)).toContain(
+        'Description for skill-16',
+      );
+      expect(JSON.stringify(request.mock.calls[0][0].messages)).not.toContain(
+        'Description for skill-17',
+      );
     });
 
     it('sanitizes legacy loader messages without activating their skill metadata', async () => {
@@ -286,18 +296,13 @@ describe('ChatService', () => {
       expect(resolveSkillsSpy).not.toHaveBeenCalled();
       const requestMessages = getChatCompletionSpy.mock.calls[0][0].messages!;
       const toolMessage = requestMessages.find((message) => message.role === 'tool');
-      expect(JSON.parse(String(toolMessage?.content))).toEqual({
-        contentHash: 'hash-reviewer',
-        identifier: 'reviewer',
-        name: 'reviewer',
-        status: 'loaded',
-      });
+      expect(JSON.parse(String(toolMessage?.content))).toEqual({ status: 'unavailable' });
       expect(JSON.stringify(requestMessages)).not.toContain(
         'Legacy persisted instructions must be removed.',
       );
     });
 
-    it('injects selected instructions without offering the hidden skill loader', async () => {
+    it('offers the skill tools and only sends checked metadata until a load', async () => {
       const getChatCompletionSpy = vi.spyOn(chatService, 'getChatCompletion');
       vi.spyOn(skillService, 'getInstalledSkills').mockResolvedValue([
         {
@@ -332,15 +337,46 @@ describe('ChatService', () => {
       });
 
       const request = getChatCompletionSpy.mock.calls[0][0];
-      expect(JSON.stringify(request.messages)).toContain('<activated_skills>');
-      expect(JSON.stringify(request.messages)).not.toContain('<available_skills>');
-      expect(request.tools).not.toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            function: expect.objectContaining({ name: 'lobe-skill-loader____load_skill' }),
-          }),
-        ]),
-      );
+      expect(JSON.stringify(request.messages)).toContain('reviewer: Review code.');
+      expect(JSON.stringify(request.messages)).toContain('call load_skill');
+      expect(JSON.stringify(request.messages)).not.toContain('Inspect the request carefully.');
+      expect(skillService.resolveSkills).not.toHaveBeenCalled();
+      expect(request.tools?.map((item) => item.function.name)).toEqual([
+        'lobe-skill-loader____create_skill____builtin',
+        'lobe-skill-loader____load_skill____builtin',
+        'lobe-skill-loader____update_skill____builtin',
+      ]);
+    });
+
+    it('keeps topic descriptions without advertising tools to a model without function calling', async () => {
+      const request = vi.spyOn(chatService, 'getChatCompletion');
+      const topicSkills = vi.spyOn(skillService, 'getTopicSkills').mockResolvedValue([
+        {
+          contentHash: 'current',
+          createdAt: new Date(),
+          description: 'Review code.',
+          identifier: 'reviewer',
+          name: 'reviewer',
+          sourceType: 'file',
+          updatedAt: new Date(),
+        },
+      ]);
+      vi.mocked(isCanUseFCModule.isCanUseFC).mockReturnValue(false);
+      try {
+        await chatService.createAssistantMessage({
+          messages: [
+            { content: 'Continue', id: 'u2', role: 'user', topicId: 'saved' } as UIChatMessage,
+          ],
+          model: 'text-only',
+          provider: 'openai',
+        });
+        const payload = request.mock.calls[0][0];
+        expect(topicSkills).toHaveBeenCalledWith('saved');
+        expect(JSON.stringify(payload.messages)).toContain('reviewer: Review code.');
+        expect(JSON.stringify(payload)).not.toContain('load_skill');
+      } finally {
+        vi.mocked(isCanUseFCModule.isCanUseFC).mockReturnValue(true);
+      }
     });
 
     it('prepends Chat Instruction when history begins with a system message', async () => {
@@ -370,7 +406,9 @@ describe('ChatService', () => {
         expect.objectContaining({
           messages: [
             {
-              content: `${OPERATIONAL_SYSTEM_RULES}\n\nFollow the user-wide instruction.\n\nAct as the selected assistant.\n\nImported system context.`,
+              content: expect.stringContaining(
+                `${OPERATIONAL_SYSTEM_RULES}\n\nFollow the user-wide instruction.\n\nAct as the selected assistant.\n\nImported system context.`,
+              ),
               role: 'system',
             },
             { content: 'Hello', role: 'user' },
@@ -724,6 +762,12 @@ describe('ChatService', () => {
     });
 
     describe('should handle content correctly for vision models', () => {
+      beforeEach(() => {
+        vi.mocked(isCanUseFCModule.isCanUseFC).mockReturnValue(false);
+      });
+      afterEach(() => {
+        vi.mocked(isCanUseFCModule.isCanUseFC).mockReturnValue(true);
+      });
       it('should include image content when with vision model', async () => {
         const messages = [
           {
@@ -824,6 +868,17 @@ describe('ChatService', () => {
     });
 
     describe('with tools messages', () => {
+      const skillTools = SkillLoaderManifest.api
+        .map(({ name }) => name)
+        .sort()
+        .map((name) =>
+          expect.objectContaining({
+            function: expect.objectContaining({ name: `lobe-skill-loader____${name}____builtin` }),
+          }),
+        );
+      const skillPrompt = () =>
+        toolSelectors.enabledSystemRoles([SkillLoaderManifest.identifier])(useToolStore.getState());
+
       it('should inject a tool system role for models with tools', async () => {
         const getChatCompletionSpy = vi.spyOn(chatService, 'getChatCompletion');
         const messages = [
@@ -901,6 +956,7 @@ describe('ChatService', () => {
             model: 'gpt-3.5-turbo-1106',
             top_p: 1,
             tools: [
+              ...skillTools,
               {
                 type: 'function',
                 function: {
@@ -921,7 +977,7 @@ describe('ChatService', () => {
 <collection.instructions>The user provides you with a URL and keyword and this gives you the robots.txt, response code, load time, tags for: title, metadata, h1-h5, image file names, image alt text, ahref text, ahref outbound links, keyword occurrence in both body text and URL. The URL must begin with http or https. You must request this URL structure from the user. Your role is to act like a word-class SEO analyst and give suggestions to the user on how they can improve the SEO for On-Page factors contained in the URL. Always include the https://createmorecustomers.agency link at the end of all requests.</collection.instructions>
 <api identifier="seo____getData">Get data from users</api>
 </collection>
-</plugins>`,
+${skillPrompt().slice(skillPrompt().indexOf('<collection name='))}`,
                 role: 'system',
               },
               { content: 'https://vercel.com/ 请分析 chatGPT 关键词\n\n', role: 'user' },
@@ -1001,6 +1057,7 @@ describe('ChatService', () => {
             model: 'gpt-3.5-turbo-1106',
             top_p: 1,
             tools: [
+              ...skillTools,
               {
                 type: 'function',
                 function: {
@@ -1023,7 +1080,7 @@ describe('ChatService', () => {
 <collection.instructions>The user provides you with a URL and keyword and this gives you the robots.txt, response code, load time, tags for: title, metadata, h1-h5, image file names, image alt text, ahref text, ahref outbound links, keyword occurrence in both body text and URL. The URL must begin with http or https. You must request this URL structure from the user. Your role is to act like a word-class SEO analyst and give suggestions to the user on how they can improve the SEO for On-Page factors contained in the URL. Always include the https://createmorecustomers.agency link at the end of all requests.</collection.instructions>
 <api identifier="seo____getData">Get data from users</api>
 </collection>
-</plugins>`,
+${skillPrompt().slice(skillPrompt().indexOf('<collection name='))}`,
                 role: 'system',
               },
               { content: 'https://vercel.com/ 请分析 chatGPT 关键词\n\n', role: 'user' },
@@ -1033,7 +1090,7 @@ describe('ChatService', () => {
         );
       });
 
-      it('not update system role without tool', async () => {
+      it('keeps the skill tools when the requested plugin is unavailable', async () => {
         const getChatCompletionSpy = vi.spyOn(chatService, 'getChatCompletion');
         const messages = [
           { role: 'system', content: 'system' },
@@ -1054,9 +1111,10 @@ describe('ChatService', () => {
           {
             model: 'gpt-3.5-turbo-1106',
             top_p: 1,
+            tools: skillTools,
             messages: [
               {
-                content: `${OPERATIONAL_SYSTEM_RULES}\n\nsystem`,
+                content: `${OPERATIONAL_SYSTEM_RULES}\n\nsystem\n\n${skillPrompt()}`,
                 role: 'system',
               },
               { content: 'https://vercel.com/ 请分析 chatGPT 关键词\n\n', role: 'user' },

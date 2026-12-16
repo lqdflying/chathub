@@ -15,7 +15,6 @@ import {
 import { agentMemoryPrompt } from '@lobechat/prompts';
 import {
   ChatErrorType,
-  MAX_ACTIVE_SKILLS,
   ToolCacheDebugMetadata,
   TracePayload,
   TraceTagMap,
@@ -35,6 +34,11 @@ import { getModelContextWindowTokens } from '@/helpers/modelContextWindowTokens'
 import { createChatToolsEngine, createToolsEngine } from '@/helpers/toolEngineering';
 import { appendTopicReferenceBlock, parseTopicReferenceIds } from '@/helpers/topicReference';
 import { skillService } from '@/services/skill';
+import {
+  latestUserSkillIds,
+  prepareSkillContext,
+  selectedSkillMetadata,
+} from '@/services/skill/context';
 import { topicService } from '@/services/topic';
 import { getAgentStoreState } from '@/store/agent';
 import { agentChatConfigSelectors, agentSelectors } from '@/store/agent/selectors';
@@ -79,80 +83,6 @@ interface GetChatCompletionPayload extends Partial<Omit<ChatStreamPayload, 'mess
 
 type ChatStreamInputParams = Partial<Omit<ChatStreamPayload, 'messages'>> & {
   messages?: (UIChatMessage | OpenAIChatMessage)[];
-};
-
-const SKILL_LOADER_IDENTIFIER = 'lobe-skill-loader';
-
-const firstNonEmpty = (...lists: (string[] | undefined)[]) =>
-  lists.find((list) => list && list.length > 0) || [];
-
-const getActivatedSkillIdsFromMetadata = (message?: UIChatMessage): string[] => {
-  const activated = message?.metadata?.skills?.activated;
-  return Array.isArray(activated)
-    ? activated.filter((identifier): identifier is string => typeof identifier === 'string')
-    : [];
-};
-
-const parseJsonRecord = (content: unknown): Record<string, unknown> | undefined => {
-  if (typeof content !== 'string') return;
-
-  try {
-    const parsed = JSON.parse(content);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : undefined;
-  } catch {
-    return;
-  }
-};
-
-const isSkillLoaderToolMessage = (message: UIChatMessage) =>
-  message.role === 'tool' && message.plugin?.identifier === SKILL_LOADER_IDENTIFIER;
-
-const sanitizeSkillLoaderMessages = (messages: UIChatMessage[]): UIChatMessage[] =>
-  messages.map((message) => {
-    if (!isSkillLoaderToolMessage(message)) return message;
-
-    const payload = parseJsonRecord(message.content);
-    const identifier = typeof payload?.identifier === 'string' ? payload.identifier : undefined;
-    const activated = getActivatedSkillIdsFromMetadata(message);
-    const metadataActivated = activated.length > 0 ? activated : identifier ? [identifier] : [];
-    const metadata =
-      metadataActivated.length > 0
-        ? {
-            ...message.metadata,
-            skills: {
-              ...message.metadata?.skills,
-              activated: [...new Set(metadataActivated)],
-            },
-          }
-        : message.metadata;
-
-    if (!identifier) return metadata === message.metadata ? message : { ...message, metadata };
-
-    return {
-      ...message,
-      content: JSON.stringify({
-        ...(typeof payload?.contentHash === 'string' ? { contentHash: payload.contentHash } : {}),
-        identifier,
-        name: typeof payload?.name === 'string' ? payload.name : identifier,
-        status: 'loaded',
-      }),
-      metadata,
-    };
-  });
-
-const collectLatestTurnSkillIds = (messages: UIChatMessage[]) => {
-  let latestUserIndex = -1;
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index].role === 'user') {
-      latestUserIndex = index;
-      break;
-    }
-  }
-  if (latestUserIndex < 0) return;
-
-  const ids = getActivatedSkillIdsFromMetadata(messages[latestUserIndex]);
-
-  return ids.length > 0 ? [...new Set(ids)] : undefined;
 };
 
 interface FetchAITaskResultParams extends FetchSSEOptions {
@@ -204,27 +134,20 @@ class ChatService {
     );
 
     const searchConfig = getSearchConfig(payload.model, payload.provider!);
-    const sanitizedMessages = sanitizeSkillLoaderMessages(messages);
-
-    // =================== 1. preprocess tools =================== //
-
-    const pluginIds = normalizeBuiltinToolIds([...(enabledPlugins || [])]);
-    const messageActivatedSkillIds = collectLatestTurnSkillIds(sanitizedMessages);
-    const requestedSkillIds = firstNonEmpty(
-      options?.activatedSkillIds,
-      requestActivatedSkillIds,
-      messageActivatedSkillIds,
+    const excludeTopicId = messages.find((message) => message.topicId)?.topicId;
+    const requested =
+      options?.activatedSkillIds ?? requestActivatedSkillIds ?? latestUserSkillIds(messages);
+    const available = excludeTopicId
+      ? await skillService.getTopicSkills(excludeTopicId)
+      : requested.length
+        ? selectedSkillMetadata(requested, await skillService.getInstalledSkills())
+        : [];
+    const { messages: sanitizedMessages, skills } = await prepareSkillContext(
+      messages,
+      available,
+      skillService.resolveSkills,
     );
-    const installedSkillMetadata = requestedSkillIds.length
-      ? await skillService.getInstalledSkills()
-      : [];
-    const installedSkillIdSet = new Set(installedSkillMetadata.map(({ identifier }) => identifier));
-    const activatedSkillIds = [...new Set(requestedSkillIds)]
-      .filter((identifier) => installedSkillIdSet.has(identifier))
-      .slice(0, MAX_ACTIVE_SKILLS);
-    const activatedSkills = activatedSkillIds.length
-      ? await skillService.resolveSkills(activatedSkillIds)
-      : [];
+    const pluginIds = normalizeBuiltinToolIds([...(enabledPlugins || [])]);
 
     // Sandbox tools come from the user's Sandbox Hub profiles; make sure they
     // are loaded before the tools engine reads the builtin list.
@@ -252,7 +175,6 @@ class ChatService {
     const agentConfig = agentSelectors.currentAgentConfig(agentStoreState);
     const chatConfig = agentChatConfigSelectors.currentChatConfig(agentStoreState);
     const generalInstruction = userGeneralSettingsSelectors.generalInstruction(getUserStoreState());
-    const excludeTopicId = sanitizedMessages.find((message) => message.topicId)?.topicId;
     const referenceIds = parseTopicReferenceIds(sanitizedMessages, { excludeTopicId });
     const topicReferenceBlock = referenceIds.length
       ? await topicService.resolveTopicReferences({ excludeTopicId, ids: referenceIds })
@@ -275,14 +197,7 @@ class ChatService {
     const historyOverhead = {
       agentMemory: agentMemoryBlock,
       historySummaryRaw: options?.historySummary || '',
-      skillInstructions: formatSkillInstructionsBlock({
-        activated: activatedSkills.map((skill) => ({
-          description: skill.description,
-          identifier: skill.identifier,
-          instructions: skill.instructions,
-          name: skill.name,
-        })),
-      }),
+      skillInstructions: formatSkillInstructionsBlock(skills),
       systemRole,
       toolsString,
     };
@@ -319,9 +234,7 @@ class ChatService {
       model: payload.model,
       provider: payload.provider!,
       sessionId: options?.trace?.sessionId,
-      skills: {
-        activated: activatedSkills,
-      },
+      skills,
       systemRole,
       tools: enabledToolIds,
     });

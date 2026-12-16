@@ -24,6 +24,15 @@ vi.mock('@/database/models/plugin', () => ({
 
 vi.mock('@/database/models/skill', () => ({
   SkillModel: class {
+    query = async () => [
+      {
+        contentHash: 'version',
+        description: 'Review code.',
+        identifier: 'reviewer',
+        name: 'reviewer',
+      },
+    ];
+    queryTopicSkills = this.query;
     findById = async () =>
       ({
         description: 'skill',
@@ -91,6 +100,49 @@ describe('buildConversationChatPayload', () => {
     );
   });
 
+  it('injects full instructions only after a matching load in this turn', async () => {
+    const tool = {
+      identifier: 'lobe-skill-loader',
+      apiName: 'load_skill',
+      arguments: '{"name":"reviewer"}',
+      id: 'call-1',
+      type: 'builtin',
+    };
+    const rows = [
+      { id: 'u', content: 'Review', role: 'user' },
+      { id: 'a', content: '', role: 'assistant', tools: [tool] },
+      {
+        id: 't',
+        content: JSON.stringify({
+          contentHash: 'version',
+          identifier: 'reviewer',
+          status: 'loaded',
+        }),
+        role: 'tool',
+        plugin: tool,
+        tool_call_id: tool.id,
+      },
+    ];
+    const request = async () =>
+      JSON.stringify(
+        (
+          await buildConversationChatPayload({
+            config: baseConfig,
+            db: {} as any,
+            messages: rows as any,
+            runtimeState,
+            userId: 'user-1',
+          })
+        ).payload.messages,
+      );
+    expect(await request()).toContain('Review diffs carefully.');
+    rows.push({ id: 'u2', content: 'Another question', role: 'user' });
+    const next = await request();
+    expect(next).toContain('reviewer: Review code.');
+    expect(next).not.toContain('Review diffs carefully.');
+    expect(next).not.toContain('call-1');
+  });
+
   it('counts memory, wrapped summary, skill XML, and per-user templates in the next-request window', async () => {
     const spy = vi.spyOn(usage, 'estimateFixedContextOverheadTokens');
     const skillBody = 'Review diffs carefully.';
@@ -122,9 +174,9 @@ describe('buildConversationChatPayload', () => {
     });
 
     const skillInstructions = spy.mock.calls[0]?.[0]?.skillInstructions as string;
-    expect(skillInstructions).toContain('<activated_skills>');
-    expect(skillInstructions).toContain('<skill name="reviewer">');
-    expect(skillInstructions).toContain(skillBody);
+    expect(skillInstructions).toContain('<available_skills>');
+    expect(skillInstructions).toContain('reviewer: Review code.');
+    expect(skillInstructions).not.toContain(skillBody);
     const countOverhead = spy.mock.calls[0]?.[1] as ((text: string) => number) | undefined;
     expect(typeof countOverhead).toBe('function');
     expect(
@@ -146,8 +198,9 @@ describe('buildConversationChatPayload', () => {
       .map((item) => String(item.content));
     expect(userContents).toEqual(['Template: Hello', 'Template: Hi again']);
     const serialized = JSON.stringify(result.payload.messages);
-    expect(serialized).toContain('<activated_skills>');
-    expect(serialized).toContain(skillBody);
+    expect(serialized).toContain('<available_skills>');
+    expect(serialized).toContain('call load_skill');
+    expect(serialized).not.toContain(skillBody);
     expect(serialized).toContain('remember the port');
     expect(serialized).toContain('prior turns');
     expect(serialized).not.toContain('"old"');

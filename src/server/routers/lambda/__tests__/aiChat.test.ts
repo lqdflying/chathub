@@ -118,7 +118,11 @@ describe('aiChatRouter', () => {
 
     const input = {
       newTopic: { title: 'T', topicMessageIds: ['a', 'b'] },
-      newUserMessage: { content: 'hi', files: ['f1'] },
+      newUserMessage: {
+        content: 'hi',
+        files: ['f1'],
+        metadata: { skills: { activated: ['reviewer'] } },
+      },
       sessionId: 's1',
     } as any;
 
@@ -128,6 +132,7 @@ describe('aiChatRouter', () => {
       clientId: undefined,
       id: undefined,
       messages: ['a', 'b'],
+      metadata: { skillIds: ['reviewer'] },
       sessionId: 's1',
       title: 'T',
     });
@@ -135,6 +140,7 @@ describe('aiChatRouter', () => {
     expect(mockCreateMessage).toHaveBeenNthCalledWith(1, {
       content: 'hi',
       files: ['f1'],
+      metadata: { skills: { activated: ['reviewer'] } },
       role: 'user',
       sessionId: 's1',
       topicId: 't1',

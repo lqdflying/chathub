@@ -13,6 +13,12 @@ exports[`ChatService > createAssistantMessage > with tools messages > work with 
 </operational_rules>
 
 <plugins description="The plugins you can use below">
+<collection name="Skills">
+<collection.instructions>Check the available_skills list each turn. When a description matches the request, call load_skill with that name before answering, unless its instructions are already in activated_skills. Never guess unlisted skills. Only propose creating or editing skills when requested by the user. Read a skill before rewriting its instructions. A proposal is pending until the user approves it in the conversation.</collection.instructions>
+<api identifier="lobe-skill-loader____load_skill____builtin">Read the full instructions of a skill listed in available_skills for this turn.</api>
+<api identifier="lobe-skill-loader____create_skill____builtin">Propose a new skill for the user to approve. Cannot overwrite an existing skill.</api>
+<api identifier="lobe-skill-loader____update_skill____builtin">Propose changes to a listed skill for approval. Omit unchanged fields.</api>
+</collection>
 <collection name="Image">
 <collection.instructions>When the user asks for an image, use lobe-image-designer to generate it, then briefly summarize the prompts you used in plain text. This tool works with whichever image model the user has configured, so keep the captions model-agnostic.
 
@@ -57,6 +63,84 @@ Guidelines for the captions sent to lobe-image-designer:
           },
           "required": [
             "prompts",
+          ],
+          "type": "object",
+        },
+      },
+      "type": "function",
+    },
+    {
+      "function": {
+        "description": "Propose a new skill for the user to approve. Cannot overwrite an existing skill.",
+        "name": "lobe-skill-loader____create_skill____builtin",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "description": {
+              "description": "When to use this skill.",
+              "type": "string",
+            },
+            "instructions": {
+              "description": "Complete Markdown instructions without frontmatter.",
+              "type": "string",
+            },
+            "name": {
+              "description": "Skill identifier in lowercase hyphenated form.",
+              "type": "string",
+            },
+          },
+          "required": [
+            "name",
+            "description",
+            "instructions",
+          ],
+          "type": "object",
+        },
+      },
+      "type": "function",
+    },
+    {
+      "function": {
+        "description": "Read the full instructions of a skill listed in available_skills for this turn.",
+        "name": "lobe-skill-loader____load_skill____builtin",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "description": "Skill identifier in lowercase hyphenated form.",
+              "type": "string",
+            },
+          },
+          "required": [
+            "name",
+          ],
+          "type": "object",
+        },
+      },
+      "type": "function",
+    },
+    {
+      "function": {
+        "description": "Propose changes to a listed skill for approval. Omit unchanged fields.",
+        "name": "lobe-skill-loader____update_skill____builtin",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "description": {
+              "description": "When to use this skill.",
+              "type": "string",
+            },
+            "instructions": {
+              "description": "Complete Markdown instructions without frontmatter.",
+              "type": "string",
+            },
+            "name": {
+              "description": "Skill identifier in lowercase hyphenated form.",
+              "type": "string",
+            },
+          },
+          "required": [
+            "name",
           ],
           "type": "object",
         },

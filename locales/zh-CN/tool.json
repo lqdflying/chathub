@@ -128,7 +128,19 @@
     "success": "已成功完成。"
   },
   "skillLoader": {
-    "loaded": "已加载技能：{{name}}"
+    "approveCreate": "批准创建",
+    "approveUpdate": "批准更新",
+    "approved": "已批准技能变更：{{name}}",
+    "conflict": "无法应用此提案。请检查技能是否已更新或名称是否冲突。",
+    "create": "创建技能 · {{name}}",
+    "createScope": "新技能将保存到设置，需手动勾选后才会在话题中启用。",
+    "description": "描述",
+    "instructions": "指令",
+    "loaded": "已加载技能：{{name}}",
+    "reject": "拒绝",
+    "rejected": "已拒绝技能变更：{{name}}",
+    "update": "更新技能 · {{name}}",
+    "updateScope": "此更新将影响使用该技能的所有话题。"
   },
   "updateArgs": {
     "duplicateKeyError": "字段键必须唯一",

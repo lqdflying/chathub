@@ -388,9 +388,11 @@ export default {
 
   skillLoader: {
     apiName: {
+      create_skill: '创建技能',
       load_skill: '加载技能',
+      update_skill: '更新技能',
     },
-    title: '技能加载器',
+    title: '技能',
   },
 
   store: {

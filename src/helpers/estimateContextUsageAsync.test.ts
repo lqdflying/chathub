@@ -45,6 +45,13 @@ const mocks = vi.hoisted(() => ({
   summaryInput: undefined as { enableCompressHistory?: boolean } | undefined,
 }));
 
+const fullSkillCatalog = Array.from({ length: 16 }, (_, index) => ({
+  description: 'x'.repeat(1024),
+  identifier: `large-skill-${index}`,
+  instructions: 'body',
+  name: 'Skill',
+}));
+
 vi.mock('@/utils/tokenizer', () => ({
   countTokensDetailed: vi.fn(async (text: string) => ({ count: text.length, mode: 'exact' as const })),
   encodeAsync: vi.fn(async (text: string) => text.length),
@@ -107,7 +114,9 @@ vi.mock('@/services/skill', () => ({
 
 vi.mock('@/store/skill', () => ({
   getSkillSelectionKey: () => 'session:topic:main',
-  getSkillStoreState: () => ({}),
+  getSkillStoreState: () => ({
+    installedSkills: mocks.skillRecords.filter((record) => record.identifier !== 'missing'),
+  }),
   skillSelectors: {
     selectedSkillIds: () => () => mocks.skillRecords.map((skill) => skill.identifier),
   },
@@ -270,7 +279,7 @@ describe('estimateContextUsageAsync', () => {
     expect(result.contextMessages.map(({ id }) => id)).toEqual(['a2', 'u3', 'a3', 'tool3']);
   });
 
-  it('includes activated skill XML and per-user template expansion in chats tokens', async () => {
+  it('includes checked skill metadata and per-user template expansion in chats tokens', async () => {
     mocks.inputTemplate = 'Ask: {{text}}';
     mocks.skillRecords = [
       {
@@ -382,7 +391,7 @@ describe('estimateContextUsageAsync', () => {
       name: 's',
     };
     mocks.skillRecords = [skill];
-    const skillBlock = formatSkillInstructionsBlock({ activated: [skill] });
+    const skillBlock = formatSkillInstructionsBlock({ available: [skill] });
     const overheadBeforeInput = {
       historySummaryRaw: 'history-summary-text',
       systemRole: 'system-role-text',
@@ -500,9 +509,7 @@ describe('estimateContextUsageAsync', () => {
     // Whole-window fallback floored by the report — NOT anchor + tail (1013).
     expect(firstSight.totalToken).toBe(1016);
 
-    mocks.skillRecords = [
-      { description: 'd', identifier: 'large-skill', instructions: 'x'.repeat(20_000), name: 'Skill' },
-    ];
+    mocks.skillRecords = fullSkillCatalog;
     const beforeReload = await estimate();
     expect(beforeReload.totalToken).toBeGreaterThan(10_000);
 
@@ -520,12 +527,10 @@ describe('estimateContextUsageAsync', () => {
     // The send path records the witness at dispatch — before any skill change.
     await dispatchWitness('inflight-a1', 'inflight-u1');
 
-    // Selecting a 20k-char skill mid-generation must NOT be certified as
+    // Selecting a full skill catalog mid-generation must NOT be certified as
     // covered by the pending request's report: estimators never touch
     // witnesses, so the pending estimate keeps the whole-window total.
-    mocks.skillRecords = [
-      { description: 'd', identifier: 'large-skill', instructions: 'x'.repeat(20_000), name: 'Skill' },
-    ];
+    mocks.skillRecords = fullSkillCatalog;
     const whilePending = await estimate();
     expect(whilePending.totalToken).toBeGreaterThan(10_000);
 
@@ -566,9 +571,7 @@ describe('estimateContextUsageAsync', () => {
       { content: 'hi', id: 'reloaded-u1', role: 'user' },
       { content: LOADING_FLAT, id: 'reloaded-a1', role: 'assistant' },
     ];
-    mocks.skillRecords = [
-      { description: 'd', identifier: 'large-skill', instructions: 'x'.repeat(20_000), name: 'Skill' },
-    ];
+    mocks.skillRecords = fullSkillCatalog;
     const whilePending = await estimate();
     expect(whilePending.totalToken).toBeGreaterThan(10_000);
 
@@ -585,12 +588,10 @@ describe('estimateContextUsageAsync', () => {
     mocks.chats = [{ content: 'settled', id: 'a-u1', role: 'user' }];
     await estimate('topic-1');
 
-    // …then the user opens already-running topic B, whose 20k-char skill was
+    // …then the user opens already-running topic B, whose skill catalog was
     // NOT part of B's dispatched request (selected in another tab). No
     // witness for B's row exists in this process.
-    mocks.skillRecords = [
-      { description: 'd', identifier: 'large-skill', instructions: 'x'.repeat(20_000), name: 'Skill' },
-    ];
+    mocks.skillRecords = fullSkillCatalog;
     mocks.chats = [
       { content: 'hi', id: 'b-u1', role: 'user' },
       { content: LOADING_FLAT, id: 'b-a1', role: 'assistant' },
@@ -619,10 +620,8 @@ describe('estimateContextUsageAsync', () => {
     mocks.chats = [{ content: 'settled', id: 'a-u1', role: 'user' }];
     await estimate('topic-1');
 
-    // …selects a 20k-char skill, and returns to still-running topic B.
-    mocks.skillRecords = [
-      { description: 'd', identifier: 'large-skill', instructions: 'x'.repeat(20_000), name: 'Skill' },
-    ];
+    // …selects a full skill catalog, and returns to still-running topic B.
+    mocks.skillRecords = fullSkillCatalog;
     mocks.chats = [
       { content: 'hi', id: 'nav-u1', role: 'user' },
       { content: LOADING_FLAT, id: 'nav-a1', role: 'assistant' },
@@ -1220,11 +1219,11 @@ describe('estimateContextUsageAsync', () => {
     expect(mocks.summaryInput?.enableCompressHistory).toBe(false);
   });
 
-  it('does not train on a dispatch sample that skipped unresolved skills', async () => {
+  it('does not train on a dispatch sample missing selected skill metadata', async () => {
     mocks.skillRecords = [
       {
         description: 'Reviews diffs',
-        identifier: 'reviewer',
+        identifier: 'missing',
         instructions: 'Review diffs carefully.',
         name: 'reviewer',
       },

@@ -13,7 +13,7 @@ import { getModelContextWindowTokens } from '@/helpers/modelContextWindowTokens'
 import { scaleLocalTokens } from '@/helpers/tokenCalibration';
 import { createChatToolsEngine } from '@/helpers/toolEngineering';
 import { composeSystemRole } from '@/services/chat/composeSystemRole';
-import { skillService } from '@/services/skill';
+import { selectedSkillMetadata } from '@/services/skill/context';
 import { agentChatConfigSelectors, agentSelectors } from '@/store/agent/selectors';
 import { getAgentStoreState } from '@/store/agent/store';
 import { aiModelSelectors, getAiInfraStoreState } from '@/store/aiInfra';
@@ -106,7 +106,7 @@ export interface FixedContextOverheadInput {
   fixedOverheadTokens: number;
   historySummaryRaw: string;
   skillInstructions: string;
-  /** Selected skills were left out because resolving them would wait on the network. */
+  /** A selected skill was missing from the local metadata cache at dispatch. */
   skillsUnresolved: boolean;
   systemRole: string;
   toolsString: string;
@@ -115,7 +115,7 @@ export interface FixedContextOverheadInput {
 /**
  * Assemble the fixed-overhead inputs for ONE conversation — composed system
  * role, agent memory block, history summary, tool schemas/system roles and
- * activated-skill instructions — plus the shared-unit estimate. Both the
+ * checked skill descriptions — plus the shared-unit estimate. Both the
  * estimator (active conversation) and the send path's dispatch witness call
  * this, so the anchor baseline and the current estimate can never drift into
  * different overhead assemblies (R4) and a witness always reflects the
@@ -141,7 +141,7 @@ export const computeFixedContextOverheadInput = async ({
   enableHistoryCount: boolean;
   isGroupSession: boolean;
   sessionId: string;
-  /** Skip the tRPC skill resolve. Dispatch witnesses must never block send. */
+  /** Exclude dispatch witnesses with missing skill metadata. */
   skipSkills?: boolean;
   threadId?: string | null;
   topicId?: string | null;
@@ -200,18 +200,11 @@ export const computeFixedContextOverheadInput = async ({
       threadId,
       topicId,
     }),
+    topic?.metadata?.skillIds,
   )(getSkillStoreState());
-  const skillsUnresolved = !!skipSkills && skillIds.length > 0;
-  const skillRecords =
-    !skillsUnresolved && skillIds.length ? await skillService.resolveSkills(skillIds) : [];
-  const skillInstructions = formatSkillInstructionsBlock({
-    activated: skillRecords.map((skill) => ({
-      description: skill.description,
-      identifier: skill.identifier,
-      instructions: skill.instructions,
-      name: skill.name,
-    })),
-  });
+  const available = selectedSkillMetadata(skillIds, getSkillStoreState().installedSkills);
+  const skillsUnresolved = !!skipSkills && available.length !== skillIds.length;
+  const skillInstructions = formatSkillInstructionsBlock({ available });
 
   const overheadText = fixedContextOverheadText({
     agentMemory,

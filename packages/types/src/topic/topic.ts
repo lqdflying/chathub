@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import { BaseDataModel } from '@/types/meta';
 
+import { MAX_ACTIVE_SKILLS, isSkillName } from '../skill';
+
 // 类型定义
 export type TimeGroupId =
   'today' | 'yesterday' | 'week' | 'month' | `${number}-${string}` | `${number}`;
@@ -85,6 +87,7 @@ export interface ChatTopicMetadata {
    * boundary from the remaining post-cursor window.
    */
   reportedInputTokenFloorAfterMessageId?: string;
+  skillIds?: string[];
 }
 
 const memoryCompactionTriggerSchema = z.enum([
@@ -134,6 +137,7 @@ export const ChatTopicMetadataSchema = z.object({
   model: z.string().optional(),
   provider: z.string().optional(),
   reportedInputTokenFloorAfterMessageId: z.string().min(1).optional(),
+  skillIds: z.array(z.string().refine(isSkillName)).max(MAX_ACTIVE_SKILLS).optional(),
 }) satisfies z.ZodType<ChatTopicMetadata>;
 
 export interface ChatTopicSummary {

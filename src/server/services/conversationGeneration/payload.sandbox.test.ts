@@ -104,8 +104,11 @@ const systemText = (result: Awaited<ReturnType<typeof build>>) =>
     .map((item) => String(item.content))
     .join('\n');
 
-const toolNames = (result: Awaited<ReturnType<typeof build>>) =>
-  (result.payload.tools ?? []).map((tool: any) => tool.function.name).sort();
+const sandboxToolNames = (result: Awaited<ReturnType<typeof build>>) =>
+  (result.payload.tools ?? [])
+    .map((tool: any) => tool.function.name)
+    .filter((name: string) => name.startsWith('lobe-sandbox'))
+    .sort();
 
 describe('buildConversationChatPayload with Sandbox Hub profiles', () => {
   beforeEach(() => {
@@ -117,7 +120,7 @@ describe('buildConversationChatPayload with Sandbox Hub profiles', () => {
   it('sends the General instruction with the Sandbox tools', async () => {
     const result = await build(['lobe-sandbox']);
     expect(systemText(result)).toContain(SANDBOX_SHARED_INSTRUCTION);
-    expect(toolNames(result)).toEqual(
+    expect(sandboxToolNames(result)).toEqual(
       (SandboxManifest.api || []).map((api) => `lobe-sandbox____${api.name}____builtin`).sort(),
     );
   });
@@ -134,13 +137,13 @@ describe('buildConversationChatPayload with Sandbox Hub profiles', () => {
   it('drops the tool and its instruction when the profile is turned off in the Hub', async () => {
     state.choices = new Map([['general', false]]);
     const result = await build(['lobe-sandbox']);
-    expect(toolNames(result)).toEqual([]);
+    expect(sandboxToolNames(result)).toEqual([]);
     expect(systemText(result)).not.toContain('You have a Linux sandbox');
   });
 
   it('adds nothing for agents without a Sandbox tool and skips the Hub lookup', async () => {
     const result = await build([]);
-    expect(toolNames(result)).toEqual([]);
+    expect(sandboxToolNames(result)).toEqual([]);
     expect(systemText(result)).not.toContain('lobe-sandbox');
   });
 
@@ -159,7 +162,7 @@ profiles:
 `,
     });
     const result = await build(['lobe-sandbox', 'lobe-sandbox--data', 'lobe-sandbox--web']);
-    const names = toolNames(result);
+    const names = sandboxToolNames(result);
 
     expect(names).toContain('lobe-sandbox____runCommand____builtin');
     expect(names).toContain('lobe-sandbox--data____runCommand____builtin');

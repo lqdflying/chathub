@@ -1,7 +1,8 @@
 import type { InstalledSkillItem } from '@lobechat/types';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { MAX_ACTIVE_SKILLS } from '@lobechat/types';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 
-import { NewInstalledSkill, agents, userInstalledSkills } from '../schemas';
+import { NewInstalledSkill, agents, topics, userInstalledSkills } from '../schemas';
 import { LobeChatDatabase } from '../type';
 
 export class SkillModel {
@@ -36,6 +37,18 @@ export class SkillModel {
         })
         .where(and(eq(agents.userId, this.userId), sql`${agents.skills} ? ${identifier}`));
 
+      await tx
+        .update(topics)
+        .set({
+          metadata: sql`jsonb_set(${topics.metadata}, '{skillIds}', (${topics.metadata}->'skillIds') - ${identifier}::text)`,
+        })
+        .where(
+          and(
+            eq(topics.userId, this.userId),
+            sql`(${topics.metadata}->'skillIds') ? ${identifier}`,
+          ),
+        );
+
       return tx
         .delete(userInstalledSkills)
         .where(
@@ -46,7 +59,49 @@ export class SkillModel {
         );
     });
 
-  query = async (): Promise<InstalledSkillItem[]> =>
+  queryTopicSkills = async (topicId: string) => {
+    const [topic] = await this.db
+      .select({ metadata: topics.metadata })
+      .from(topics)
+      .where(and(eq(topics.id, topicId), eq(topics.userId, this.userId)));
+    const ids = topic?.metadata?.skillIds ?? [];
+    return ids.length ? this.query(ids.slice(0, MAX_ACTIVE_SKILLS)) : [];
+  };
+
+  toggleTopicSkill = async (topicId: string, identifier: string, enabled: boolean) =>
+    this.db.transaction(async (tx) => {
+      const owned = and(eq(topics.id, topicId), eq(topics.userId, this.userId));
+      const [topic] = await tx
+        .select({ metadata: topics.metadata })
+        .from(topics)
+        .where(owned)
+        .for('update');
+      if (!topic) return;
+      const selected = new Set(topic.metadata?.skillIds);
+      if (enabled) {
+        const [installed] = await tx
+          .select({ identifier: userInstalledSkills.identifier })
+          .from(userInstalledSkills)
+          .where(
+            and(
+              eq(userInstalledSkills.userId, this.userId),
+              eq(userInstalledSkills.identifier, identifier),
+            ),
+          );
+        if (!installed) return;
+        selected.add(identifier);
+        if (selected.size > MAX_ACTIVE_SKILLS) return;
+      } else selected.delete(identifier);
+
+      const skillIds = [...selected];
+      await tx
+        .update(topics)
+        .set({ metadata: { ...topic.metadata, skillIds } })
+        .where(owned);
+      return skillIds;
+    });
+
+  query = async (ids?: string[]): Promise<InstalledSkillItem[]> =>
     this.db
       .select({
         contentHash: userInstalledSkills.contentHash,
@@ -60,7 +115,12 @@ export class SkillModel {
         updatedAt: userInstalledSkills.updatedAt,
       })
       .from(userInstalledSkills)
-      .where(eq(userInstalledSkills.userId, this.userId))
+      .where(
+        and(
+          eq(userInstalledSkills.userId, this.userId),
+          ids && inArray(userInstalledSkills.identifier, ids),
+        ),
+      )
       .orderBy(desc(userInstalledSkills.createdAt));
 
   findById = async (identifier: string) =>

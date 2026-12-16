@@ -21,6 +21,12 @@ vi.mock('@/store/chat/selectors', () => ({
   },
 }));
 
+vi.mock('@/features/PluginsUI/Render/BuiltinType', () => ({
+  default: ({ id, content }: { content: string; id: string }) => (
+    <div data-testid={id}>{content}</div>
+  ),
+}));
+
 vi.mock('./Inspector', () => ({
   default: ({ showPluginRender }: { showPluginRender: boolean }) => (
     <div data-testid="inspector-plugin-render">{String(showPluginRender)}</div>
@@ -95,6 +101,19 @@ describe('AssistantTool', () => {
     expect(screen.getByTestId('server-tool-title')).toBeTruthy();
     expect(screen.queryByTestId('inspector-plugin-render')).toBeNull();
     expect(screen.queryByTestId('render-plugin-render')).toBeNull();
+  });
+
+  it('passes the stored skill proposal to its approval card instead of a generic status', () => {
+    storeMocks.message = {
+      content: '{"status":"pending"}',
+      id: 'proposal',
+      metadata: { serverExecuted: true },
+      plugin: { apiName: 'create_skill', identifier: 'lobe-skill-loader' },
+      role: 'tool',
+    };
+    render(<Tool {...base} apiName="create_skill" identifier="lobe-skill-loader" />);
+    expect(screen.getByTestId('proposal').textContent).toBe('{"status":"pending"}');
+    expect(screen.queryByText('Completed successfully.')).toBeNull();
   });
 
   it('shows only a processing line for pending server tools', () => {

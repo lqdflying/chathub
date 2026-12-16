@@ -127,6 +127,7 @@ export const topicRouter = router({
         groupId: z.string().nullable().optional(),
         id: z.string().optional(),
         messages: z.array(z.string()).optional(),
+        metadata: ChatTopicMetadataSchema.pick({ skillIds: true }).optional(),
         sessionId: z.string().nullable().optional(),
         title: z.string(),
       }),

@@ -1,0 +1,189 @@
+import type { LobeChatDatabase } from '@lobechat/database';
+import { MAX_ACTIVE_SKILLS } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
+import { and, eq } from 'drizzle-orm';
+
+import { SkillModel } from '@/database/models/skill';
+import { messagePlugins, messages, userInstalledSkills } from '@/database/schemas';
+import { parseSkill, serializeSkill } from '@/services/skill/parser';
+import { readSkillToolResult, skillArguments, skillProposalHash } from '@/services/skill/proposal';
+import type { SkillProposal } from '@/services/skill/proposal';
+import {
+  SkillCreateApiName,
+  SkillLoaderApiName,
+  SkillLoaderManifest,
+  SkillUpdateApiName,
+} from '@/tools/skills';
+
+import { withConversationWriteLockOrThrow } from './conversationWriteLock';
+
+const unavailable = { error: 'Choose a skill from available_skills.' };
+const invalid = {
+  error: 'Provide a valid skill name, description and Markdown instructions within 128 KiB.',
+};
+
+const buildSkill = (
+  args: { description?: string; instructions?: string; name: string },
+  previous?: {
+    description: string;
+    instructions: string;
+  },
+) =>
+  parseSkill(
+    serializeSkill({
+      description: args.description ?? previous?.description ?? '',
+      identifier: args.name,
+      instructions: args.instructions ?? previous?.instructions ?? '',
+    }),
+  );
+
+export const prepareSkillTool = async (
+  model: SkillModel,
+  {
+    apiName,
+    args,
+    selectedIds,
+    topicId,
+  }: {
+    apiName: string;
+    args?: unknown;
+    selectedIds: string[];
+    topicId?: string | null;
+  },
+) => {
+  const parsed = skillArguments.safeParse(args);
+  if (!parsed.success) return invalid;
+  const input = parsed.data;
+  const identifier = input.name;
+  const create = apiName === SkillCreateApiName;
+  if (!create && apiName !== SkillUpdateApiName && apiName !== SkillLoaderApiName)
+    return unavailable;
+
+  if (!create) {
+    const topicSkills = topicId ? await model.queryTopicSkills(topicId) : undefined;
+    const selected =
+      topicSkills?.map((skill) => skill.identifier) ?? selectedIds.slice(0, MAX_ACTIVE_SKILLS);
+    if (!selected.includes(identifier)) return unavailable;
+  }
+
+  const current = create ? undefined : await model.findById(identifier);
+  if (!create && !current) return unavailable;
+  if (apiName === SkillLoaderApiName && current) {
+    return { contentHash: current.contentHash, identifier, name: current.name, status: 'loaded' };
+  }
+
+  try {
+    const draft = buildSkill(input, current);
+    if (
+      current &&
+      current.description === draft.description &&
+      current.instructions === draft.instructions
+    )
+      return { error: 'The proposed skill has no changes.' };
+  } catch {
+    return invalid;
+  }
+
+  const baseHash = current?.contentHash;
+  return {
+    baseHash,
+    identifier,
+    proposalHash: skillProposalHash(input, baseHash),
+    status: 'pending',
+  } satisfies SkillProposal;
+};
+
+const conflict = () =>
+  new TRPCError({ code: 'CONFLICT', message: 'Skill or proposal has changed.' });
+
+// Only the authenticated card action can apply a proposal. The model-facing
+// tools never receive a write operation or an approval parameter.
+export const decideSkillProposal = async (
+  db: LobeChatDatabase,
+  userId: string,
+  input: { approve: boolean; messageId: string; proposalHash: string },
+) =>
+  withConversationWriteLockOrThrow(db, userId, async (tx) => {
+    const owned = and(
+      eq(messages.userId, userId),
+      eq(messages.id, input.messageId),
+      eq(messages.role, 'tool'),
+    );
+    const [row] = await tx
+      .select({
+        apiName: messagePlugins.apiName,
+        args: messagePlugins.arguments,
+        content: messages.content,
+        topicId: messages.topicId,
+      })
+      .from(messages)
+      .innerJoin(
+        messagePlugins,
+        and(
+          eq(messagePlugins.id, messages.id),
+          eq(messagePlugins.userId, userId),
+          eq(messagePlugins.identifier, SkillLoaderManifest.identifier),
+        ),
+      )
+      .where(owned)
+      .for('update');
+    if (!row?.content || !row.args) throw conflict();
+    const pending = readSkillToolResult(row.content);
+    if (
+      !pending ||
+      !('status' in pending) ||
+      pending.status !== 'pending' ||
+      input.proposalHash !== pending.proposalHash
+    )
+      throw conflict();
+    const identifier = pending.identifier;
+    if (input.approve) {
+      const args = skillArguments.parse(JSON.parse(row.args));
+      if (
+        args.name !== identifier ||
+        skillProposalHash(args, pending.baseHash) !== input.proposalHash
+      )
+        throw conflict();
+
+      if (row.apiName === SkillCreateApiName && !pending.baseHash) {
+        const [created] = await tx
+          .insert(userInstalledSkills)
+          .values({
+            ...buildSkill(args),
+            identifier,
+            sourceType: 'chat',
+            userId,
+          })
+          .onConflictDoNothing()
+          .returning({ identifier: userInstalledSkills.identifier });
+        if (!created) throw conflict();
+      } else if (row.apiName === SkillUpdateApiName && pending.baseHash) {
+        const model = new SkillModel(tx, userId);
+        if (row.topicId) {
+          const selected = await model.queryTopicSkills(row.topicId);
+          if (!selected.some((skill) => skill.identifier === identifier)) throw conflict();
+        }
+        const previous = await model.findById(identifier);
+        if (!previous || previous.contentHash !== pending.baseHash) throw conflict();
+        const { contentHash, description, instructions } = buildSkill(args, previous);
+        const [updated] = await tx
+          .update(userInstalledSkills)
+          .set({ contentHash, description, instructions, updatedAt: new Date() })
+          .where(
+            and(
+              eq(userInstalledSkills.userId, userId),
+              eq(userInstalledSkills.identifier, identifier),
+              eq(userInstalledSkills.contentHash, pending.baseHash),
+            ),
+          )
+          .returning({ identifier: userInstalledSkills.identifier });
+        if (!updated) throw conflict();
+      } else throw conflict();
+    }
+    const result = { identifier, status: input.approve ? 'approved' : 'rejected' };
+    await tx
+      .update(messages)
+      .set({ content: JSON.stringify(result), updatedAt: new Date() })
+      .where(owned);
+    return result;
+  });

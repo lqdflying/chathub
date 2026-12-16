@@ -11,8 +11,11 @@ const mocks = vi.hoisted(() => ({
     activeId: 'session-1',
     activeThreadId: 'thread-1',
     activeTopicId: 'topic-1',
+    topicMaps: { 'session-1': [{ id: 'topic-1', metadata: { skillIds: ['reviewer'] } }] },
   },
   toggleSelectedSkill: vi.fn(),
+  toggleTopicSkill: vi.fn(async () => ['reviewer', 'summarizer']),
+  dispatch: vi.fn(),
   useFetchSkills: vi.fn(),
 }));
 
@@ -20,8 +23,17 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+vi.mock('@/services/skill', () => ({ skillService: { toggleTopicSkill: mocks.toggleTopicSkill } }));
+vi.mock('@/store/accountMutation', () => ({
+  captureAccountMutationSnapshot: () => ({}),
+  isAccountMutationCurrent: () => true,
+}));
+vi.mock('@/store/user', () => ({ useUserStore: { getState: () => ({}) } }));
 vi.mock('@/store/chat', () => ({
-  useChatStore: (selector: (state: typeof mocks.chatState) => unknown) => selector(mocks.chatState),
+  useChatStore: Object.assign(
+    (selector: (state: typeof mocks.chatState) => unknown) => selector(mocks.chatState),
+    { getState: () => ({ internal_dispatchTopic: mocks.dispatch, topicMaps: {} }) },
+  ),
 }));
 
 vi.mock('@/store/skill', () => {
@@ -30,21 +42,15 @@ vi.mock('@/store/skill', () => {
       { identifier: 'reviewer', name: 'Reviewer' },
       { identifier: 'summarizer', name: 'Summarizer' },
     ],
-    selectedSkillIdsByConversation: {
-      'session-1:topic-1:thread-1': ['reviewer'],
-    },
+    selectedSkillIdsByConversation: {},
     toggleSelectedSkill: mocks.toggleSelectedSkill,
     useFetchSkills: mocks.useFetchSkills,
   };
 
   return {
-    getSkillSelectionKey: ({ sessionId, threadId, topicId }: Record<string, string>) =>
-      `${sessionId}:${topicId}:${threadId}`,
+    getSkillSelectionKey: () => 'session-1:topic-1:main',
     skillSelectors: {
-      selectedSkillIds: (key: string) => (store: typeof state) =>
-        store.selectedSkillIdsByConversation[
-          key as keyof typeof store.selectedSkillIdsByConversation
-        ] || [],
+      selectedSkillIds: (_key: string, saved?: string[]) => () => saved ?? [],
     },
     useSkillStore: (selector: (store: typeof state) => unknown) => selector(state),
   };
@@ -68,10 +74,14 @@ describe('Skills composer controls', () => {
 
     await children[1].label.props.onUpdate('summarizer', true);
 
-    expect(mocks.toggleSelectedSkill).toHaveBeenCalledWith(
-      'summarizer',
-      true,
-      'session-1:topic-1:thread-1',
+    expect(mocks.toggleTopicSkill).toHaveBeenCalledWith('topic-1', 'summarizer', true);
+    expect(mocks.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'topic-1',
+        value: { metadata: { skillIds: ['reviewer', 'summarizer'] } },
+      }),
+      undefined,
+      'session-1',
     );
   });
 });

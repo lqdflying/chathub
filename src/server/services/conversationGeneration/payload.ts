@@ -26,7 +26,6 @@ import type {
   OpenAIChatMessage,
   UIChatMessage,
 } from '@lobechat/types';
-import { MAX_ACTIVE_SKILLS } from '@lobechat/types';
 import type { LobeChatPluginManifest } from '@lobehub/chat-plugin-sdk';
 import { ModelProvider, findRetiredModelCard } from 'model-bank';
 
@@ -48,6 +47,11 @@ import { composeSystemRole } from '@/services/chat/composeSystemRole';
 import { resolveOpenAICompatibleChatRoute } from '@/services/chat/openAICompatibleRoute';
 import { buildModelExtendParams, resolveModelSearchConfig } from '@/services/chat/requestShaping';
 import { trimMinimaxChatContext } from '@/services/chat/trimMinimaxContext';
+import {
+  latestUserSkillIds,
+  prepareSkillContext,
+  selectedSkillMetadata,
+} from '@/services/skill/context';
 import { builtinTools } from '@/tools';
 import { MemoryManifest } from '@/tools/memory';
 import { isSandboxToolIdentifier, normalizeBuiltinToolIds } from '@/tools/sandbox/const';
@@ -128,10 +132,21 @@ export const buildConversationChatPayload = async ({
   const provider = config.provider;
   const chatConfig = config.chatConfig;
   const pluginIds = normalizeBuiltinToolIds(config.plugins || []);
-  const skillIds = [...new Set(config.activatedSkillIds || [])].slice(0, MAX_ACTIVE_SKILLS);
-  const skillRecords = (
-    await Promise.all(skillIds.map((identifier) => new SkillModel(db, userId).findById(identifier)))
-  ).filter(Boolean);
+  const skillModel = new SkillModel(db, userId);
+  const requested = config.activatedSkillIds ?? latestUserSkillIds(messages);
+  const available = excludeTopicId
+    ? await skillModel.queryTopicSkills(excludeTopicId)
+    : requested.length
+      ? selectedSkillMetadata(requested, await skillModel.query())
+      : [];
+  const { messages: sanitizedMessages, skills } = await prepareSkillContext(
+    messages,
+    available,
+    async (ids) => {
+      const records = await Promise.all(ids.map((id) => skillModel.findById(id)));
+      return records.filter((item) => !!item);
+    },
+  );
   const modelCard =
     runtimeState.enabledAiModels?.find(
       (item) => item.id === model && item.providerId === provider,
@@ -166,13 +181,14 @@ export const buildConversationChatPayload = async ({
     ...sandboxManifests.map((manifest) => ({ manifest })),
   ].map((tool) => tool.manifest as LobeChatPluginManifest);
   const defaultToolIds = [
+    SkillLoaderManifest.identifier,
     ...(searchConfig.useApplicationBuiltinSearchTool ? [WebBrowsingManifest.identifier] : []),
     ...(config.enableMemoryTool ? [MemoryManifest.identifier] : []),
   ];
   const toolsEngine = new ToolsEngine({
     defaultToolIds,
     enableChecker: ({ pluginId }) => {
-      if (pluginId === SkillLoaderManifest.identifier) return false;
+      if (pluginId === SkillLoaderManifest.identifier) return true;
       if (pluginId === WebBrowsingManifest.identifier) {
         return searchConfig.useApplicationBuiltinSearchTool;
       }
@@ -191,7 +207,7 @@ export const buildConversationChatPayload = async ({
   const toolNameResolver = new ToolNameResolver();
   const fileService = new FileService(db, userId);
   const messagesAfterSummary = getMessagesAfterHistorySummaryCursor(
-    messages,
+    sanitizedMessages,
     config.historySummaryLastMessageId,
   );
   const resolvedMessages = await resolveProxyImageUrls(messagesAfterSummary, fileService);
@@ -230,14 +246,7 @@ export const buildConversationChatPayload = async ({
     (toolsSystemRoleForOverhead.length > 0
       ? pluginPrompts({ tools: toolsSystemRoleForOverhead })
       : '') + (tools?.map((item) => JSON.stringify(item)).join('') || '');
-  const skillInstructions = formatSkillInstructionsBlock({
-    activated: skillRecords.map((skill) => ({
-      description: skill!.description,
-      identifier: skill!.identifier,
-      instructions: skill!.instructions,
-      name: skill!.name,
-    })),
-  });
+  const skillInstructions = formatSkillInstructionsBlock(skills);
   const requestedMaxTokens = requestedCompletionCap(
     chatConfig?.enableMaxTokens,
     config.agentParams?.max_tokens,
@@ -275,14 +284,7 @@ export const buildConversationChatPayload = async ({
         ...(chatConfig?.enableAssistantMemory === false ? {} : partitionMemoryByTrust(agentMemory)),
         formatAgentMemory: agentMemoryPrompt,
       }),
-      new SkillInstructionsProvider({
-        activated: skillRecords.map((skill) => ({
-          description: skill!.description,
-          identifier: skill!.identifier,
-          instructions: skill!.instructions,
-          name: skill!.name,
-        })),
-      }),
+      new SkillInstructionsProvider(skills),
       new InboxGuideProvider({
         inboxGuideSystemRole: INBOX_GUIDE_SYSTEMROLE,
         inboxSessionId: INBOX_SESSION_ID,

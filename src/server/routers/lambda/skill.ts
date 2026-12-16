@@ -7,6 +7,7 @@ import { SkillModel } from '@/database/models/skill';
 import { appEnv } from '@/envs/app';
 import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { decideSkillProposal, prepareSkillTool } from '@/server/services/skillTools';
 import {
   DUPLICATE_SKILL_CONTENT_MESSAGE,
   isDuplicateSkillContentError,
@@ -175,11 +176,25 @@ const fetchText = async (sourceUrl: string, maxBytes: number, authorization?: st
 };
 
 export const skillRouter = router({
+  decideSkillProposal: skillProcedure
+    .input(
+      z.object({
+        approve: z.boolean(),
+        messageId: z.string(),
+        proposalHash: z.string().length(64),
+      }),
+    )
+    .mutation(({ ctx, input }) => decideSkillProposal(ctx.serverDB, ctx.userId, input)),
+
   getInstalledSkills: skillProcedure.query(({ ctx }) => ctx.skillModel.query()),
 
   getSkill: skillProcedure
     .input(z.object({ identifier: z.string().max(64) }))
     .query(({ input, ctx }) => ctx.skillModel.findById(input.identifier)),
+
+  getTopicSkills: skillProcedure
+    .input(z.object({ topicId: z.string() }))
+    .query(({ ctx, input }) => ctx.skillModel.queryTopicSkills(input.topicId)),
 
   installSkill: skillProcedure
     .input(installInputSchema)
@@ -212,6 +227,17 @@ export const skillRouter = router({
         input.expectedIdentifier,
       );
     }),
+
+  prepareSkillTool: skillProcedure
+    .input(
+      z.object({
+        apiName: z.string(),
+        args: z.unknown(),
+        selectedIds: z.array(z.string()).max(MAX_ACTIVE_SKILLS),
+        topicId: z.string().nullish(),
+      }),
+    )
+    .mutation(({ ctx, input }) => prepareSkillTool(ctx.skillModel, input)),
 
   removeSkill: skillProcedure
     .input(z.object({ identifier: z.string().max(64) }))
@@ -256,6 +282,25 @@ export const skillRouter = router({
         configured: true,
         items: parseSkillRegistry(payload, input.query),
       };
+    }),
+
+  toggleTopicSkill: skillProcedure
+    .input(
+      z.object({
+        enabled: z.boolean(),
+        identifier: z.string().refine(isSkillName),
+        topicId: z.string(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const ids = await ctx.skillModel.toggleTopicSkill(
+        input.topicId,
+        input.identifier,
+        input.enabled,
+      );
+      if (!ids)
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Could not change topic skills.' });
+      return ids;
     }),
 
   updateSkill: skillProcedure.input(updateInputSchema).mutation(async ({ input, ctx }) => {

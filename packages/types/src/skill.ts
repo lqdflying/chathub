@@ -1,6 +1,6 @@
 export type RemoteSkillSourceType = 'github' | 'registry' | 'url';
 
-export type SkillSourceType = 'file' | RemoteSkillSourceType;
+export type SkillSourceType = 'chat' | 'file' | RemoteSkillSourceType;
 
 export interface SkillMetadata {
   description: string;

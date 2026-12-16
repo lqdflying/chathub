@@ -65,7 +65,11 @@ export const useSendMessage = () => {
         skillState.installedSkills.map(({ identifier }) => identifier),
       );
       const activatedSkillIds = skillSelectors
-        .selectedSkillIds(selectionKey)(skillState)
+        .selectedSkillIds(
+          selectionKey,
+          store.topicMaps?.[store.activeId]?.find((topic) => topic.id === store.activeTopicId)
+            ?.metadata?.skillIds,
+        )(skillState)
         .filter((id) => installedSkillIds.has(id));
 
       const fileList = fileChatSelectors.chatUploadFileList(useFileStore.getState());

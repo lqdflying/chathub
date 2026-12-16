@@ -12,7 +12,7 @@ export interface InstallSkillParams {
   instructions: string;
   name?: string;
   sourceRef?: string;
-  sourceType: SkillSourceType;
+  sourceType: Exclude<SkillSourceType, 'chat'>;
   sourceUrl?: string;
 }
 

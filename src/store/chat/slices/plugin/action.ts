@@ -27,6 +27,8 @@ import { chatService } from '@/services/chat';
 import { mcpService } from '@/services/mcp';
 import { createMCPChatMessageError } from '@/services/mcpError';
 import { messageService } from '@/services/message';
+import { skillService } from '@/services/skill';
+import { latestUserSkillIds } from '@/services/skill/context';
 import { toolTelemetryService } from '@/services/toolTelemetry';
 import type { AccountMutationSnapshot } from '@/store/accountMutation';
 import { captureAccountMutationSnapshot, isAccountMutationCurrent } from '@/store/accountMutation';
@@ -39,6 +41,7 @@ import { useToolStore } from '@/store/tool';
 import { pluginSelectors } from '@/store/tool/selectors';
 import { useUserStore } from '@/store/user';
 import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
+import { SkillLoaderManifest } from '@/tools/skills';
 import { merge } from '@/utils/merge';
 import { safeParseJSON } from '@/utils/safeParseJSON';
 import { setNamespace } from '@/utils/storeDebug';
@@ -493,6 +496,29 @@ export const chatPlugin: StateCreator<
     let settledOutcome: string | undefined;
 
     try {
+      if (payload.identifier === SkillLoaderManifest.identifier) {
+        const rows = messageResource ? get().messagesMap[messageResource.mapKey] : [];
+        const result = await skillService.prepareSkillTool({
+          apiName: payload.apiName,
+          args: params,
+          selectedIds: latestUserSkillIds(rows ?? []),
+          topicId: messageResource?.topicId,
+        });
+        if (isHardCancelled()) {
+          settledOutcome = 'cancelled';
+          return { data: undefined, outcome: 'cancelled', shouldContinue: false };
+        }
+        const data = JSON.stringify(result);
+        await get().internal_updateMessageContent(id, data, { conversationContext });
+        const outcome = 'error' in result ? 'failed' : 'completed';
+        settledOutcome = outcome;
+        return {
+          data,
+          outcome,
+          shouldContinue:
+            !isHardCancelled() && !('status' in result && result.status === 'pending'),
+        };
+      }
       let data;
       try {
         data = await useToolStore

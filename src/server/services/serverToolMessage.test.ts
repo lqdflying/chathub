@@ -23,6 +23,20 @@ const toolMessage = (overrides: Partial<UIChatMessage> = {}) =>
   }) as UIChatMessage;
 
 describe('sanitizeServerToolMessageForClient', () => {
+  it('restores pending skill cards and load markers without legacy instructions', () => {
+    for (const content of [
+      { identifier: 'reviewer', proposalHash: 'a'.repeat(64), status: 'pending' },
+      { contentHash: 'hash', identifier: 'reviewer', name: 'reviewer', status: 'loaded' },
+      { identifier: 'reviewer', status: 'approved' },
+    ]) {
+      const row = toolMessage({
+        content: JSON.stringify({ ...content, instructions: 'legacy body' }),
+        plugin: { identifier: 'lobe-skill-loader' },
+      });
+      expect(JSON.parse(sanitizeServerToolMessageForClient(row).content)).toEqual(content);
+    }
+  });
+
   it('replaces completed server-tool content and state with a success flag', () => {
     const result = sanitizeServerToolMessageForClient(toolMessage());
 

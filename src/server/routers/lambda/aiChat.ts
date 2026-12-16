@@ -4,8 +4,10 @@ import {
   ContextExportRequestContextSchema,
   ConversationGenerationOperation,
   CreateAssistantMessageServerResponse,
+  MAX_ACTIVE_SKILLS,
   SendMessageServerResponse,
   StructureOutputSchema,
+  isSkillName,
   toOptionalConversationScopeId,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
@@ -345,7 +347,14 @@ export const aiChatRouter = router({
 
           if (input.newTopic) {
             log('creating new topic with title: %s', input.newTopic.title);
+            const selected = input.newUserMessage.metadata?.skills?.activated;
+            const skillIds = Array.isArray(selected)
+              ? selected
+                  .filter((id): id is string => typeof id === 'string' && isSkillName(id))
+                  .slice(0, MAX_ACTIVE_SKILLS)
+              : [];
             const topicItem = await topicModel.create({
+              ...(skillIds.length && { metadata: { skillIds } }),
               clientId: input.newTopic.clientId ?? input.newTopic.id,
               id: input.newTopic.id,
               messages: input.newTopic.topicMessageIds,

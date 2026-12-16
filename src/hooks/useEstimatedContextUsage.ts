@@ -46,7 +46,7 @@ import { useTokenCount } from '@/hooks/useTokenCount';
 import { appendTopicReferenceBlock, parseTopicReferenceIds } from '@/helpers/topicReference';
 import { composeSystemRole } from '@/services/chat/composeSystemRole';
 import { topicService } from '@/services/topic';
-import { skillService } from '@/services/skill';
+import { selectedSkillMetadata } from '@/services/skill/context';
 import { useAgentStore } from '@/store/agent';
 import { agentChatConfigSelectors, agentSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
@@ -116,36 +116,15 @@ export const useEstimatedContextUsage = (
       topicId: s.activeTopicId,
     }),
   ]);
-  const selectedSkillIds = useSkillStore(skillSelectors.selectedSkillIds(skillSelectionKey));
-  const selectedSkillIdKey = selectedSkillIds.join(',');
+  const savedIds = useChatStore((s) => topicSelectors.currentActiveTopic(s)?.metadata?.skillIds);
+  const selectedSkillIds = useSkillStore(
+    skillSelectors.selectedSkillIds(skillSelectionKey, savedIds),
+  );
+  const installedSkills = useSkillStore((s) => s.installedSkills);
+  const skillInstructions = formatSkillInstructionsBlock({
+    available: selectedSkillMetadata(selectedSkillIds, installedSkills),
+  });
   const hasPendingFiles = useFileStore(fileChatSelectors.chatUploadFileListHasItem);
-  const [skillInstructions, setSkillInstructions] = useState('');
-
-  useEffect(() => {
-    if (!selectedSkillIdKey) {
-      setSkillInstructions('');
-      return;
-    }
-
-    let cancelled = false;
-    void skillService.resolveSkills(selectedSkillIdKey.split(',')).then((records) => {
-      if (cancelled) return;
-      setSkillInstructions(
-        formatSkillInstructionsBlock({
-          activated: records.map((skill) => ({
-            description: skill.description,
-            identifier: skill.identifier,
-            instructions: skill.instructions,
-            name: skill.name,
-          })),
-        }),
-      );
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedSkillIdKey]);
 
   const [systemRole, model, provider, assistantMemory, fixedMemory, enableAssistantMemory] =
     useAgentStore((s) => [

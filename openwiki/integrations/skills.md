@@ -1,9 +1,9 @@
 # Agent Skills
 
 ChatHub skills are globally installed `SKILL.md` instruction bundles. Installed
-skills are available from the topic composer, while instruction bodies are
-resolved only for the skills checked in that conversation. This keeps normal
-prompts small and makes the composer the sole activation authority.
+skills appear in the composer. Each turn includes names and descriptions for
+checked skills. Models that support tools can read instructions on demand and
+propose changes for the user to review.
 
 ## Storage and service boundary
 
@@ -41,7 +41,7 @@ packages without exposing archive paths or executable payloads to the server.
 
 Installed metadata is owned by the account-scoped SWR key
 `['installed-skills', scope]`. Settings and chat consumers mount the same
-`useFetchSkills` subscription, while install and uninstall actions revalidate
+`useFetchSkills` subscription, while install, edit, approval and uninstall actions revalidate
 that key. The hook's success handler is the single point that updates the skill
 store and removes stale pending selections.
 
@@ -52,8 +52,8 @@ as `CONFLICT`. Registry configuration and malformed upstream registry JSON
 remain internal server faults.
 
 Uninstall is a single database transaction: it deletes the installed record
-and removes that identifier from every legacy `agents.skills` array owned by
-the same user. Those arrays remain for data compatibility but no longer gate
+and removes that identifier from the account's topic selections and legacy
+`agents.skills` arrays. Those arrays remain for data compatibility but no longer gate
 the UI or runtime. The skill store also prunes pending composer selections.
 
 ## Skill format and sources
@@ -93,42 +93,48 @@ Both layouts provide an editor for description and Markdown instructions. The
 identifier is read-only, source provenance is preserved, and the content hash
 is internal metadata rather than an end-user detail.
 
-## Activation flow
+## Topic selections and model requests
 
-Every globally installed skill appears in the Sparkles picker in desktop and
-mobile composers. Checkbox state is keyed by session, topic, and thread. It
-persists across sends and in-app navigation for the current browser session,
-until the user unchecks it. Reloading the app or changing accounts resets the
-in-memory state, and uninstalling a skill prunes it from every selection.
+Before a topic exists, the composer keeps a draft selection in the account's
+skill store. Both topic creation paths copy the identifiers into
+`topics.metadata.skillIds`. The composer saves subsequent toggles through
+`skill.toggleTopicSkill`, which locks the owned topic and changes only its skill
+list. Summary writes preserve this list. Threads and group members share the
+topic selection. The limit is 16 distinct skills.
 
-Skill names are not editor slash commands. Text such as `/reviewer` is sent
-byte-for-byte as normal user content, while unrelated editor slash actions such
-as table insertion remain available.
+Both `src/services/chat/index.ts` and the Graphile payload builder read saved
+topic selections from the server. For unsaved conversations they use the
+request or latest user message. `prepareSkillContext` limits
+`<available_skills>` to installed, checked names and descriptions. The context
+estimate uses this metadata too. A skill name typed as a slash command is
+ordinary text.
 
-Send hooks intersect checked IDs with the current globally installed metadata
-and store those IDs in latest-turn message metadata. The chat service repeats
-the account-scoped installed check, deduplicates the IDs, applies the existing
-16-skill limit, and calls `resolveSkills()` only for that set.
-`SkillInstructionsProvider` injects the selected instruction bodies in
-`<activated_skills>`; unchecked skill names and descriptions are not disclosed
-through an `<available_skills>` block.
+The implicit `lobe-skill-loader` manifest tells tool-capable models to call
+`load_skill` for relevant descriptions. The tool returns a compact identifier
+and content hash. Only a matching, checked result after the latest user message
+causes the next request to resolve the body into `<activated_skills>`. The next
+user turn drops earlier skill tool calls and results, including proposed edits.
+Models without tools receive metadata only.
 
-The hidden `lobe-skill-loader` is no longer offered to models and new loader
-calls are not executed. The manifest, compact renderer, and request sanitizer
-remain only so historical loader rows render safely and any legacy persisted
-instruction body is removed before context engineering. Loader-result metadata
-cannot activate a skill.
+## Skill proposals
 
-Group turns use the same conversation-scoped global selection and message
-metadata contract. Every participating member receives the explicitly selected
-installed skills; member-level legacy `skills` arrays do not filter them.
+The worker and browser fallback share `prepareSkillTool` on the server.
+`create_skill` works without an existing selection. `update_skill` checks the
+selection and accepts a description, instructions, or both. Each tool validates
+the proposed document and leaves the installed skill unchanged. Tool arguments
+hold the draft. The tool message stores the pending status, identifier,
+proposal hash and, for updates, the installed content hash. The client history
+sanitizer retains these fields so a pending card survives a reload.
+
+Only the authenticated `decideSkillProposal` mutation can apply a chat draft.
+It locks the account's tool message, checks the decision against the preview,
+and commits the decision and skill write together. Creation uses an insert
+that cannot replace a name. Updates preserve provenance and check the content
+hash at write time. Rejection closes the proposal. No model tool can approve,
+reject, enable, or uninstall a skill.
 
 ## Change points and tests
 
-When changing this feature, review the parser, registry adapter, server router,
-archive parser, `src/services/chat/index.ts`, the context-engine provider, the
-desktop and mobile ChatInput pickers/send hooks, and the global skill store
-together. Focused coverage lives in
-`src/services/skill/*.test.ts`,
-`packages/context-engine/src/providers/__tests__/SkillInstructionsProvider.test.ts`,
-and `packages/database/src/models/__tests__/skill.test.ts`.
+Exercise both payload builders, the picker, the approval card, and the client
+history sanitizer. `src/server/services/skillTools.test.ts` uses
+`DATABASE_TEST_URL` for the PostgreSQL approval and topic persistence test.

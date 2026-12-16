@@ -39,7 +39,7 @@ const searchMocks = vi.hoisted(() => ({
   search: vi.fn(),
 }));
 const pluginMocks = vi.hoisted(() => ({ findById: vi.fn() }));
-const skillMocks = vi.hoisted(() => ({ findById: vi.fn() }));
+const skillMocks = vi.hoisted(() => ({ findById: vi.fn(), queryTopicSkills: vi.fn() }));
 const mcpMocks = vi.hoisted(() => ({ callTool: vi.fn() }));
 const sandboxMocks = vi.hoisted(() => ({ invokeSandboxTool: vi.fn() }));
 const imageMocks = vi.hoisted(() => ({
@@ -74,6 +74,7 @@ vi.mock('@/database/models/plugin', () => ({
 vi.mock('@/database/models/skill', () => ({
   SkillModel: class {
     findById = skillMocks.findById;
+    queryTopicSkills = skillMocks.queryTopicSkills;
   },
 }));
 vi.mock('@/server/services/mcp', () => ({ mcpService: { callTool: mcpMocks.callTool } }));
@@ -146,6 +147,43 @@ describe('executeConversationToolStep', () => {
       output: [{ data: 'ok', type: 'stdout' }],
       success: true,
     });
+  });
+
+  it('checks the saved topic before loading and persists only a version marker', async () => {
+    const run = (name: string) =>
+      executeConversationToolStep({
+        assistantMessage,
+        attempt: 1,
+        config: { ...operationConfig, activatedSkillIds: ['unchecked'] },
+        db: {} as any,
+        operationId: 'operation-1',
+        userId: 'user-1',
+        payload: payload({
+          apiName: 'load_skill',
+          arguments: JSON.stringify({ name }),
+          identifier: 'lobe-skill-loader',
+        }),
+      });
+    skillMocks.queryTopicSkills.mockResolvedValue([{ identifier: 'reviewer' }]);
+    skillMocks.findById.mockResolvedValue({
+      contentHash: 'hash',
+      instructions: 'private body',
+      name: 'reviewer',
+    });
+    await expect(run('unchecked')).resolves.toMatchObject({ success: false });
+    expect(skillMocks.findById).not.toHaveBeenCalled();
+    const loaded = await run('reviewer');
+    expect(skillMocks.queryTopicSkills).toHaveBeenCalledWith('topic-1');
+    expect(loaded.shouldContinue).toBe(true);
+    expect(JSON.parse(loaded.content)).toEqual({
+      contentHash: 'hash',
+      identifier: 'reviewer',
+      name: 'reviewer',
+      status: 'loaded',
+    });
+    expect(messageMocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({ content: loaded.content }),
+    );
   });
 
   it('replays a completed step without invoking the tool again', async () => {

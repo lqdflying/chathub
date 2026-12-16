@@ -74,7 +74,7 @@ const ToolTitle = memo<ToolTitleProps>(({ identifier, messageId, index, apiName,
         title: t('sandbox.title'),
       })),
       {
-        apiName: t('skillLoader.apiName.load_skill', apiName),
+        apiName: t(`skillLoader.apiName.${apiName}`, apiName),
         id: SkillLoaderManifest.identifier,
         title: t('skillLoader.title'),
       },

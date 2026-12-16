@@ -183,11 +183,11 @@ describe('toolEngineering', () => {
         provider: 'openai',
       });
 
-      expect(result.enabledToolIds).toEqual(['search', 'lobe-web-browsing']);
-      expect(result.enabledToolIds).toHaveLength(2);
+      expect(result.enabledToolIds).toEqual(['search', 'lobe-web-browsing', 'lobe-skill-loader']);
+      expect(result.enabledToolIds).toHaveLength(3);
     });
 
-    it('should deny the internal skill loader when explicitly requested', () => {
+    it('offers the skill loader only once even if explicitly requested', () => {
       const toolsEngine = createChatToolsEngine({
         model: 'gpt-4',
         provider: 'openai',
@@ -199,8 +199,8 @@ describe('toolEngineering', () => {
         toolIds: ['lobe-skill-loader'],
       });
 
-      expect(result.enabledToolIds).not.toContain('lobe-skill-loader');
-      expect(result.tools).not.toEqual(
+      expect(result.enabledToolIds.filter((id) => id === 'lobe-skill-loader')).toHaveLength(1);
+      expect(result.tools).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
             function: expect.objectContaining({ name: expect.stringContaining('load_skill') }),

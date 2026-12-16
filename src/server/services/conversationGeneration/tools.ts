@@ -33,11 +33,12 @@ import { mcpService } from '@/server/services/mcp';
 import { McpOAuthService } from '@/server/services/mcp/oauth';
 import { invokeSandboxTool } from '@/server/services/sandbox';
 import { SearchService } from '@/server/services/search';
+import { prepareSkillTool } from '@/server/services/skillTools';
 import { builtinTools, isBuiltinToolIdentifier } from '@/tools';
 import { DalleManifest } from '@/tools/dalle';
 import { MemoryApiName, MemoryManifest } from '@/tools/memory';
 import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
-import { SkillLoaderApiName, SkillLoaderManifest } from '@/tools/skills';
+import { SkillLoaderManifest } from '@/tools/skills';
 import { WebBrowsingApiName, WebBrowsingManifest } from '@/tools/web-browsing';
 import { WebBrowsingExecutionRuntime } from '@/tools/web-browsing/ExecutionRuntime';
 
@@ -473,29 +474,24 @@ export const invokeConversationTool = async ({
   }
 
   if (identifier === SkillLoaderManifest.identifier) {
-    const skillIdentifier = typeof args.name === 'string' ? args.name : '';
-    const skill = skillIdentifier
-      ? await new SkillModel(db, userId).findById(skillIdentifier)
-      : undefined;
-    if (payload.apiName !== SkillLoaderApiName || !skill) {
-      return {
-        content: JSON.stringify({ error: 'The requested skill is not installed.' }),
-        inputHash,
-        shouldContinue: true,
-        success: false,
-      };
-    }
+    const result = await prepareSkillTool(new SkillModel(db, userId), {
+      apiName: payload.apiName,
+      args,
+      selectedIds: config.activatedSkillIds ?? [],
+      topicId: assistantMessage.topicId,
+    });
+    const success = !('error' in result);
+    logGenerationDebugSafe('builtin_tool_settled', {
+      operation: payload.apiName,
+      outcome: success ? result.status : 'failed',
+      spanId: config.debugSpanId,
+      toolName: identifier,
+    });
     return {
-      content: JSON.stringify({
-        contentHash: skill.contentHash,
-        identifier: skill.identifier,
-        name: skill.name,
-        status: 'loaded',
-      }),
+      content: JSON.stringify(result),
       inputHash,
-      metadata: { skills: { activated: [skill.identifier] } },
-      shouldContinue: true,
-      success: true,
+      shouldContinue: !success || result.status === 'loaded',
+      success,
     };
   }
 

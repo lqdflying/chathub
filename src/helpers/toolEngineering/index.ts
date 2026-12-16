@@ -72,16 +72,11 @@ export const createChatToolsEngine = (
     // Add WebBrowsingManifest as default tool
     defaultToolIds: [
       WebBrowsingManifest.identifier,
+      SkillLoaderManifest.identifier,
       ...(options?.enableMemoryTool ? [MemoryManifest.identifier] : []),
     ],
     // Create search-aware enableChecker for this request
     enableChecker: ({ pluginId }) => {
-      // Skills are activated exclusively through the composer control. Keep the
-      // loader manifest registered so historical tool calls can still render.
-      if (pluginId === SkillLoaderManifest.identifier) {
-        return false;
-      }
-
       // For WebBrowsingManifest, apply search logic
       if (pluginId === WebBrowsingManifest.identifier) {
         const searchConfig = getSearchConfig(workingModel.model, workingModel.provider);

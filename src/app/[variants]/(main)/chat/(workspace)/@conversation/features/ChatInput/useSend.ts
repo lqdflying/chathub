@@ -91,7 +91,11 @@ export const useSend = () => {
       skillState.installedSkills.map(({ identifier }) => identifier),
     );
     const activatedSkillIds = skillSelectors
-      .selectedSkillIds(selectionKey)(skillState)
+      .selectedSkillIds(
+        selectionKey,
+        store.topicMaps?.[store.activeId]?.find((topic) => topic.id === store.activeTopicId)
+          ?.metadata?.skillIds,
+      )(skillState)
       .filter((id) => installedSkillIds.has(id));
     const messageToSend = joinInputWithPendingPastedTexts(inputMessage, MAIN_PASTED_TEXT_SCOPE);
     // 发送时再取一次最新的文件列表，防止闭包拿到旧值
@@ -266,7 +270,11 @@ export const useSendGroupMessage = () => {
         skillState.installedSkills.map(({ identifier }) => identifier),
       );
       const activatedSkillIds = skillSelectors
-        .selectedSkillIds(selectionKey)(skillState)
+        .selectedSkillIds(
+          selectionKey,
+          store.topicMaps?.[store.activeId]?.find((topic) => topic.id === store.activeTopicId)
+            ?.metadata?.skillIds,
+        )(skillState)
         .filter((id) => installedSkillIds.has(id));
 
       // if there is no message and no files, then we should not send the message

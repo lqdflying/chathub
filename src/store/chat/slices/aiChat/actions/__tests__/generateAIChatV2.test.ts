@@ -57,6 +57,7 @@ const resolveSkills = vi.hoisted(() =>
 
 vi.mock('@/services/skill', () => ({
   skillService: {
+    getTopicSkills: vi.fn(async () => []),
     resolveSkills,
   },
 }));

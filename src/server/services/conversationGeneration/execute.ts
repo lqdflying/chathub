@@ -95,8 +95,10 @@ import {
 } from '@/server/services/sandbox/fileLinks';
 import { composeSystemRole } from '@/services/chat/composeSystemRole';
 import { resolveOpenAICompatibleChatRoute } from '@/services/chat/openAICompatibleRoute';
+import { latestUserSkillIds } from '@/services/skill/context';
 import { DalleManifest } from '@/tools/dalle';
 import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
+import { SkillLoaderManifest } from '@/tools/skills';
 
 import {
   annotateAssistantError,
@@ -1172,8 +1174,8 @@ const executeChat = async (
     userId: operation.userId,
   });
   const generalInstruction = await loadGeneralInstruction(db, operation.userId);
-  let activatedSkillIds = [...(operation.config.activatedSkillIds || [])];
 
+  const availableSkillIds = operation.config.activatedSkillIds ?? latestUserSkillIds(messages);
   let workingMessages = excludeOwnedAssistantMessages(messages, assistantId);
   if (operation.agentId) {
     workingMessages = filterMessagesForAgent(workingMessages, operation.agentId);
@@ -1208,7 +1210,6 @@ const executeChat = async (
     },
     config: {
       ...operation.config,
-      activatedSkillIds,
       plugins: operation.config.plugins || agent?.plugins || undefined,
       systemRole: operation.config.systemRole || agent?.systemRole || undefined,
     },
@@ -1403,7 +1404,6 @@ const executeChat = async (
       },
       config: {
         ...operation.config,
-        activatedSkillIds,
         plugins: operation.config.plugins || recoveryAgent?.plugins || undefined,
         systemRole: operation.config.systemRole || recoveryAgent?.systemRole || undefined,
       },
@@ -1699,7 +1699,9 @@ const executeChat = async (
           arguments: item.function?.arguments,
           id: item.id,
           identifier: item.function?.name?.split('____')[0] || item.function?.name,
-          type: 'default',
+          type: item.function?.name?.startsWith(SkillLoaderManifest.identifier + '____')
+            ? 'builtin'
+            : 'default',
         })) as ChatToolPayload[];
         await messageModel.update(assistantId, {
           content,
@@ -1767,7 +1769,10 @@ const executeChat = async (
             invocation = await executeConversationToolStep({
               assistantMessage: { ...assistantMessage, tools } as UIChatMessage,
               attempt: operation.attempt,
-              config: operation.config,
+              config:
+                tool.identifier === SkillLoaderManifest.identifier && !operation.topicId
+                  ? { ...operation.config, activatedSkillIds: availableSkillIds }
+                  : operation.config,
               db,
               debugSpanId: operation.config.debugSpanId,
               onPrepared: async ({ messageId }) => {
@@ -1829,11 +1834,6 @@ const executeChat = async (
             }
           }
           shouldContinue = shouldContinue && invocation.shouldContinue;
-          const activated = (invocation.metadata?.skills as { activated?: string[] } | undefined)
-            ?.activated;
-          if (Array.isArray(activated)) {
-            activatedSkillIds = [...new Set([...activatedSkillIds, ...activated])];
-          }
         }
       } finally {
         const settledBatch = {
@@ -1954,7 +1954,6 @@ const executeChat = async (
         },
         config: {
           ...operation.config,
-          activatedSkillIds,
           plugins: operation.config.plugins || agent?.plugins || undefined,
           systemRole: operation.config.systemRole || agent?.systemRole || undefined,
         },

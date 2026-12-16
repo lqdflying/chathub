@@ -128,7 +128,19 @@
     "success": "Completed successfully."
   },
   "skillLoader": {
-    "loaded": "Loaded skill: {{name}}"
+    "approveCreate": "Approve creation",
+    "approveUpdate": "Approve update",
+    "approved": "Approved skill change for {{name}}",
+    "conflict": "Could not apply this proposal. Check for a newer version or a name conflict.",
+    "create": "Create skill · {{name}}",
+    "createScope": "This adds a skill to Settings. It stays unchecked until you select it.",
+    "description": "Description",
+    "instructions": "Instructions",
+    "loaded": "Loaded skill: {{name}}",
+    "reject": "Reject",
+    "rejected": "Rejected skill change for {{name}}",
+    "update": "Update skill · {{name}}",
+    "updateScope": "This changes the installed skill for every topic that uses it."
   },
   "updateArgs": {
     "duplicateKeyError": "Field key must be unique",

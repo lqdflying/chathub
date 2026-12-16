@@ -3,6 +3,7 @@ import { CSSProperties, memo, useEffect, useState } from 'react';
 import { Flexbox } from 'react-layout-kit';
 
 import AnimatedCollapsed from '@/components/AnimatedCollapsed';
+import BuiltinType from '@/features/PluginsUI/Render/BuiltinType';
 import { useChatStore } from '@/store/chat';
 import { chatSelectors } from '@/store/chat/selectors';
 import { DalleManifest } from '@/tools/dalle';
@@ -11,6 +12,7 @@ import {
   isPendingServerToolMessage,
   isServerExecutedToolMessage,
 } from '@/tools/serverToolStatus';
+import { SkillLoaderManifest } from '@/tools/skills';
 
 import Inspectors from './Inspector';
 import ToolTitle from './Inspector/ToolTitle';
@@ -48,6 +50,22 @@ const Tool = memo<InspectorProps>(
     }, [isLoading]);
 
     if (toolMessage && isServerExecutedToolMessage(toolMessage)) {
+      if (
+        toolMessage.plugin?.identifier === SkillLoaderManifest.identifier &&
+        toolMessage.content
+      ) {
+        return (
+          <Flexbox style={style}>
+            <BuiltinType
+              apiName={toolMessage.plugin.apiName}
+              arguments={toolMessage.plugin.arguments}
+              content={toolMessage.content}
+              id={toolMessage.id}
+              identifier={toolMessage.plugin.identifier}
+            />
+          </Flexbox>
+        );
+      }
       if (toolMessage.plugin?.identifier === DalleManifest.identifier) {
         return (
           <Flexbox gap={8} style={style}>

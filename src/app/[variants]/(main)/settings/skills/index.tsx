@@ -293,7 +293,7 @@ const SkillsManagement = memo<SkillsManagementProps>(({ mobile = false }) => {
       </Flexbox>
       <Flexbox gap={12} padding={16}>
         <span style={{ overflowWrap: 'anywhere' }}>
-          {selected.sourceType === 'file'
+          {selected.sourceType === 'chat' ? t('skills.sourceTypes.chat') : selected.sourceType === 'file'
             ? selected.sourceRef || t('skills.localSource')
             : selected.sourceUrl || t('skills.localSource')}
         </span>

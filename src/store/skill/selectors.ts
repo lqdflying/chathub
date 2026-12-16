@@ -1,18 +1,17 @@
 import { SkillStore } from './store';
 
 const selectedSkillIds =
-  (conversationKey = 'global') =>
+  (conversationKey = 'global', savedIds?: string[]) =>
   (state: SkillStore) =>
-    state.selectedSkillIdsByConversation[conversationKey] || [];
+    savedIds ?? state.selectedSkillIdsByConversation[conversationKey] ?? [];
 
 export const getSkillSelectionKey = ({
   sessionId,
   topicId,
-  threadId,
 }: {
   sessionId?: string | null;
   threadId?: string | null;
   topicId?: string | null;
-}) => [sessionId || 'inbox', topicId || 'default', threadId || 'main'].join(':');
+}) => [sessionId || 'inbox', topicId || 'default', 'main'].join(':');
 
 export const skillSelectors = { selectedSkillIds };
