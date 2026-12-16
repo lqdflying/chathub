@@ -26,13 +26,8 @@ const saveTopicSelection = async (
   const save = async () => {
     if (!isAccountMutationCurrent(useUserStore.getState(), snapshot)) return;
     const skillIds = await skillService.toggleTopicSkill(topicId, identifier, enabled);
+    if (!isAccountMutationCurrent(useUserStore.getState(), snapshot)) return;
     const state = useChatStore.getState();
-    if (
-      !isAccountMutationCurrent(useUserStore.getState(), snapshot) ||
-      state.activeId !== sessionId ||
-      state.activeTopicId !== topicId
-    )
-      return;
     const topic = state.topicMaps[sessionId]?.find((item) => item.id === topicId);
     state.internal_dispatchTopic(
       { id: topicId, type: 'updateTopic', value: { metadata: { ...topic?.metadata, skillIds } } },

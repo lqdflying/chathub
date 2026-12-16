@@ -99,9 +99,11 @@ Before a topic exists, the composer keeps a draft selection in the account's
 skill store. Both topic creation paths copy the identifiers into
 `topics.metadata.skillIds`. The composer saves subsequent toggles through
 `skill.toggleTopicSkill`, which locks the owned topic and changes only its skill
-list. The picker serializes writes per account, session and topic and ignores
-responses after navigation. Summary writes preserve this list. Threads and
-group members share the topic selection. The limit is 16 distinct skills.
+list. The picker serializes writes per account, session and topic. After
+navigation, a successful save updates the original topic in the same account.
+The picker ignores responses after an account switch. Summary writes preserve
+the selection. Threads and group members share the topic selection. The limit
+is 16 distinct skills.
 
 Both `src/services/chat/index.ts` and the Graphile payload builder read saved
 topic selections from the server. For unsaved conversations they use the

@@ -2,6 +2,9 @@ import { renderHook } from '@testing-library/react';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { topicReducer } from '@/store/chat/slices/topic/reducer';
+import type { ChatTopic } from '@/types/topic';
+
 import { useControls } from './useControls';
 
 vi.stubGlobal('React', React);
@@ -11,7 +14,7 @@ const mocks = vi.hoisted(() => ({
     activeId: 'session-1',
     activeThreadId: 'thread-1',
     activeTopicId: 'topic-1',
-    topicMaps: { 'session-1': [{ id: 'topic-1', metadata: { skillIds: ['reviewer'] } }] },
+    topicMaps: {} as Record<string, ChatTopic[]>,
   },
   accountCurrent: true,
   toggleSelectedSkill: vi.fn(),
@@ -37,7 +40,7 @@ vi.mock('@/store/chat', () => ({
   ),
 }));
 
-vi.mock('@/store/skill', () => {
+vi.mock('@/store/skill', async () => {
   const state = {
     installedSkills: [
       { identifier: 'reviewer', name: 'Reviewer' },
@@ -49,10 +52,7 @@ vi.mock('@/store/skill', () => {
   };
 
   return {
-    getSkillSelectionKey: () => 'session-1:topic-1:main',
-    skillSelectors: {
-      selectedSkillIds: (_key: string, saved?: string[]) => () => saved ?? [],
-    },
+    ...(await import('@/store/skill/selectors')),
     useSkillStore: (selector: (store: typeof state) => unknown) => selector(state),
   };
 });
@@ -67,6 +67,17 @@ describe('Skills composer controls', () => {
     mocks.accountCurrent = true;
     mocks.chatState.activeId = 'session-1';
     mocks.chatState.activeTopicId = 'topic-1';
+    mocks.chatState.topicMaps = {
+      'session-1': [
+        {
+          createdAt: 1,
+          id: 'topic-1',
+          metadata: { skillIds: ['reviewer'] },
+          title: 'Origin',
+          updatedAt: 1,
+        },
+      ],
+    };
   });
 
   it('lists every globally installed skill and toggles the conversation-scoped selection', async () => {
@@ -119,16 +130,49 @@ describe('Skills composer controls', () => {
     ]);
   });
 
-  it.each(['account', 'session', 'topic'])('ignores results after a %s switch', async (scope) => {
+  it.each(['session', 'topic'])('updates only the origin after a %s switch', async (scope) => {
+    const state = mocks.chatState;
+    const sessionId = scope === 'session' ? 'session-2' : 'session-1';
+    const topicId = scope === 'topic' ? 'topic-2' : 'topic-1';
+    const destination = { createdAt: 2, id: topicId, title: 'Destination', updatedAt: 2 };
+    state.topicMaps[sessionId] = [...(state.topicMaps[sessionId] ?? []), destination];
+    mocks.dispatch.mockImplementationOnce((action, _, container = state.activeId) => {
+      state.topicMaps[container] = topicReducer(state.topicMaps[container], action);
+    });
+    let finishSave!: (ids: string[]) => void;
+    mocks.toggleTopicSkill.mockReturnValueOnce(
+      new Promise<string[]>((resolve) => {
+        finishSave = resolve;
+      }),
+    );
+    const { result, rerender } = renderHook(() => useControls());
+    const checkbox = () => (result.current[0].children as any[])[1].label.props;
+    expect(checkbox().checked).toBe(false);
+    const update = checkbox().onUpdate('summarizer', true);
+    state.activeId = sessionId;
+    state.activeTopicId = topicId;
+    rerender();
+    finishSave(['reviewer', 'summarizer']);
+    await update;
+    rerender();
+
+    expect(state.topicMaps[sessionId].find((topic) => topic.id === topicId)).toBe(destination);
+    expect(checkbox().checked).toBe(false);
+    expect(state.topicMaps['session-1'][0].metadata?.skillIds).toEqual(['reviewer', 'summarizer']);
+    state.activeId = 'session-1';
+    state.activeTopicId = 'topic-1';
+    rerender();
+    expect(checkbox().checked).toBe(true);
+  });
+
+  it('ignores results after an account switch', async () => {
     const { result } = renderHook(() => useControls());
     const update = (result.current[0].children as any[])[1].label.props.onUpdate(
       'summarizer',
       true,
     );
     expect(mocks.toggleTopicSkill).toHaveBeenCalledTimes(1);
-    if (scope === 'account') mocks.accountCurrent = false;
-    if (scope === 'session') mocks.chatState.activeId = 'session-2';
-    if (scope === 'topic') mocks.chatState.activeTopicId = 'topic-2';
+    mocks.accountCurrent = false;
     await update;
     expect(mocks.dispatch).not.toHaveBeenCalled();
   });
