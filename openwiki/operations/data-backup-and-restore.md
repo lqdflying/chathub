@@ -4,6 +4,15 @@ ChatHub's user-level backup is a versioned JSON contract with a single
 export/import registry. It is designed for account migration and recovery of
 core relational state, not full PostgreSQL or object-storage disaster recovery.
 
+## Single-topic JSON downloads
+
+The topic menu calls `exportTopic` with the selected row's ID and title.
+It reads the saved messages through `messageService.getMessages` or
+`getGroupMessages`, including thread rows. An omitted ID selects the temporary
+conversation in the current session or group. The browser checks account
+ownership again after the read and downloads only the transcript fields.
+The file contains `topic` and `messages` and has no backup registry or restore mode.
+
 ## Contract and registry
 
 `DataBackupV2` carries `formatVersion`, `appVersion`, `exportedAt`, source

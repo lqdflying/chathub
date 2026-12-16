@@ -7,7 +7,8 @@
     "copyReference": "Copy reference",
     "copyReferenceSuccess": "Topic reference copied",
     "duplicate": "Create Copy",
-    "export": "Export Topics",
+    "export": "Export as JSON",
+    "exportFailed": "Could not export this topic. Please try again.",
     "removeAll": "Delete All Topics",
     "removeUnstarred": "Delete Unstarred Topics"
   },

@@ -1,10 +1,12 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import TopicContent from './TopicContent';
+import TopicMenu from './TopicMenu';
 
 const openTopicInNewWindow = vi.fn();
+const exportTopic = vi.fn();
 let topicLoading = false;
 
 vi.stubGlobal('React', React);
@@ -13,7 +15,14 @@ vi.mock('@lobehub/ui', () => ({
   ActionIcon: ({ icon: _icon, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
     <button type="button" {...props} />
   ),
-  Dropdown: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Dropdown: ({ menu }: { menu: { items: { key: string; label: string; onClick: () => void }[] } }) =>
+    menu.items
+      .filter((item) => item.key === 'export')
+      .map((item) => (
+        <button key={item.key} onClick={item.onClick} type="button">
+          {item.label}
+        </button>
+      )),
   EditableText: () => null,
   Icon: () => null,
   Text: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -46,8 +55,10 @@ vi.mock('@/store/chat', () => ({
     (selector: (state: Record<string, unknown>) => unknown) =>
       selector({
         activeId: 'assistant-id',
+        activeTopicId: 'another-topic',
         autoRenameTopicTitle: vi.fn(),
         duplicateTopic: vi.fn(),
+        exportTopic,
         favoriteTopic: vi.fn(),
         removeTopic: vi.fn(),
         topicRenamingId: '',
@@ -74,6 +85,18 @@ vi.mock('@/store/global/selectors', () => ({
 }));
 
 describe('TopicContent', () => {
+  it('exports the selected row without opening that topic', () => {
+    render(<TopicContent id="selected-topic" showMore title="OCI Cloud" />);
+    fireEvent.click(screen.getByText('actions.export'));
+    expect(exportTopic).toHaveBeenCalledWith('selected-topic', 'OCI Cloud');
+  });
+
+  it('offers export even when the temporary topic has no other actions', () => {
+    render(<TopicMenu showMore title="Default Topic" />);
+    fireEvent.click(screen.getByText('actions.export'));
+    expect(exportTopic).toHaveBeenCalledWith(undefined, 'Default Topic');
+  });
+
   it('shows the exact localized last-activity timestamp', () => {
     topicLoading = false;
     const lastActivityAt = new Date(2026, 6, 29, 14, 35).getTime();

@@ -1,11 +1,10 @@
-import { ActionIcon, Dropdown, EditableText, Icon, type MenuProps, Text, copyToClipboard } from '@lobehub/ui';
+import { ActionIcon, EditableText, Icon, type MenuProps, Text, copyToClipboard } from '@lobehub/ui';
 import { App } from 'antd';
 import { createStyles } from 'antd-style';
 import {
   Link2,
   LucideCopy,
   LucideLoader2,
-  MoreVertical,
   PencilLine,
   ScrollText,
   Star,
@@ -19,13 +18,14 @@ import { Flexbox } from 'react-layout-kit';
 import BubblesLoading from '@/components/BubblesLoading';
 import { LOADING_FLAT } from '@/const/message';
 import TopicSummaryViewer from '@/features/TopicSummaryViewer';
-import { useIsMobile } from '@/hooks/useIsMobile';
 import { reportTopicBusyChanged } from '@/libs/logger/generationDebugClient';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { useGlobalStore } from '@/store/global';
 import { globalGeneralSelectors } from '@/store/global/selectors';
 import { formatTopicActivityTime } from '@/utils/client/topic';
+
+import TopicMenu from './TopicMenu';
 
 const useStyles = createStyles(({ css }) => ({
   content: css`
@@ -56,7 +56,6 @@ const TopicContent = memo<TopicContentProps>(({ id, title, fav, lastActivityAt, 
     (s) => !!(topicSelectors.getTopicById(id)(s)?.historySummary || '').trim(),
   );
 
-  const mobile = useIsMobile();
   const locale = useGlobalStore(globalGeneralSelectors.currentLanguage);
 
   const [
@@ -147,14 +146,6 @@ const TopicContent = memo<TopicContentProps>(({ id, title, fav, lastActivityAt, 
           duplicateTopic(id);
         },
       },
-      // {
-      //   icon: <Icon icon={LucideDownload} />,
-      //   key: 'export',
-      //   label: t('topic.actions.export'),
-      //   onClick: () => {
-      //     configService.exportSingleTopic(sessionId, id);
-      //   },
-      // },
       ...(hasSummary
         ? [
             {
@@ -278,27 +269,7 @@ const TopicContent = memo<TopicContentProps>(({ id, title, fav, lastActivityAt, 
           value={title}
         />
       )}
-      {(showMore || mobile) && !editing && (
-        <Dropdown
-          arrow={false}
-          menu={{
-            items: items,
-            onClick: ({ domEvent }) => {
-              domEvent.stopPropagation();
-            },
-          }}
-          trigger={['click']}
-        >
-          <ActionIcon
-            className="topic-more"
-            icon={MoreVertical}
-            onClick={(e) => {
-              e.stopPropagation();
-            }}
-            size={'small'}
-          />
-        </Dropdown>
-      )}
+      {!editing && <TopicMenu id={id} items={items} showMore={showMore} title={title} />}
       {summaryOpen && (
         <TopicSummaryViewer onClose={() => setSummaryOpen(false)} open topicId={id} />
       )}

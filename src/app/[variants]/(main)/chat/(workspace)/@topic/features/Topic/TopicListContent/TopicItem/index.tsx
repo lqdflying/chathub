@@ -9,6 +9,7 @@ import { useGlobalStore } from '@/store/global';
 import ThreadList from '../ThreadList';
 import DefaultContent from './DefaultContent';
 import TopicContent from './TopicContent';
+import TopicMenu from './TopicMenu';
 
 const useStyles = createStyles(({ css, token, isDarkMode }) => ({
   active: css`
@@ -74,7 +75,10 @@ const TopicItem = memo<ConfigCellProps>(({ title, active, id, fav, lastActivityA
         }}
       >
         {!id ? (
-          <DefaultContent />
+          <>
+            <DefaultContent />
+            <TopicMenu showMore={isHover} title={title} />
+          </>
         ) : (
           <TopicContent
             fav={fav}

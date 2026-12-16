@@ -5,6 +5,7 @@ import { MESSAGE_CANCEL_FLAT } from '@lobechat/const';
 import { chainSummaryTitle } from '@lobechat/prompts';
 import { TraceNameMap, UIChatMessage } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
+import { exportJSONFile } from '@lobechat/utils/client';
 import isEqual from 'fast-deep-equal';
 import { t } from 'i18next';
 import { produce } from 'immer';
@@ -26,7 +27,11 @@ import {
 import { messageService } from '@/services/message';
 import { topicService } from '@/services/topic';
 import { CreateTopicParams } from '@/services/topic/type';
-import { captureAccountMutationSnapshot, isAccountMutationCurrent } from '@/store/accountMutation';
+import {
+  captureAccountMutationSnapshot,
+  captureSensitiveAccountMutationSnapshot,
+  isAccountMutationCurrent,
+} from '@/store/accountMutation';
 import type { AccountMutationSnapshot } from '@/store/accountMutation';
 import type { ChatStore } from '@/store/chat';
 import type { ChatStoreState } from '@/store/chat/initialState';
@@ -207,6 +212,7 @@ export interface ChatTopicAction {
 
   autoRenameTopicTitle: (id: string) => Promise<void>;
   duplicateTopic: (id: string) => Promise<void>;
+  exportTopic: (id: string | undefined, title: string) => Promise<void>;
   summaryTopicTitle: (topicId: string, messages: UIChatMessage[]) => Promise<void>;
   switchTopic: (id?: string, skipRefreshMessage?: boolean) => Promise<void>;
   updateTopicTitle: (id: string, title: string) => Promise<void>;
@@ -433,6 +439,47 @@ export const chatTopic: StateCreator<
     message.success(t('duplicateSuccess', { ns: 'topic' }));
 
     await get().switchTopic(newTopicId);
+  },
+
+  exportTopic: async (id, title) => {
+    const account = captureSensitiveAccountMutationSnapshot(useUserStore.getState());
+    const { activeId, activeSessionType } = get();
+    if (!account || !activeId) return;
+    const isGroup =
+      activeSessionType === 'group' ||
+      (activeSessionType === undefined &&
+        sessionSelectors.isCurrentSessionGroupSession(useSessionStore.getState()));
+
+    try {
+      // An unopened topic has no cached transcript. Use the same scoped, redacted read as chat.
+      const rows = isGroup
+        ? await messageService.getGroupMessages(activeId, id)
+        : await messageService.getMessages(activeId, id);
+      if (!isAccountMutationCurrent(useUserStore.getState(), account)) return;
+
+      const messages = rows.map((row) => ({
+        id: row.id,
+        role: row.role,
+        content: row.content,
+        createdAt: row.createdAt,
+        parentId: row.parentId,
+        threadId: row.threadId,
+        agentId: row.agentId,
+        model: row.extra?.fromModel,
+        provider: row.extra?.fromProvider,
+        toolCallId: row.tool_call_id,
+        tools: row.tools?.map(({ apiName, id, identifier }) => ({ apiName, id, identifier })),
+      }));
+      const name = title?.replaceAll(/[^\p{L}\p{N} _-]+/gu, '-').trim().slice(0, 64);
+      exportJSONFile(
+        { topic: { id: id ?? null, title }, messages },
+        `chathub-${name || 'topic'}.json`,
+      );
+    } catch {
+      if (isAccountMutationCurrent(useUserStore.getState(), account)) {
+        message.error(t('actions.exportFailed', { ns: 'topic' }));
+      }
+    }
   },
   // update
   summaryTopicTitle: async (topicId, messages) => {

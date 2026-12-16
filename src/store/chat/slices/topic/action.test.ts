@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { mutate } from 'swr';
 import { Mock, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { message } from '@/components/AntdStaticMethods';
 import { LOADING_FLAT } from '@/const/message';
 import { isClientDurableConversationGenerationEnabled } from '@/helpers/durableConversationGeneration';
 import { chatService } from '@/services/chat';
@@ -75,6 +76,7 @@ vi.mock('@/services/topic', () => ({
 vi.mock('@/services/message', () => ({
   messageService: {
     getConversationVersion: vi.fn(() => Promise.resolve(7)),
+    getGroupMessages: vi.fn(),
     getMessages: vi.fn(),
     removeMessages: vi.fn(),
     removeMessagesByAssistant: vi.fn(),
@@ -146,6 +148,80 @@ afterEach(() => {
 });
 
 describe('topic action', () => {
+  describe('exportTopic', () => {
+    const captureDownload = () => {
+      const url = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:topic');
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      return { click, url };
+    };
+
+    it('downloads all saved rows of an inactive topic without private tool data', async () => {
+      const { click, url } = captureDownload();
+      useChatStore.setState({
+        activeId: 'inbox',
+        activeSessionType: undefined,
+        activeTopicId: 'active',
+      });
+      const rows = Array.from({ length: 1002 }, (_, index) => ({
+        content: `message-${index}`,
+        id: String(index),
+        role: 'user',
+      })) as UIChatMessage[];
+      rows[1001] = {
+        ...rows[1001],
+        role: 'assistant',
+        threadId: 'thread',
+        tools: [
+          { apiName: 'fetch', arguments: 'private', id: 'call', identifier: 'notion', type: 'default' },
+        ],
+      };
+      vi.mocked(messageService.getMessages).mockResolvedValueOnce(rows);
+      await useChatStore.getState().exportTopic('selected', 'OCI / Cloud');
+      expect(messageService.getMessages).toHaveBeenCalledWith('inbox', 'selected');
+      expect(click).toHaveBeenCalledOnce();
+      expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('chathub-OCI - Cloud.json');
+      const blob = url.mock.calls[0][0] as Blob;
+      expect(blob.type).toBe('application/json');
+      const file = JSON.parse(await blob.text());
+      expect(file.topic).toMatchObject({ id: 'selected', title: 'OCI / Cloud' });
+      expect(file.messages).toHaveLength(1002);
+      expect(file.messages.at(-1)).toMatchObject({ content: 'message-1001', threadId: 'thread' });
+      expect(JSON.stringify(file)).not.toContain('private');
+      expect(useChatStore.getState().activeTopicId).toBe('active');
+    });
+
+    it('exports the temporary group conversation without a saved topic id', async () => {
+      const { url } = captureDownload();
+      useChatStore.setState({ activeId: 'group', activeSessionType: 'group' });
+      vi.mocked(messageService.getGroupMessages).mockResolvedValueOnce([]);
+      await useChatStore.getState().exportTopic(undefined, 'Default Topic');
+      expect(messageService.getGroupMessages).toHaveBeenCalledWith('group', undefined);
+      const file = JSON.parse(await (url.mock.calls[0][0] as Blob).text());
+      expect(file.topic).toEqual({ id: null, title: 'Default Topic' });
+    });
+
+    it('reports a failed read without downloading a partial file', async () => {
+      const { click } = captureDownload();
+      useChatStore.setState({ activeId: 'inbox', activeSessionType: 'agent' });
+      vi.mocked(messageService.getMessages).mockRejectedValueOnce(new Error('offline'));
+      await useChatStore.getState().exportTopic('selected', 'OCI');
+      expect(message.error).toHaveBeenCalledWith('actions.exportFailed');
+      expect(click).not.toHaveBeenCalled();
+    });
+
+    it('discards the response if the account changes during download', async () => {
+      const { click } = captureDownload();
+      useChatStore.setState({ activeId: 'inbox', activeSessionType: undefined });
+      const read = createDeferred<UIChatMessage[]>();
+      vi.mocked(messageService.getMessages).mockReturnValueOnce(read.promise);
+      const download = useChatStore.getState().exportTopic('selected', 'OCI');
+      currentUserScope = 'user:other';
+      read.resolve([]);
+      await download;
+      expect(click).not.toHaveBeenCalled();
+    });
+  });
+
   describe('openNewTopicOrSaveTopic', () => {
     it('should call switchTopic if activeTopicId exists', async () => {
       const { result } = renderHook(() => useChatStore());
