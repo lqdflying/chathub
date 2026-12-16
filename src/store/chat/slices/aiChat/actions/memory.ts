@@ -667,15 +667,10 @@ async function runCompactionFromStore(
     if (!isCurrentRequest()) {
       return finish('ineligible', { reason: 'stale_request' });
     }
-    const compactionFingerprint = createCompactionFingerprint({
-      cursorId: topic.metadata?.historySummaryLastMessageId,
-      messages: candidateMessages,
-      summary: topic.historySummary,
-    });
     const compactionIdempotencyKey = conversationGenerationIdempotencyKey(
       'compaction',
       requestedTopicId,
-      compactionFingerprint,
+      expectedFingerprint,
     );
     const compactionLaneKey = laneScopedClearKey(requestedSessionId, requestedTopicId, null);
     set(
@@ -697,7 +692,7 @@ async function runCompactionFromStore(
             enableUserMemoryArchive: chatConfig.enableUserMemoryArchive,
             estimatedTokensBefore: beforeEstimate.totalToken,
             expectedCursorId: topic.metadata?.historySummaryLastMessageId,
-            expectedFingerprint: compactionFingerprint,
+            expectedFingerprint,
             expectedHistorySummary: topic.historySummary ?? '',
             highWatermark: high,
             lowWatermark: low,

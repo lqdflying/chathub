@@ -14,6 +14,7 @@ import {
 import { sha256 } from 'js-sha256';
 import { LOBE_DEFAULT_MODEL_LIST, ModelProvider, findRetiredModelCard } from 'model-bank';
 
+import { createCompactionToolDigest } from '@/helpers/compactionToolDigest';
 import { countContextTextTokens } from '@/helpers/contextTokenCount';
 import { fallbackTokenCount } from '@/utils/tokenizer';
 
@@ -709,27 +710,32 @@ export const splitCompactionBatches = async (
 
 export const COMPACTION_FINGERPRINT_HEX_PATTERN = /^[\da-f]{64}$/;
 
-const compactionFingerprintPreimage = ({
-  cursorId,
-  messages,
-  summary,
-}: {
-  cursorId?: string;
-  messages: Array<Pick<UIChatMessage, 'content' | 'id' | 'role'>>;
-  summary?: string;
-}) =>
-  JSON.stringify([
-    cursorId || null,
-    summary || null,
-    messages.map(({ content, id, role }) => [id, role, content ?? null]),
-  ]);
-
 export const createCompactionFingerprint = ({
   cursorId,
   messages,
   summary,
 }: {
   cursorId?: string;
-  messages: Array<Pick<UIChatMessage, 'content' | 'id' | 'role'>>;
+  messages: Array<{
+    compactionToolDigest?: string;
+    content: string | null;
+    id: string;
+    role: string;
+  }>;
   summary?: string;
-}) => sha256(compactionFingerprintPreimage({ cursorId, messages, summary }));
+}) =>
+  sha256(
+    JSON.stringify([
+      cursorId || null,
+      summary || null,
+      messages.map(({ compactionToolDigest, content, id, role }) => {
+        // Only sanitized UI rows carry a digest. Worker and locked database rows
+        // independently derive it from the current, unredacted tool output.
+        const value =
+          role === 'tool'
+            ? (compactionToolDigest ?? createCompactionToolDigest(id, content))
+            : (content ?? null);
+        return [id, role, value];
+      }),
+    ]),
+  );

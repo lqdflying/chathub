@@ -1,6 +1,7 @@
 import { LOADING_FLAT } from '@lobechat/const';
 import { UIChatMessage } from '@lobechat/types';
 
+import { createCompactionToolDigest } from '@/helpers/compactionToolDigest';
 import { readSkillToolResult } from '@/services/skill/proposal';
 import {
   getServerToolSuccess,
@@ -18,25 +19,15 @@ export const sanitizeServerToolMessageForClient = (message: UIChatMessage): UICh
     return message;
   }
 
-  if (message.metadata?.chatImage) {
-    return {
-      ...message,
-      content: '',
-      error: undefined,
-      pluginError: undefined,
-      pluginState: undefined,
-    };
-  }
-
-  if (isPendingServerToolMessage(message)) {
-    return {
-      ...message,
-      content: '',
-      error: undefined,
-      pluginError: undefined,
-      pluginState: undefined,
-    };
-  }
+  const sanitized = {
+    ...message,
+    compactionToolDigest: createCompactionToolDigest(message.id, message.content),
+    content: '',
+    error: undefined,
+    pluginError: undefined,
+    pluginState: undefined,
+  };
+  if (message.metadata?.chatImage || isPendingServerToolMessage(message)) return sanitized;
 
   const success = getServerToolSuccess(message);
   const skillResult =
@@ -45,10 +36,8 @@ export const sanitizeServerToolMessageForClient = (message: UIChatMessage): UICh
       : undefined;
 
   return {
-    ...message,
+    ...sanitized,
     content: skillResult ? JSON.stringify(skillResult) : '',
-    error: undefined,
-    pluginError: undefined,
     pluginState: { success },
   };
 };

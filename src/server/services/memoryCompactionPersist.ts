@@ -1,4 +1,4 @@
-import type { ChatTopicMetadata, UIChatMessage } from '@lobechat/types';
+import type { ChatTopicMetadata } from '@lobechat/types';
 
 import type { MessageModel } from '@/database/models/message';
 import type { TopicModel } from '@/database/models/topic';
@@ -63,15 +63,7 @@ export const persistMemoryCompactionIfCurrent = async ({
   const lockedById = new Map(lockedRows.map((row) => [row.id, row]));
   const latestCandidates = candidateMessageIds
     .map((id) => lockedById.get(id))
-    .filter((row): row is NonNullable<typeof row> => row !== undefined)
-    .map(
-      (row) =>
-        ({
-          content: row.content ?? '',
-          id: row.id,
-          role: row.role,
-        }) as Pick<UIChatMessage, 'content' | 'id' | 'role'>,
-    );
+    .filter((row): row is NonNullable<typeof row> => row !== undefined);
   const latestFingerprint = createCompactionFingerprint({
     cursorId: latestMetadata.historySummaryLastMessageId,
     messages: latestCandidates,

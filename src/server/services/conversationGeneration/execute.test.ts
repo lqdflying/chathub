@@ -1,5 +1,6 @@
 /** @vitest-environment node */
 import { LOADING_FLAT } from '@lobechat/const';
+import type { UIChatMessage } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,6 +12,7 @@ import {
   getConversationVersion,
   withConversationWriteLockOrThrow,
 } from '@/server/services/conversationWriteLock';
+import { sanitizeServerToolMessagesForClient } from '@/server/services/serverToolMessage';
 
 import {
   CONVERSATION_GENERATION_MAX_IDENTICAL_TOOL_CALLS,
@@ -3437,6 +3439,90 @@ describe('executeConversationGeneration memory compaction', () => {
       status,
     }));
     runtimeMocks.chat.mockResolvedValue(new Response());
+  });
+
+  it.each([
+    ['token_threshold', 'unchanged'],
+    ['manual', 'unchanged'],
+    ['token_threshold', 'before summary'],
+    ['manual', 'before persist'],
+  ] as const)('validates hidden tool output for %s (edit: %s)', async (trigger, edit) => {
+    const tool = {
+      content: 'stored MCP result A',
+      id: 'tool-1',
+      metadata: { serverExecuted: true, serverToolSuccess: true },
+      role: 'tool',
+    } as UIChatMessage;
+    const original = [
+      { content: 'look this up', id: 'u1', role: 'user' },
+      // An assistant that only calls a tool can have SQL NULL content.
+      { content: null, id: 'a1', role: 'assistant' },
+      tool,
+      { content: 'done', id: 'a2', role: 'assistant' },
+    ] as UIChatMessage[];
+    const client = sanitizeServerToolMessagesForClient(original);
+    expect(client[2].content).toBe('');
+    expect(JSON.stringify(client)).not.toContain(tool.content);
+    const plan = {
+      candidateMessageIds: client.map(({ id }) => id),
+      expectedFingerprint: compactionHelpers.createCompactionFingerprint({ messages: client }),
+      expectedHistorySummary: '',
+      trigger,
+    };
+    const edited = original.map((message) =>
+      message === tool ? { ...message, content: 'stored MCP result B' } : message,
+    );
+    aiChatMocks.getMessagesAndTopics.mockResolvedValue({
+      messages: edit === 'before summary' ? edited : original,
+    });
+    topicMocks.findById.mockResolvedValue({ id: 'topic-1', metadata: {} });
+    messageMocks.lockCompactionCandidateRows.mockResolvedValue(
+      (edit === 'before persist' ? edited : original).map(({ content, id, role }) => ({
+        content,
+        id,
+        role,
+        threadId: null,
+      })),
+    );
+    messageMocks.queryMainTopicBoundaryRows.mockResolvedValue(original);
+    vi.mocked(withConversationWriteLockOrThrow).mockImplementation(async (_db, _userId, work) =>
+      work({} as any),
+    );
+    vi.mocked(consumeProtocolResponse).mockResolvedValue({ content: 'fresh summary' });
+
+    await runOperation({
+      config: { compaction: plan, model: 'gpt-5-mini', provider: 'openai' },
+      id: 'cgo_tool_compaction',
+      kind: 'memory_compaction',
+      lane: 'lane-1',
+      laneGeneration: 1,
+      revision: 0,
+      sessionId: 'session-1',
+      topicId: 'topic-1',
+      userId: 'user-1',
+    });
+
+    expect(runtimeMocks.chat).toHaveBeenCalledTimes(edit === 'before summary' ? 0 : 1);
+    if (edit !== 'before summary') {
+      expect(runtimeMocks.chat.mock.calls[0][0].messages[1].content).toContain(tool.content);
+    }
+    if (edit === 'unchanged') {
+      expect(topicMocks.update).toHaveBeenCalledWith(
+        'topic-1',
+        expect.objectContaining({
+          historySummary: 'fresh summary',
+          metadata: expect.objectContaining({ historySummaryLastMessageId: 'a2' }),
+        }),
+      );
+    } else {
+      expect(topicMocks.update).not.toHaveBeenCalled();
+      expect(modelMocks.finalizeActive).toHaveBeenCalledWith(
+        'cgo_tool_compaction',
+        'interrupted',
+        expect.objectContaining({ type: 'CompactionInvalidated' }),
+        expect.anything(),
+      );
+    }
   });
 
   it('fails empty summaries once instead of Graphile-retrying a thinking-only reply', async () => {

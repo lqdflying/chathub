@@ -1,10 +1,12 @@
 import type { UIChatMessage } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createCompactionFingerprint } from '@/helpers/contextCompaction';
 import { estimateContextUsageAsync } from '@/helpers/estimateContextUsageAsync';
 import { getModelContextWindowTokens } from '@/helpers/modelContextWindowTokens';
 import { getLatestReportedInputTokens, nextReportedInputTokenFloorAfterMessageId } from '@/helpers/reportedContextTokens';
 import * as compactionDebugClient from '@/libs/logger/compactionDebugClient';
+import { sanitizeServerToolMessagesForClient } from '@/server/services/serverToolMessage';
 import { chatService } from '@/services/chat';
 import {
   conversationGenerationService,
@@ -220,6 +222,31 @@ describe('chat memory actions', () => {
         metadata: expect.objectContaining({ historySummaryLastMessageId: 'a2' }),
       }),
     );
+  });
+
+  it('sends the stored tool fingerprint for pre-send compaction without exposing the result', async () => {
+    const stored = [
+      message('u1', 'user'),
+      message('a1', 'assistant'),
+      { ...message('t1', 'tool', 'private MCP output'), metadata: { serverExecuted: true } },
+      message('a2', 'assistant'),
+      message('u2', 'user'),
+    ];
+    const client = sanitizeServerToolMessagesForClient(stored);
+    setConversation({ messagesMap: { [messageMapKey(SESSION_ID, TOPIC_ID)]: client } });
+    const result = await useChatStore
+      .getState()
+      .triggerTokenThresholdMemoryCompaction(new AbortController());
+
+    expect(result.status).toBe('compacted');
+    expect(topicService.persistMemoryCompaction).toHaveBeenCalledWith(
+      TOPIC_ID,
+      expect.objectContaining({
+        candidateMessageIds: ['u1', 'a1', 't1', 'a2'],
+        expectedFingerprint: createCompactionFingerprint({ messages: stored.slice(0, 4) }),
+      }),
+    );
+    expect(JSON.stringify(client)).not.toContain('private MCP output');
   });
 
   it.each(['manual', 'token_threshold'])('allows %s compaction with unlimited history', async (trigger) => {

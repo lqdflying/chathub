@@ -557,7 +557,12 @@ describe('aiChatRouter', () => {
     expect(result.messages).toEqual([
       { id: 'm-user' },
       { id: 'msg_1234567890ABCD' },
-      { ...toolMessage, content: '', pluginState: { success: true } },
+      {
+        ...toolMessage,
+        compactionToolDigest: expect.stringMatching(/^[\da-f]{64}$/),
+        content: '',
+        pluginState: { success: true },
+      },
     ]);
     expect(toolMessage.content).toBe('full crawled page body');
   });

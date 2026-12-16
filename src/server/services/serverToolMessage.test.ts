@@ -2,6 +2,7 @@ import { LOADING_FLAT } from '@lobechat/const';
 import { UIChatMessage } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
+import { createCompactionFingerprint } from '@/helpers/contextCompaction';
 import { DalleManifest } from '@/tools/dalle';
 import { SandboxIdentifier } from '@/tools/sandbox/const';
 import { WebBrowsingManifest } from '@/tools/web-browsing';
@@ -45,7 +46,11 @@ describe('sanitizeServerToolMessageForClient', () => {
           type: 'builtin',
         },
       });
-      expect(JSON.parse(sanitizeServerToolMessageForClient(row).content)).toEqual(content);
+      const sanitized = sanitizeServerToolMessageForClient(row);
+      expect(JSON.parse(sanitized.content)).toEqual(content);
+      expect(createCompactionFingerprint({ messages: [sanitized] })).toBe(
+        createCompactionFingerprint({ messages: [row] }),
+      );
     }
   });
 
@@ -96,7 +101,10 @@ describe('sanitizeServerToolMessageForClient', () => {
       pluginState: { chathubMcpResultRecovery: { status: 'pending' } },
     });
 
-    expect(sanitizeServerToolMessageForClient(pending)).toEqual(pending);
+    expect(sanitizeServerToolMessageForClient(pending)).toEqual({
+      ...pending,
+      compactionToolDigest: expect.stringMatching(/^[\da-f]{64}$/),
+    });
     const result = sanitizeServerToolMessageForClient(recovering);
     expect(result.content).toBe('');
     expect(result.pluginState).toBeUndefined();
@@ -214,6 +222,7 @@ describe('sanitizeServerToolMessageForClient', () => {
     expect(result.content).toBe('');
     expect(result.pluginState).toBeUndefined();
     expect(result.metadata).toEqual(metadata);
+    expect(result.compactionToolDigest).toMatch(/^[\da-f]{64}$/);
   });
 
   it('leaves loading messages and browser-run tools untouched', () => {
