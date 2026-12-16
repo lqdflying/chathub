@@ -16,10 +16,12 @@ const durableMocks = vi.hoisted(() => ({
 }));
 const generationDebugMocks = vi.hoisted(() => ({
   logGenerationDebugSafe: vi.fn(),
+  logSkillSelectionSave: vi.fn(),
 }));
 
 vi.mock('@/libs/logger/generationDebug', () => ({
   logGenerationDebugSafe: generationDebugMocks.logGenerationDebugSafe,
+  logSkillSelectionSave: generationDebugMocks.logSkillSelectionSave,
 }));
 vi.mock('@/database/core/db-adaptor', () => ({
   getServerDB: vi.fn(),
@@ -97,7 +99,9 @@ describe('aiChatRouter', () => {
   });
 
   it('should create a topic and user message while reserving the assistant id', async () => {
-    const mockCreateTopic = vi.fn().mockResolvedValue({ id: 't1' });
+    const mockCreateTopic = vi
+      .fn()
+      .mockResolvedValue({ id: 't1', metadata: { skillIds: ['reviewer'] } });
     const mockCreateMessage = vi.fn().mockResolvedValueOnce({ id: 'm-user' });
     const toolMessage = {
       content: 'full crawled page body',
@@ -128,6 +132,7 @@ describe('aiChatRouter', () => {
 
     const res = await caller.sendMessageInServer(input);
 
+    expect(generationDebugMocks.logSkillSelectionSave).toHaveBeenCalledWith('t1', 'saved', 1);
     expect(mockCreateTopic).toHaveBeenCalledWith({
       clientId: undefined,
       id: undefined,

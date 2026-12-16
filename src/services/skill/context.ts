@@ -27,6 +27,8 @@ export const prepareSkillContext = async (
 ) => {
   const lastUser = messages.findLastIndex((item) => item.role === 'user');
   const loads = new Map<UIChatMessage, InstalledSkillItem>();
+  const loadedCallIds = new Set<string>();
+  let loadCount = 0;
   const cleaned: UIChatMessage[] = [];
   for (const [index, message] of messages.entries()) {
     const current = lastUser >= 0 && index > lastUser;
@@ -47,6 +49,7 @@ export const prepareSkillContext = async (
       continue;
     }
     if (!current) continue;
+    if (message.plugin.apiName === SkillLoaderApiName) loadCount++;
     const result = readSkillToolResult(message.content);
     const row = { ...message, content: JSON.stringify({ status: 'unavailable' }) };
     if (result && 'error' in result) {
@@ -68,6 +71,7 @@ export const prepareSkillContext = async (
     for (const [row, skill] of loads) {
       const record = records.find((item) => item.identifier === skill.identifier);
       if (record?.contentHash !== skill.contentHash) continue;
+      if (row.tool_call_id) loadedCallIds.add(row.tool_call_id);
       row.content = JSON.stringify({
         identifier: skill.identifier,
         instructions: record.instructions,
@@ -75,5 +79,22 @@ export const prepareSkillContext = async (
       });
     }
   }
-  return { messages: cleaned, skills: { available } };
+  return { loadCount, loadedCallIds, messages: cleaned, skills: { available } };
+};
+
+// Compare successful loads with the final messages after history trimming and tool repair.
+export const summarizeSkillContext = (
+  context: Awaited<ReturnType<typeof prepareSkillContext>>,
+  outgoing: { role: string; tool_call_id?: string }[],
+) => {
+  const { loadCount, loadedCallIds, skills } = context;
+  const includedCount = outgoing.filter(
+    (item) => item.role === 'tool' && item.tool_call_id && loadedCallIds.has(item.tool_call_id),
+  ).length;
+  return {
+    includedCount,
+    loadCount,
+    loadedCount: loadedCallIds.size,
+    selectedCount: skills.available.length,
+  };
 };

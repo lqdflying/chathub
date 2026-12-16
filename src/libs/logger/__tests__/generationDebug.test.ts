@@ -90,6 +90,8 @@ describe('CHATHUB_GENERATION_DEBUG emitter', () => {
           'invalidate_preserved',
           'message_persist_skipped',
           'rag_retrieve_settled',
+          'skill_context',
+          'skill_selection',
           'tool_loop_continue',
           'tool_loop_continue_skipped',
           'topic_busy_changed',

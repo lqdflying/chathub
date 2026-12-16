@@ -5,6 +5,11 @@ import { z } from 'zod';
 
 import { SkillModel } from '@/database/models/skill';
 import { appEnv } from '@/envs/app';
+import {
+  hashGenerationDebugValue,
+  logGenerationDebugSafe,
+  logSkillSelectionSave,
+} from '@/libs/logger/generationDebug';
 import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { decideSkillProposal, prepareSkillTool } from '@/server/services/skillTools';
@@ -184,7 +189,28 @@ export const skillRouter = router({
         proposalHash: z.string().length(64),
       }),
     )
-    .mutation(({ ctx, input }) => decideSkillProposal(ctx.serverDB, ctx.userId, input)),
+    .mutation(async ({ ctx, input }) => {
+      const fields = {
+        messageHash: hashGenerationDebugValue(input.messageId),
+        operation: input.approve ? 'approve' : 'reject',
+        proposalHash: hashGenerationDebugValue(input.proposalHash),
+      };
+      try {
+        const result = await decideSkillProposal(ctx.serverDB, ctx.userId, input);
+        logGenerationDebugSafe('skill_approval', {
+          ...fields,
+          outcome: result.status,
+          skillHash: hashGenerationDebugValue(result.identifier),
+        });
+        return result;
+      } catch (error) {
+        logGenerationDebugSafe('skill_approval', {
+          ...fields,
+          outcome: error instanceof TRPCError && error.code === 'CONFLICT' ? 'conflict' : 'failed',
+        });
+        throw error;
+      }
+    }),
 
   getInstalledSkills: skillProcedure.query(({ ctx }) => ctx.skillModel.query()),
 
@@ -287,20 +313,27 @@ export const skillRouter = router({
   toggleTopicSkill: skillProcedure
     .input(
       z.object({
+        debugSpanId: z.string().optional(),
         enabled: z.boolean(),
         identifier: z.string().refine(isSkillName),
         topicId: z.string(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const ids = await ctx.skillModel.toggleTopicSkill(
-        input.topicId,
-        input.identifier,
-        input.enabled,
-      );
-      if (!ids)
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Could not change topic skills.' });
-      return ids;
+      try {
+        const ids = await ctx.skillModel.toggleTopicSkill(
+          input.topicId,
+          input.identifier,
+          input.enabled,
+        );
+        if (!ids)
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'Could not change topic skills.' });
+        logSkillSelectionSave(input.topicId, 'saved', ids.length, input);
+        return ids;
+      } catch (error) {
+        logSkillSelectionSave(input.topicId, 'failed', undefined, input);
+        throw error;
+      }
     }),
 
   updateSkill: skillProcedure.input(updateInputSchema).mutation(async ({ input, ctx }) => {

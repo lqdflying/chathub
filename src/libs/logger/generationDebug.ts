@@ -58,6 +58,8 @@ export const GENERATION_DEBUG_CLIENT_EVENTS = [
   'send_recovery',
   'send_rpc_settled',
   'send_started',
+  'skill_context',
+  'skill_selection',
   'sse_client_poll_failed',
   'sse_client_reset_replay',
   'sse_client_stream_ended',
@@ -95,6 +97,8 @@ export type GenerationDebugEvent =
   | 'sandbox_run_settled'
   | 'sandbox_run_started'
   | 'sandbox_sync_record_failed'
+  | 'skill_approval'
+  | 'skill_selection_save'
   | 'sse_closed'
   | 'sse_opened'
   | 'sse_poll_failed'
@@ -155,4 +159,25 @@ export const logGenerationDebugSafe = (
   } catch {
     // Diagnostics must never interrupt conversation generation.
   }
+};
+
+export const logSkillSelectionSave = (
+  topicId: string,
+  outcome: 'saved' | 'failed',
+  selectedCount?: number,
+  toggle?: { debugSpanId?: string; enabled: boolean; identifier: string },
+) => {
+  if (!isGenerationDebugEnabled()) return;
+  logGenerationDebugSafe('skill_selection_save', {
+    enabled: toggle?.enabled,
+    operation: toggle ? 'toggle' : 'create_topic',
+    outcome,
+    selectedCount,
+    skillHash: toggle && hashGenerationDebugValue(toggle.identifier),
+    spanId:
+      toggle?.debugSpanId && /^gd_[\da-f]{16,64}$/i.test(toggle.debugSpanId)
+        ? toggle.debugSpanId
+        : undefined,
+    topicHash: hashGenerationDebugValue(topicId),
+  });
 };

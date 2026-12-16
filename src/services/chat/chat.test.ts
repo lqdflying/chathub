@@ -13,6 +13,7 @@ import { DEFAULT_USER_AVATAR } from '@/const/meta';
 import { DEFAULT_AGENT_CONFIG } from '@/const/settings';
 import * as isCanUseFCModule from '@/helpers/isCanUseFC';
 import * as toolEngineeringModule from '@/helpers/toolEngineering';
+import * as generationDebugClient from '@/libs/logger/generationDebugClient';
 import { skillService } from '@/services/skill';
 import { agentChatConfigSelectors, agentSelectors } from '@/store/agent/selectors';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
@@ -303,6 +304,12 @@ describe('ChatService', () => {
     });
 
     it('offers the skill tools and only sends checked metadata until a load', async () => {
+      const reports: unknown[] = [];
+      vi.spyOn(generationDebugClient, 'logSkillContextDebug').mockImplementation(
+        async (_topicId, _spanId, summarize) => {
+          reports.push(summarize());
+        },
+      );
       const getChatCompletionSpy = vi.spyOn(chatService, 'getChatCompletion');
       vi.spyOn(skillService, 'getInstalledSkills').mockResolvedValue([
         {
@@ -400,6 +407,11 @@ describe('ChatService', () => {
       ] as any);
       await continueTurn();
       const stale = getChatCompletionSpy.mock.calls[2][0].messages!;
+      expect(reports).toEqual([
+        { includedCount: 0, loadCount: 0, loadedCount: 0, selectedCount: 1 },
+        { includedCount: 1, loadCount: 1, loadedCount: 1, selectedCount: 1 },
+        { includedCount: 0, loadCount: 1, loadedCount: 0, selectedCount: 1 },
+      ]);
       expect(JSON.stringify(stale)).not.toContain('Changed after load');
       expect(JSON.parse(String(stale.find((item) => item.role === 'tool')?.content))).toEqual({
         status: 'unavailable',

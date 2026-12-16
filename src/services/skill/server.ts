@@ -12,8 +12,12 @@ export class ServerSkillService implements SkillService {
   decideSkillProposal = (messageId: string, proposalHash: string, approve: boolean) =>
     lambdaClient.skill.decideSkillProposal.mutate({ approve, messageId, proposalHash });
   getTopicSkills = (topicId: string) => lambdaClient.skill.getTopicSkills.query({ topicId });
-  toggleTopicSkill = (topicId: string, identifier: string, enabled: boolean) =>
-    lambdaClient.skill.toggleTopicSkill.mutate({ enabled, identifier, topicId });
+  toggleTopicSkill = (
+    topicId: string,
+    identifier: string,
+    enabled: boolean,
+    debugSpanId?: string,
+  ) => lambdaClient.skill.toggleTopicSkill.mutate({ debugSpanId, enabled, identifier, topicId });
   getInstalledSkills = () => lambdaClient.skill.getInstalledSkills.query();
   getSkill = (identifier: string) => lambdaClient.skill.getSkill.query({ identifier });
   installSkill = (params: InstallSkillParams) => lambdaClient.skill.installSkill.mutate(params);

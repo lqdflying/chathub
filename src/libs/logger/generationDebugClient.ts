@@ -47,6 +47,8 @@ export type GenerationDebugClientEvent =
   | 'send_recovery'
   | 'send_rpc_settled'
   | 'send_started'
+  | 'skill_context'
+  | 'skill_selection'
   | 'sse_client_poll_failed'
   | 'sse_client_reset_replay'
   | 'sse_client_stream_ended'
@@ -257,6 +259,72 @@ export type DeferredGenerationLaneDebugEvent =
 const hashOptionalDebugValue = async (value?: string | null): Promise<string | undefined> => {
   if (!value) return undefined;
   return hashGenerationDebugClientValue(value);
+};
+
+export const logSkillContextDebug = async (
+  topicId: string | undefined,
+  spanId: string | undefined,
+  summarize: () => {
+    includedCount: number;
+    loadCount: number;
+    loadedCount: number;
+    selectedCount: number;
+  },
+) => {
+  if (!isGenerationDebugClientEnabled()) return;
+  try {
+    logGenerationDebugClientSafe('skill_context', {
+      ...summarize(),
+      spanId,
+      topicHash: await hashOptionalDebugValue(topicId),
+    });
+  } catch {
+    // A failed diagnostic must never interrupt chat.
+  }
+};
+
+export const startSkillSelectionDebug = (
+  sessionId: string,
+  topicId: string | null | undefined,
+  identifier: string,
+  enabled: boolean,
+) => {
+  if (!isGenerationDebugClientEnabled()) return;
+  const spanId = createGenerationDebugSpanId();
+  const hashes = Promise.all([
+    hashGenerationDebugClientValue(sessionId),
+    hashOptionalDebugValue(topicId),
+    hashGenerationDebugClientValue(identifier),
+  ]);
+  const report = (
+    outcome:
+      | 'requested'
+      | 'draft'
+      | 'limit'
+      | 'no_account'
+      | 'account_changed'
+      | 'failed'
+      | 'applied'
+      | 'missing_topic'
+      | 'mismatch',
+    fields?: { checked?: boolean; selectedCount?: number; visible: boolean },
+  ) => {
+    void hashes
+      .then(([sessionHash, topicHash, skillHash]) => {
+        logGenerationDebugClientSafe('skill_selection', {
+          ...fields,
+          enabled,
+          outcome,
+          sessionHash,
+          skillHash,
+          spanId,
+          topicHash,
+        });
+      })
+      .catch(() => undefined);
+  };
+  report('requested');
+  return { report, spanId };
 };
 
 /**

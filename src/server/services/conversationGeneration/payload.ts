@@ -40,6 +40,11 @@ import {
 import { resolveTokenizerHistoryWindow } from '@/helpers/contextMessageTokens';
 import { requestedCompletionCap, resolveInputBudgetTokens } from '@/helpers/inputBudget';
 import { appendTopicReferenceBlock } from '@/helpers/topicReference';
+import {
+  hashGenerationDebugValue,
+  isGenerationDebugEnabled,
+  logGenerationDebugSafe,
+} from '@/libs/logger/generationDebug';
 import { FileService } from '@/server/services/file';
 import { getUserSandboxManifests } from '@/server/services/sandbox/profiles/catalog';
 import { loadTopicReferenceBlock } from '@/server/services/topicReference/load';
@@ -51,6 +56,7 @@ import {
   latestUserSkillIds,
   prepareSkillContext,
   selectedSkillMetadata,
+  summarizeSkillContext,
 } from '@/services/skill/context';
 import { builtinTools } from '@/tools';
 import { MemoryManifest } from '@/tools/memory';
@@ -139,14 +145,11 @@ export const buildConversationChatPayload = async ({
     : requested.length
       ? selectedSkillMetadata(requested, await skillModel.query())
       : [];
-  const { messages: sanitizedMessages, skills } = await prepareSkillContext(
-    messages,
-    available,
-    async (ids) => {
-      const records = await Promise.all(ids.map((id) => skillModel.findById(id)));
-      return records.filter((item) => !!item);
-    },
-  );
+  const skillContext = await prepareSkillContext(messages, available, async (ids) => {
+    const records = await Promise.all(ids.map((id) => skillModel.findById(id)));
+    return records.filter((item) => !!item);
+  });
+  const { messages: sanitizedMessages, skills } = skillContext;
   const modelCard =
     runtimeState.enabledAiModels?.find(
       (item) => item.id === model && item.providerId === provider,
@@ -349,6 +352,17 @@ export const buildConversationChatPayload = async ({
 
   if (provider === 'minimax') {
     oaiMessages = await trimMinimaxChatContext(oaiMessages, tools, model, sentMaxTokens);
+  }
+
+  if (
+    (available.length || requested.length || skillContext.loadCount) &&
+    isGenerationDebugEnabled()
+  ) {
+    logGenerationDebugSafe('skill_context', {
+      ...summarizeSkillContext(skillContext, oaiMessages),
+      spanId: config.debugSpanId,
+      topicHash: excludeTopicId ? hashGenerationDebugValue(excludeTopicId) : undefined,
+    });
   }
 
   const extendParams = {

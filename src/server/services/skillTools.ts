@@ -5,6 +5,7 @@ import { and, eq } from 'drizzle-orm';
 
 import { SkillModel } from '@/database/models/skill';
 import { messagePlugins, messages, userInstalledSkills } from '@/database/schemas';
+import { hashGenerationDebugValue, logGenerationDebugSafe } from '@/libs/logger/generationDebug';
 import { parseSkill, serializeSkill } from '@/services/skill/parser';
 import { readSkillToolResult, skillArguments, skillProposalHash } from '@/services/skill/proposal';
 import type { SkillProposal } from '@/services/skill/proposal';
@@ -85,10 +86,18 @@ export const prepareSkillTool = async (
   }
 
   const baseHash = current?.contentHash;
+  const proposalHash = skillProposalHash(input, baseHash);
+  logGenerationDebugSafe('skill_approval', {
+    operation: create ? SkillCreateApiName : SkillUpdateApiName,
+    outcome: 'pending',
+    proposalHash: hashGenerationDebugValue(proposalHash),
+    skillHash: hashGenerationDebugValue(identifier),
+    topicHash: topicId ? hashGenerationDebugValue(topicId) : undefined,
+  });
   return {
     baseHash,
     identifier,
-    proposalHash: skillProposalHash(input, baseHash),
+    proposalHash,
     status: 'pending',
   } satisfies SkillProposal;
 };

@@ -149,6 +149,8 @@ describe('buildConversationChatPayload', () => {
       return buildCodexResponsesPayload(payload, options.trustedPromptCacheKey);
     };
 
+    const debug = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.stubEnv('CHATHUB_GENERATION_DEBUG', '1');
     vi.stubEnv('KEY_VAULTS_SECRET', 'test-only-skill-prefix-key');
     try {
       const initial = await request(rows.slice(0, 1));
@@ -173,12 +175,35 @@ describe('buildConversationChatPayload', () => {
         }),
       ]);
       expect(rows[2].content).not.toContain('Review diffs carefully.');
+      const orphan = await request([rows[0], rows[2]]);
+      expect(JSON.stringify(orphan.input)).not.toContain('Review diffs carefully.');
       rows.push({ id: 'u2', content: 'Another question', role: 'user' });
       const next = await request(rows);
       expect(next.input[0]).toEqual(initial.input[0]);
       expect(JSON.stringify(next.input)).not.toContain('Review diffs carefully.');
       expect(JSON.stringify(next.input)).not.toContain('call-1');
+      const records = debug.mock.calls
+        .filter(([prefix]) => prefix === '[chathub-generation-debug:skill_context]')
+        .map(([, data]) => JSON.parse(data));
+      expect(
+        records.map(({ selectedCount, loadCount, loadedCount, includedCount }) => [
+          selectedCount,
+          loadCount,
+          loadedCount,
+          includedCount,
+        ]),
+      ).toEqual([
+        [1, 0, 0, 0],
+        [1, 1, 1, 1],
+        [1, 1, 1, 0],
+        [1, 0, 0, 0],
+      ]);
+      expect(records[1].topicHash).toMatch(/^[\da-f]{16}$/);
+      expect(JSON.stringify(records)).not.toMatch(
+        /reviewer|Review code|Review diffs|call-1|available_skills/,
+      );
     } finally {
+      debug.mockRestore();
       vi.unstubAllEnvs();
     }
   });

@@ -1,7 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { TRPCError } from '@trpc/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getServerDB } from '@/database/core/db-adaptor';
 import { SkillModel } from '@/database/models/skill';
+import { hashGenerationDebugValue } from '@/libs/logger/generationDebug';
+import * as skillTools from '@/server/services/skillTools';
 import { MAX_SKILL_BYTES } from '@/services/skill/parser';
 
 import { skillRouter } from '../skill';
@@ -32,6 +35,7 @@ Summarize the supplied document.
 describe('skillRouter', () => {
   const create = vi.fn();
   const update = vi.fn();
+  const toggleTopicSkill = vi.fn();
 
   const createCaller = () =>
     skillRouter.createCaller({
@@ -49,12 +53,117 @@ describe('skillRouter', () => {
           delete: vi.fn(),
           findById: vi.fn(),
           query: vi.fn(),
+          toggleTopicSkill,
           update,
         }) as never,
     );
     create.mockResolvedValue(undefined);
     update.mockResolvedValue({ identifier: 'summarize-text' });
     ssrfSafeFetch.mockResolvedValue(new Response(skillDocument, { status: 200 }));
+  });
+
+  describe('skill diagnostics', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    });
+
+    const selection = {
+      debugSpanId: 'gd_0123456789abcdef',
+      enabled: true,
+      identifier: 'private-skill',
+      topicId: 'private-topic',
+    };
+
+    it('correlates committed selections and failures and ignores invalid debug IDs', async () => {
+      vi.stubEnv('CHATHUB_GENERATION_DEBUG', '1');
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const caller = createCaller();
+      toggleTopicSkill
+        .mockResolvedValueOnce(['private-skill'])
+        .mockRejectedValueOnce(new Error('private-error'));
+      await expect(caller.toggleTopicSkill(selection)).resolves.toEqual(['private-skill']);
+      await expect(
+        caller.toggleTopicSkill({ ...selection, debugSpanId: 'private-span' }),
+      ).rejects.toThrow('private-error');
+      const records = log.mock.calls
+        .filter(([prefix]) => prefix === '[chathub-generation-debug:skill_selection_save]')
+        .map(([, data]) => JSON.parse(data));
+      expect(records).toHaveLength(2);
+      expect(records[0]).toMatchObject({
+        enabled: true,
+        operation: 'toggle',
+        outcome: 'saved',
+        selectedCount: 1,
+        skillHash: hashGenerationDebugValue(selection.identifier),
+        spanId: selection.debugSpanId,
+        topicHash: hashGenerationDebugValue(selection.topicId),
+      });
+      expect(records[1].outcome).toBe('failed');
+      expect(records[1]).not.toHaveProperty('spanId');
+      expect(JSON.stringify(records)).not.toContain('private-');
+    });
+
+    it('leaves selection behavior unchanged with debug disabled', async () => {
+      vi.stubEnv('CHATHUB_GENERATION_DEBUG', '0');
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      toggleTopicSkill.mockResolvedValueOnce([]);
+      await expect(
+        createCaller().toggleTopicSkill({ ...selection, enabled: false }),
+      ).resolves.toEqual([]);
+      expect(log.mock.calls.flat().join(' ')).not.toContain('chathub-generation-debug');
+    });
+
+    it('correlates a draft with the decision without logging its content or authorization hash', async () => {
+      vi.stubEnv('CHATHUB_GENERATION_DEBUG', '1');
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const caller = createCaller();
+      const draft = await caller.prepareSkillTool({
+        apiName: 'create_skill',
+        selectedIds: [],
+        topicId: selection.topicId,
+        args: {
+          description: 'private-description',
+          instructions: 'private-body',
+          name: selection.identifier,
+        },
+      });
+      if (!('proposalHash' in draft)) throw new Error('Expected a proposal');
+      const decision = {
+        approve: true,
+        messageId: 'private-message',
+        proposalHash: draft.proposalHash,
+      };
+      vi.spyOn(skillTools, 'decideSkillProposal')
+        .mockResolvedValueOnce({ identifier: selection.identifier, status: 'approved' })
+        .mockResolvedValueOnce({ identifier: selection.identifier, status: 'rejected' })
+        .mockRejectedValueOnce(new TRPCError({ code: 'CONFLICT', message: 'private-error' }));
+      await caller.decideSkillProposal(decision);
+      await caller.decideSkillProposal({
+        ...decision,
+        approve: false,
+        messageId: 'private-other-message',
+      });
+      await expect(caller.decideSkillProposal(decision)).rejects.toMatchObject({
+        code: 'CONFLICT',
+      });
+      const records = log.mock.calls
+        .filter(([prefix]) => prefix === '[chathub-generation-debug:skill_approval]')
+        .map(([, data]) => JSON.parse(data));
+      expect(records.map((record) => record.outcome)).toEqual([
+        'pending',
+        'approved',
+        'rejected',
+        'conflict',
+      ]);
+      for (const record of records)
+        expect(record.proposalHash).toBe(hashGenerationDebugValue(draft.proposalHash));
+      expect(records[0].skillHash).toBe(hashGenerationDebugValue(selection.identifier));
+      expect(records[1].skillHash).toBe(records[0].skillHash);
+      expect(records[2].operation).toBe('reject');
+      expect(JSON.stringify(records)).not.toContain('private-');
+      expect(JSON.stringify(records)).not.toContain(draft.proposalHash);
+    });
   });
 
   it('maps malformed skill documents to BAD_REQUEST', async () => {

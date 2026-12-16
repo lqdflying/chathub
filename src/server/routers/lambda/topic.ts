@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { getServerDB } from '@/database/server';
+import { logSkillSelectionSave } from '@/libs/logger/generationDebug';
 import { authedProcedure, publicProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { withConversationWriteLockOrThrow } from '@/server/services/conversationWriteLock';
@@ -144,6 +145,9 @@ export const topicRouter = router({
         expectedConversationVersion,
       );
 
+      if (data.metadata?.skillIds?.length) {
+        logSkillSelectionSave(data.id, 'saved', data.metadata.skillIds.length);
+      }
       return data.id;
     }),
 

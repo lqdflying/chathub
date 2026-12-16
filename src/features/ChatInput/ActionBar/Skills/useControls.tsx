@@ -3,6 +3,7 @@ import { ItemType } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
 import { message } from '@/components/AntdStaticMethods';
+import { startSkillSelectionDebug } from '@/libs/logger/generationDebugClient';
 import { skillService } from '@/services/skill';
 import { captureAccountMutationSnapshot, isAccountMutationCurrent } from '@/store/accountMutation';
 import { useChatStore } from '@/store/chat';
@@ -19,14 +20,22 @@ const saveTopicSelection = async (
   topicId: string,
   identifier: string,
   enabled: boolean,
+  debug: ReturnType<typeof startSkillSelectionDebug>,
 ) => {
   const snapshot = captureAccountMutationSnapshot(useUserStore.getState());
-  if (!snapshot) return;
+  if (!snapshot) return debug?.report('no_account');
   const key = JSON.stringify([snapshot.scope, sessionId, topicId]);
   const save = async () => {
-    if (!isAccountMutationCurrent(useUserStore.getState(), snapshot)) return;
-    const skillIds = await skillService.toggleTopicSkill(topicId, identifier, enabled);
-    if (!isAccountMutationCurrent(useUserStore.getState(), snapshot)) return;
+    if (!isAccountMutationCurrent(useUserStore.getState(), snapshot))
+      return debug?.report('account_changed');
+    const skillIds = await skillService.toggleTopicSkill(
+      topicId,
+      identifier,
+      enabled,
+      debug?.spanId,
+    );
+    if (!isAccountMutationCurrent(useUserStore.getState(), snapshot))
+      return debug?.report('account_changed');
     const state = useChatStore.getState();
     const topic = state.topicMaps[sessionId]?.find((item) => item.id === topicId);
     state.internal_dispatchTopic(
@@ -34,6 +43,18 @@ const saveTopicSelection = async (
       undefined,
       sessionId,
     );
+    if (debug) {
+      // Read back the origin after dispatch. A saved response alone cannot prove the UI applied it.
+      const current = useChatStore.getState();
+      const origin = current.topicMaps[sessionId]?.find((item) => item.id === topicId);
+      const ids = origin?.metadata?.skillIds;
+      const checked = ids?.includes(identifier);
+      debug.report(!origin ? 'missing_topic' : checked === enabled ? 'applied' : 'mismatch', {
+        checked,
+        selectedCount: ids?.length,
+        visible: current.activeId === sessionId && current.activeTopicId === topicId,
+      });
+    }
   };
   const previous = topicWrites.get(key);
   const write = previous ? previous.then(save, save) : save();
@@ -77,14 +98,21 @@ export const useControls = (): ItemType[] => {
             id={skill.identifier}
             label={skill.name}
             onUpdate={async (id, enabled) => {
+              const debug = startSkillSelectionDebug(activeId, activeTopicId, id, enabled);
               if (enabled && selected.length >= MAX_ACTIVE_SKILLS) {
+                debug?.report('limit');
                 message.warning(t('skills.selectionLimit', { count: MAX_ACTIVE_SKILLS }));
                 return;
               }
-              if (!activeTopicId) return toggle(id, enabled, selectionKey);
+              if (!activeTopicId) {
+                toggle(id, enabled, selectionKey);
+                debug?.report('draft');
+                return;
+              }
               try {
-                await saveTopicSelection(activeId, activeTopicId, id, enabled);
+                await saveTopicSelection(activeId, activeTopicId, id, enabled, debug);
               } catch {
+                debug?.report('failed');
                 message.error(t('skills.selectionError'));
               }
             }}

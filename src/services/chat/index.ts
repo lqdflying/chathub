@@ -33,11 +33,13 @@ import { getSearchConfig } from '@/helpers/getSearchConfig';
 import { getModelContextWindowTokens } from '@/helpers/modelContextWindowTokens';
 import { createChatToolsEngine, createToolsEngine } from '@/helpers/toolEngineering';
 import { appendTopicReferenceBlock, parseTopicReferenceIds } from '@/helpers/topicReference';
+import { logSkillContextDebug } from '@/libs/logger/generationDebugClient';
 import { skillService } from '@/services/skill';
 import {
   latestUserSkillIds,
   prepareSkillContext,
   selectedSkillMetadata,
+  summarizeSkillContext,
 } from '@/services/skill/context';
 import { topicService } from '@/services/topic';
 import { getAgentStoreState } from '@/store/agent';
@@ -142,11 +144,8 @@ class ChatService {
       : requested.length
         ? selectedSkillMetadata(requested, await skillService.getInstalledSkills())
         : [];
-    const { messages: sanitizedMessages, skills } = await prepareSkillContext(
-      messages,
-      available,
-      skillService.resolveSkills,
-    );
+    const skillContext = await prepareSkillContext(messages, available, skillService.resolveSkills);
+    const { messages: sanitizedMessages, skills } = skillContext;
     const pluginIds = normalizeBuiltinToolIds([...(enabledPlugins || [])]);
 
     // Sandbox tools come from the user's Sandbox Hub profiles; make sure they
@@ -246,6 +245,12 @@ class ChatService {
         payload.model,
         payload.max_tokens,
         getModelContextWindowTokens(payload.model, 'minimax'),
+      );
+    }
+
+    if (available.length || requested.length || skillContext.loadCount) {
+      void logSkillContextDebug(excludeTopicId, payload.debugToolCache?.generationSpanId, () =>
+        summarizeSkillContext(skillContext, oaiMessages),
       );
     }
 

@@ -1,7 +1,8 @@
-import { renderHook } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { flushGenerationDebugClient } from '@/libs/logger/generationDebugClient';
 import { topicReducer } from '@/store/chat/slices/topic/reducer';
 import type { ChatTopic } from '@/types/topic';
 
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     topicMaps: {} as Record<string, ChatTopic[]>,
   },
   accountCurrent: true,
+  report: vi.fn().mockResolvedValue({ accepted: 1 }),
   toggleSelectedSkill: vi.fn(),
   toggleTopicSkill: vi.fn(async () => ['reviewer', 'summarizer']),
   dispatch: vi.fn(),
@@ -27,6 +29,9 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+vi.mock('@/libs/trpc/client', () => ({
+  lambdaClient: { conversationGeneration: { reportClientDebug: { mutate: mocks.report } } },
+}));
 vi.mock('@/services/skill', () => ({ skillService: { toggleTopicSkill: mocks.toggleTopicSkill } }));
 vi.mock('@/store/accountMutation', () => ({
   captureAccountMutationSnapshot: () => ({ scope: 'user:one' }),
@@ -80,6 +85,10 @@ describe('Skills composer controls', () => {
     };
   });
 
+  afterEach(() => {
+    window.localStorage.removeItem('chathub.generationDebug');
+  });
+
   it('lists every globally installed skill and toggles the conversation-scoped selection', async () => {
     const { result } = renderHook(() => useControls());
     const children = result.current[0].children as any[];
@@ -89,7 +98,7 @@ describe('Skills composer controls', () => {
 
     await children[1].label.props.onUpdate('summarizer', true);
 
-    expect(mocks.toggleTopicSkill).toHaveBeenCalledWith('topic-1', 'summarizer', true);
+    expect(mocks.toggleTopicSkill).toHaveBeenCalledWith('topic-1', 'summarizer', true, undefined);
     expect(mocks.dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
         id: 'topic-1',
@@ -123,7 +132,12 @@ describe('Skills composer controls', () => {
     finishFirst(['reviewer', 'summarizer']);
     await Promise.all([add, remove]);
 
-    expect(mocks.toggleTopicSkill).toHaveBeenLastCalledWith('topic-1', 'reviewer', false);
+    expect(mocks.toggleTopicSkill).toHaveBeenLastCalledWith(
+      'topic-1',
+      'reviewer',
+      false,
+      undefined,
+    );
     expect(mocks.dispatch.mock.calls.map(([action]) => action.value.metadata.skillIds)).toEqual([
       ['reviewer', 'summarizer'],
       ['summarizer'],
@@ -164,6 +178,57 @@ describe('Skills composer controls', () => {
     rerender();
     expect(checkbox().checked).toBe(true);
   });
+
+  it.each(['applied', 'mismatch', 'missing_topic', 'account_changed'])(
+    'reports %s from the origin after navigation without sending raw identifiers',
+    async (outcome) => {
+      window.localStorage.setItem('chathub.generationDebug', '1');
+      const { result } = renderHook(() => useControls());
+      const update = (result.current[0].children as any[])[1].label.props.onUpdate(
+        'summarizer',
+        true,
+      );
+      const state = mocks.chatState;
+      state.activeTopicId = 'topic-2';
+      if (outcome === 'account_changed') mocks.accountCurrent = false;
+      if (outcome === 'missing_topic') state.topicMaps['session-1'] = [];
+      if (outcome === 'applied') {
+        mocks.dispatch.mockImplementationOnce((action, _, session) => {
+          state.topicMaps[session] = topicReducer(state.topicMaps[session], action);
+        });
+      }
+      await update;
+      const events = () => mocks.report.mock.calls.flatMap(([batch]) => batch.events);
+      await waitFor(() => {
+        flushGenerationDebugClient();
+        expect(events()).toHaveLength(2);
+      });
+      const [start, end] = events();
+      expect(start.event).toBe('skill_selection');
+      expect(start.fields).toMatchObject({
+        enabled: true,
+        outcome: 'requested',
+        skillHash: expect.any(String),
+        spanId: expect.stringMatching(/^gd_/),
+        topicHash: expect.any(String),
+      });
+      expect(mocks.toggleTopicSkill).toHaveBeenCalledWith(
+        'topic-1',
+        'summarizer',
+        true,
+        start.fields.spanId,
+      );
+      expect(end).toMatchObject({
+        event: 'skill_selection',
+        fields: { outcome, spanId: start.fields.spanId },
+      });
+      if (outcome === 'applied')
+        expect(end.fields).toMatchObject({ checked: true, selectedCount: 2, visible: false });
+      if (outcome === 'mismatch')
+        expect(end.fields).toMatchObject({ checked: false, selectedCount: 1, visible: false });
+      expect(JSON.stringify(events())).not.toMatch(/summarizer|reviewer|session-1|topic-1|topic-2/);
+    },
+  );
 
   it('ignores results after an account switch', async () => {
     const { result } = renderHook(() => useControls());

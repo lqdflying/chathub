@@ -143,6 +143,23 @@ that cannot replace a name. Updates preserve provenance and check the content
 hash at write time. Rejection closes the proposal. No model tool can approve,
 reject, enable, or uninstall a skill.
 
+## Skill diagnostics
+
+`CHATHUB_GENERATION_DEBUG=1` enables the existing generation log stream for
+skills. The picker assigns each toggle a `spanId` and sends it only to the
+selection mutation. Compare `skill_selection_save` on the server with
+`skill_selection` in the browser. The browser reads the original topic
+after dispatch, so an off-screen save can report `applied` with
+`visible=false`. Draft selections have no server write until topic creation.
+
+`skill_context` counts current-turn load results, matching resolved bodies,
+and matching tool calls retained after context processing. Both browser and
+worker builders emit counts outside the provider payload. `skill_approval`
+correlates a validated proposal with the decision using a fingerprint of its
+hash. Only a successful transaction yields `approved` or `rejected`.
+Keep names, descriptions, instruction text, arguments and raw IDs out of
+these records.
+
 ## Change points and tests
 
 Exercise both payload builders, the picker, the approval card, and the client

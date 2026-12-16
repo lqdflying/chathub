@@ -19,7 +19,7 @@ import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { idGenerator } from '@/database/utils/idGenerator';
 import { pino } from '@/libs/logger';
-import { logGenerationDebugSafe } from '@/libs/logger/generationDebug';
+import { logGenerationDebugSafe, logSkillSelectionSave } from '@/libs/logger/generationDebug';
 import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { initModelRuntimeWithUserPayload } from '@/server/modules/ModelRuntime';
@@ -344,6 +344,7 @@ export const aiChatRouter = router({
 
           let topicId = requestedTopicId!;
           let isCreateNewTopic = false;
+          let savedSkillCount = 0;
 
           if (input.newTopic) {
             log('creating new topic with title: %s', input.newTopic.title);
@@ -362,6 +363,7 @@ export const aiChatRouter = router({
               title: input.newTopic.title,
             });
             topicId = topicItem.id;
+            savedSkillCount = topicItem.metadata?.skillIds?.length ?? 0;
             isCreateNewTopic = true;
             log('new topic created with id: %s', topicId);
           }
@@ -438,12 +440,17 @@ export const aiChatRouter = router({
             isCreateNewTopic,
             operation: generationOperation,
             operationId,
+            savedSkillCount,
             topicId,
             userMessageId: userMessageItem.id,
           };
         },
         input.expectedConversationVersion,
       );
+
+      if (writeResult.savedSkillCount && writeResult.topicId) {
+        logSkillSelectionSave(writeResult.topicId, 'saved', writeResult.savedSkillCount);
+      }
 
       // retrieve latest messages and topic with
       log('retrieving messages and topics');
