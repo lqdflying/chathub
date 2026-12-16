@@ -14,8 +14,62 @@ import { useSkillStore } from '@/store/skill';
 
 const useStyles = createStyles(({ css, token }) => ({
   detail: css`
-    border-bottom: 1px solid ${token.colorBorderSecondary};
+    min-width: 0;
+    padding: ${token.paddingLG}px;
+    color: ${token.colorText};
+    overflow-wrap: anywhere;
+
+    @container (max-width: 420px) {
+      padding: ${token.paddingMD}px;
+    }
+  `,
+  instructions: css`
+    margin: 0;
     padding: ${token.paddingMD}px;
+    border: 1px solid ${token.colorBorderSecondary};
+    border-radius: ${token.borderRadiusLG}px;
+    font-family: ${token.fontFamilyCode};
+    font-size: ${token.fontSizeSM + 1}px;
+    line-height: 1.65;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: ${token.colorBgContainer};
+  `,
+  listItem: css`
+    min-width: 0;
+    width: 100%;
+    gap: 3px;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    text-align: start;
+
+    strong,
+    small {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+    }
+
+    small {
+      font-size: ${token.fontSizeSM}px;
+      line-height: 1.5;
+      opacity: 0.8;
+    }
+  `,
+  source: css`
+    color: ${token.colorTextSecondary};
+    font-size: ${token.fontSizeSM}px;
+    overflow-wrap: anywhere;
+  `,
+  title: css`
+    min-width: 0;
+    flex: 1 1 116px;
+    font-size: ${token.fontSizeLG}px;
+    font-weight: 600;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
   `,
 }));
 
@@ -25,6 +79,7 @@ interface SkillsManagementProps {
 
 const SkillsManagement = memo<SkillsManagementProps>(({ mobile = false }) => {
   const { t } = useTranslation('setting');
+  const { t: tCommon } = useTranslation('common');
   const { message: messageApi, modal } = App.useApp();
   const theme = useTheme();
   const { styles } = useStyles();
@@ -43,7 +98,9 @@ const SkillsManagement = memo<SkillsManagementProps>(({ mobile = false }) => {
   const [editDescription, setEditDescription] = useState('');
   const [editIdentifier, setEditIdentifier] = useState('');
   const [editInstructions, setEditInstructions] = useState('');
-  const [editLoading, setEditLoading] = useState(false);
+  const [preview, setPreview] = useState<Awaited<ReturnType<typeof skillService.getSkill>>>();
+  const [previewError, setPreviewError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
   const [sourceModalOpen, setSourceModalOpen] = useState(false);
@@ -53,6 +110,31 @@ const SkillsManagement = memo<SkillsManagementProps>(({ mobile = false }) => {
   const selected = skills.find(({ identifier }) => identifier === selectedId);
 
   useFetchSkills();
+
+  const selectedVersion = selected?.contentHash;
+  const previewId = selected?.identifier;
+  useEffect(() => {
+    setPreview(undefined);
+    setPreviewError(false);
+    if (!previewId) return;
+
+    let active = true;
+    void skillService
+      .getSkill(previewId)
+      .then((record) => {
+        if (!active) return;
+        if (record) setPreview(record);
+        else setPreviewError(true);
+      })
+      .catch(() => {
+        if (active) setPreviewError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [previewId, selectedVersion, retry]);
+
+  const currentPreview = preview?.identifier === previewId ? preview : undefined;
 
   useEffect(() => {
     let active = true;
@@ -153,24 +235,12 @@ const SkillsManagement = memo<SkillsManagementProps>(({ mobile = false }) => {
     });
   };
 
-  const openEditor = async () => {
-    if (!selected) return;
-    setEditIdentifier(selected.identifier);
-    setEditDescription('');
-    setEditInstructions('');
+  const openEditor = () => {
+    if (!currentPreview) return;
+    setEditIdentifier(currentPreview.identifier);
+    setEditDescription(currentPreview.description);
+    setEditInstructions(currentPreview.instructions);
     setEditModalOpen(true);
-    setEditLoading(true);
-    try {
-      const skill = await skillService.getSkill(selected.identifier);
-      if (!skill) throw new Error(t('skills.notFound'));
-      setEditDescription(skill.description);
-      setEditInstructions(skill.instructions);
-    } catch (error) {
-      setEditModalOpen(false);
-      messageApi.error(error instanceof Error ? error.message : String(error));
-    } finally {
-      setEditLoading(false);
-    }
   };
 
   const saveEditor = async () => {
@@ -192,22 +262,30 @@ const SkillsManagement = memo<SkillsManagementProps>(({ mobile = false }) => {
   };
 
   const skillList = (
-    <Flexbox gap={4} height={mobile ? undefined : '100%'} padding={8} style={{ overflowY: 'auto' }}>
+    <Flexbox
+      gap={4}
+      height={mobile ? undefined : '100%'}
+      padding={8}
+      style={{ minWidth: 0, overflowX: 'hidden', overflowY: 'auto' }}
+    >
       {filtered.map((skill) => (
         <Button
+          aria-pressed={selectedId === skill.identifier}
           key={skill.identifier}
           onClick={() => {
             setSelectedId(skill.identifier);
             detailRef.current?.scrollTo({ top: 0 });
           }}
-          style={{ height: 'auto', justifyContent: 'flex-start', textAlign: 'left', width: '100%' }}
+          style={{
+            flexShrink: 0,
+            height: 'auto',
+            justifyContent: 'flex-start',
+            padding: '10px 12px',
+            width: '100%',
+          }}
           type={selectedId === skill.identifier ? 'primary' : 'text'}
         >
-          <Flexbox
-            paddingBlock={4}
-            style={{ minWidth: 0, overflowWrap: 'anywhere' }}
-            width={'100%'}
-          >
+          <Flexbox className={styles.listItem}>
             <strong>{skill.name}</strong>
             <small>{skill.description}</small>
           </Flexbox>
@@ -237,6 +315,7 @@ const SkillsManagement = memo<SkillsManagementProps>(({ mobile = false }) => {
                 }
               }}
               style={{
+                flexShrink: 0,
                 height: 'auto',
                 justifyContent: 'flex-start',
                 textAlign: 'left',
@@ -244,8 +323,8 @@ const SkillsManagement = memo<SkillsManagementProps>(({ mobile = false }) => {
               }}
               type="text"
             >
-              <Flexbox paddingBlock={4}>
-                <span>{item.name}</span>
+              <Flexbox className={styles.listItem} paddingBlock={4}>
+                <strong>{item.name}</strong>
                 <small>{item.description}</small>
               </Flexbox>
             </Button>
@@ -259,27 +338,25 @@ const SkillsManagement = memo<SkillsManagementProps>(({ mobile = false }) => {
   );
 
   const skillDetail = selected ? (
-    <>
-      <Flexbox
-        align={mobile ? 'stretch' : 'center'}
-        className={styles.detail}
-        gap={8}
-        horizontal={!mobile}
-      >
-        <Flexbox flex={1} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-          <strong>{selected.name}</strong>
-          <small>{selected.description}</small>
-        </Flexbox>
-        <Flexbox align={'center'} horizontal justify={mobile ? 'space-between' : undefined}>
-          <Tag>{t(`skills.sourceTypes.${selected.sourceType}`)}</Tag>
-          <Flexbox align={'center'} gap={4} horizontal>
+    <Flexbox
+      className={styles.detail}
+      gap={20}
+      style={mobile ? { padding: '8px 6px 12px 0' } : undefined}
+    >
+      <Flexbox gap={8}>
+        <Flexbox align="center" gap={8} horizontal style={{ flexWrap: 'wrap' }}>
+          <strong className={styles.title}>{selected.name}</strong>
+          <Flexbox align="center" gap={6} horizontal>
             <Button
               aria-label={t('skills.edit')}
+              disabled={!currentPreview}
               icon={Pencil}
               onClick={openEditor}
               size={mobile ? 'middle' : 'small'}
               title={t('skills.edit')}
-            />
+            >
+              {mobile ? null : t('skills.edit')}
+            </Button>
             <Button
               aria-label={t('skills.uninstall')}
               danger
@@ -290,16 +367,42 @@ const SkillsManagement = memo<SkillsManagementProps>(({ mobile = false }) => {
             />
           </Flexbox>
         </Flexbox>
+        <Flexbox
+          align="center"
+          className={styles.source}
+          gap={6}
+          horizontal
+          style={{ flexWrap: 'wrap' }}
+        >
+          <Tag>{t(`skills.sourceTypes.${selected.sourceType}`)}</Tag>
+          {selected.sourceType !== 'chat' && (
+            <span>{selected.sourceUrl || selected.sourceRef || t('skills.localSource')}</span>
+          )}
+        </Flexbox>
       </Flexbox>
-      <Flexbox gap={12} padding={16}>
-        <span style={{ overflowWrap: 'anywhere' }}>
-          {selected.sourceType === 'chat' ? t('skills.sourceTypes.chat') : selected.sourceType === 'file'
-            ? selected.sourceRef || t('skills.localSource')
-            : selected.sourceUrl || t('skills.localSource')}
-        </span>
-        <span>{t('skills.lazyLoading')}</span>
+      <Flexbox gap={6}>
+        <strong>{t('skills.description')}</strong>
+        <div style={{ lineHeight: 1.65, whiteSpace: 'pre-wrap' }}>
+          {currentPreview?.description ?? selected.description}
+        </div>
       </Flexbox>
-    </>
+      <Flexbox gap={8}>
+        <strong>{t('skills.instructions')}</strong>
+        {currentPreview ? (
+          <pre className={styles.instructions}>{currentPreview.instructions}</pre>
+        ) : previewError ? (
+          <Flexbox align="center" gap={8} horizontal>
+            <span>{t('skills.previewError')}</span>
+            <Button onClick={() => setRetry((value) => value + 1)} size="small">
+              {tCommon('retry')}
+            </Button>
+          </Flexbox>
+        ) : (
+          <Skeleton active paragraph={{ rows: 5 }} title={false} />
+        )}
+      </Flexbox>
+      <span className={styles.source}>{t('skills.lazyLoading')}</span>
+    </Flexbox>
   ) : (
     <Center height="100%">
       <Empty description={t('skills.emptySelect')} image={Empty.PRESENTED_IMAGE_SIMPLE} />
@@ -350,13 +453,23 @@ const SkillsManagement = memo<SkillsManagementProps>(({ mobile = false }) => {
           horizontal
           style={{ borderTop: `1px solid ${theme.colorBorderSecondary}`, overflow: 'hidden' }}
         >
-          <DraggablePanel maxWidth={540} minWidth={300} placement="left">
+          <DraggablePanel
+            defaultSize={{ width: 260 }}
+            maxWidth={440}
+            minWidth={220}
+            placement="left"
+          >
             {skillList}
           </DraggablePanel>
           <Flexbox
             flex={1}
             ref={detailRef}
-            style={{ background: theme.colorBgContainerSecondary, overflow: 'auto' }}
+            style={{
+              background: theme.colorBgContainerSecondary,
+              containerType: 'inline-size',
+              minWidth: 0,
+              overflow: 'auto',
+            }}
           >
             {skillDetail}
           </Flexbox>
@@ -370,45 +483,44 @@ const SkillsManagement = memo<SkillsManagementProps>(({ mobile = false }) => {
           open={!!selected}
           title={t('skills.details')}
         >
-          {skillDetail}
+          <div style={{ maxHeight: '70dvh', overflow: 'auto' }}>{skillDetail}</div>
         </Modal>
       )}
       <Modal
         centered
         confirmLoading={editSaving}
         okButtonProps={{
-          disabled:
-            editLoading || !editDescription.trim() || !editIdentifier || !editInstructions.trim(),
+          disabled: !editDescription.trim() || !editIdentifier || !editInstructions.trim(),
         }}
         okText={t('skills.save')}
         onCancel={() => setEditModalOpen(false)}
         onOk={saveEditor}
         open={editModalOpen}
+        styles={{
+          body: { maxHeight: 'calc(100dvh - 180px)', overflowY: 'auto', paddingInlineEnd: 6 },
+        }}
         title={t('skills.edit')}
       >
-        {editLoading ? (
-          <Skeleton active paragraph={{ rows: 8 }} title={false} />
-        ) : (
-          <Form layout="vertical">
-            <Form.Item label={t('skills.identifier')}>
-              <Input disabled value={editIdentifier} />
-            </Form.Item>
-            <Form.Item label={t('skills.description')} required>
-              <Input
-                maxLength={1024}
-                onChange={(event) => setEditDescription(event.target.value)}
-                value={editDescription}
-              />
-            </Form.Item>
-            <Form.Item label={t('skills.instructions')} required>
-              <TextArea
-                autoSize={{ maxRows: 18, minRows: 10 }}
-                onChange={(event) => setEditInstructions(event.target.value)}
-                value={editInstructions}
-              />
-            </Form.Item>
-          </Form>
-        )}
+        <Form layout="vertical">
+          <Form.Item label={t('skills.identifier')}>
+            <Input disabled value={editIdentifier} />
+          </Form.Item>
+          <Form.Item label={t('skills.description')} required>
+            <TextArea
+              autoSize={{ maxRows: 6, minRows: 3 }}
+              maxLength={1024}
+              onChange={(event) => setEditDescription(event.target.value)}
+              value={editDescription}
+            />
+          </Form.Item>
+          <Form.Item label={t('skills.instructions')} required>
+            <TextArea
+              autoSize={{ maxRows: 18, minRows: 10 }}
+              onChange={(event) => setEditInstructions(event.target.value)}
+              value={editInstructions}
+            />
+          </Form.Item>
+        </Form>
       </Modal>
       <Modal
         centered

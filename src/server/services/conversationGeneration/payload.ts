@@ -53,6 +53,7 @@ import { resolveOpenAICompatibleChatRoute } from '@/services/chat/openAICompatib
 import { buildModelExtendParams, resolveModelSearchConfig } from '@/services/chat/requestShaping';
 import { trimMinimaxChatContext } from '@/services/chat/trimMinimaxContext';
 import {
+  finalizeSkillResults,
   latestUserSkillIds,
   prepareSkillContext,
   selectedSkillMetadata,
@@ -342,7 +343,6 @@ export const buildConversationChatPayload = async ({
   });
 
   const processed = await pipeline.process({ messages: resolvedMessages });
-  let oaiMessages = processed.messages as OpenAIChatMessage[];
   // Match in-tab send: a saved max_tokens number stays in settings, but the
   // provider request omits it while the switch is off.
   const agentParams: Record<string, unknown> = { ...(config.agentParams || {}) };
@@ -350,9 +350,13 @@ export const buildConversationChatPayload = async ({
   const sentMaxTokens =
     typeof agentParams.max_tokens === 'number' ? agentParams.max_tokens : undefined;
 
-  if (provider === 'minimax') {
-    oaiMessages = await trimMinimaxChatContext(oaiMessages, tools, model, sentMaxTokens);
-  }
+  const oaiMessages = await finalizeSkillResults(
+    skillContext,
+    processed.messages as OpenAIChatMessage[],
+    provider === 'minimax'
+      ? (messages) => trimMinimaxChatContext(messages, tools, model, sentMaxTokens)
+      : undefined,
+  );
 
   if (
     (available.length || requested.length || skillContext.loadCount) &&

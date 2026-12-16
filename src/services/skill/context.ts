@@ -1,4 +1,9 @@
-import type { InstalledSkillItem, SkillRecord, UIChatMessage } from '@lobechat/types';
+import type {
+  InstalledSkillItem,
+  OpenAIChatMessage,
+  SkillRecord,
+  UIChatMessage,
+} from '@lobechat/types';
 import { MAX_ACTIVE_SKILLS } from '@lobechat/types';
 
 import {
@@ -36,7 +41,11 @@ export const prepareSkillContext = async (
     UIChatMessage,
     { result: Record<string, unknown>; skill: InstalledSkillItem }
   >();
-  const loadedCallIds = new Set<string>();
+  const bodyCalls = new Map<string, string>();
+  const repeated = new Map<
+    string,
+    { identifier: string; instructions: string; result: Record<string, unknown> }
+  >();
   let loadCount = 0;
   const cleaned: UIChatMessage[] = [];
   const decisions = new Set<string>();
@@ -112,14 +121,64 @@ export const prepareSkillContext = async (
     for (const [row, { skill, result }] of loads) {
       const record = records.find((item) => item.identifier === skill.identifier);
       if (record?.contentHash !== skill.contentHash) continue;
-      if (row.tool_call_id) loadedCallIds.add(row.tool_call_id);
+      const callId = row.tool_call_id;
+      if (!callId) continue;
+      // Keep the first full result byte-stable when a model asks again after approval.
+      if (bodyCalls.has(skill.identifier)) {
+        repeated.set(callId, {
+          identifier: skill.identifier,
+          instructions: record.instructions,
+          result,
+        });
+        row.content = JSON.stringify({ ...result, alreadyLoaded: true });
+        continue;
+      }
+      bodyCalls.set(skill.identifier, callId);
       row.content = JSON.stringify({
         ...result,
         instructions: record.instructions,
       });
     }
   }
-  return { loadCount, loadedCallIds, messages: cleaned, skills: { available } };
+  return { bodyCalls, loadCount, messages: cleaned, repeated, skills: { available } };
+};
+
+// The history window or tool repair can drop the original call. In that case
+// the first surviving repeat needs to carry the instructions instead.
+const restoreTrimmedSkillResults = (
+  { bodyCalls, repeated }: Awaited<ReturnType<typeof prepareSkillContext>>,
+  outgoing: OpenAIChatMessage[],
+) => {
+  if (!repeated.size) return false;
+  let restored = false;
+  const retained = new Set(
+    outgoing.filter((row) => row.role === 'tool').map((row) => row.tool_call_id),
+  );
+  for (const row of outgoing) {
+    if (row.role !== 'tool' || !row.tool_call_id) continue;
+    const repeat = repeated.get(row.tool_call_id);
+    if (!repeat) continue;
+    const { identifier } = repeat;
+    if (retained.has(bodyCalls.get(identifier))) continue;
+    row.content = JSON.stringify({ ...repeat.result, instructions: repeat.instructions });
+    bodyCalls.set(identifier, row.tool_call_id);
+    restored = true;
+  }
+  return restored;
+};
+
+export const finalizeSkillResults = async (
+  context: Awaited<ReturnType<typeof prepareSkillContext>>,
+  outgoing: OpenAIChatMessage[],
+  trim?: (messages: OpenAIChatMessage[]) => Promise<OpenAIChatMessage[]>,
+) => {
+  let messages = trim ? await trim(outgoing) : outgoing;
+  // Restoring a body increases the token count. Recheck the provider budget
+  // each time its trim removes the result carrying that body.
+  while (restoreTrimmedSkillResults(context, messages) && trim) {
+    messages = await trim(messages);
+  }
+  return messages;
 };
 
 // Compare successful loads with the final messages after history trimming and tool repair.
@@ -127,7 +186,8 @@ export const summarizeSkillContext = (
   context: Awaited<ReturnType<typeof prepareSkillContext>>,
   outgoing: { role: string; tool_call_id?: string }[],
 ) => {
-  const { loadCount, loadedCallIds, skills } = context;
+  const { bodyCalls, loadCount, repeated, skills } = context;
+  const loadedCallIds = new Set(bodyCalls.values());
   const includedCount = outgoing.filter(
     (item) => item.role === 'tool' && item.tool_call_id && loadedCallIds.has(item.tool_call_id),
   ).length;
@@ -135,6 +195,7 @@ export const summarizeSkillContext = (
     includedCount,
     loadCount,
     loadedCount: loadedCallIds.size,
+    ...(repeated.size && { duplicateCount: repeated.size }),
     selectedCount: skills.available.length,
   };
 };

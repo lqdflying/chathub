@@ -235,12 +235,12 @@ describe('buildConversationChatPayload', () => {
         tool_call_id: tool.id,
       },
     ];
-    const build = async () => {
+    const build = async (messages = rows) => {
       const { payload } = await buildConversationChatPayload({
         config: baseConfig,
         db: {} as any,
         excludeTopicId: 'topic',
-        messages: rows as any,
+        messages: messages as any,
         runtimeState,
         userId: 'user-1',
       });
@@ -257,6 +257,44 @@ describe('buildConversationChatPayload', () => {
       instructions: 'Review diffs carefully.',
       instructionsChanged: false,
       status: 'approved',
+    });
+    const retry = {
+      ...tool,
+      apiName: 'load_skill',
+      arguments: '{"name":"reviewer"}',
+      id: 'load-again',
+    };
+    rows.push(
+      { id: 'retry', content: '', role: 'assistant', tools: [retry] },
+      {
+        id: 'repeat',
+        parentId: 'retry',
+        content: JSON.stringify({
+          contentHash: 'version',
+          identifier: 'reviewer',
+          status: 'loaded',
+        }),
+        plugin: retry,
+        role: 'tool',
+        tool_call_id: retry.id,
+      },
+    );
+    const repeated = await build();
+    expect(repeated.input.slice(0, followup.input.length)).toEqual(followup.input);
+    expect(JSON.stringify(repeated.input).match(/Review diffs carefully\./g)).toHaveLength(1);
+    expect(repeated.input.at(-1)).toEqual(
+      expect.objectContaining({
+        call_id: 'load-again',
+        type: 'function_call_output',
+        output: expect.stringContaining('"alreadyLoaded":true'),
+      }),
+    );
+    // Tool repair drops the orphaned approval when its parent falls outside history.
+    const repaired = await build(rows.filter((row) => row.id !== 'a'));
+    expect(repaired.input.at(-1)).toMatchObject({
+      call_id: 'load-again',
+      type: 'function_call_output',
+      output: expect.stringContaining('Review diffs carefully.'),
     });
     rows.push({ content: 'done?', id: 'u2', role: 'user' });
     const next = await build();

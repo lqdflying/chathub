@@ -36,6 +36,7 @@ import { appendTopicReferenceBlock, parseTopicReferenceIds } from '@/helpers/top
 import { logSkillContextDebug } from '@/libs/logger/generationDebugClient';
 import { skillService } from '@/services/skill';
 import {
+  finalizeSkillResults,
   latestUserSkillIds,
   prepareSkillContext,
   selectedSkillMetadata,
@@ -221,7 +222,7 @@ class ChatService {
       });
 
     // Apply context engineering with preprocessing configuration
-    let oaiMessages = await contextEngineering({
+    const processed = await contextEngineering({
       agentMemory: options?.agentMemory,
       enableHistoryCount: effectiveEnableHistoryCount,
       existingSystemRolePolicy: 'prepend',
@@ -238,15 +239,20 @@ class ChatService {
       tools: enabledToolIds,
     });
 
-    if (payload.provider === 'minimax') {
-      oaiMessages = await trimMinimaxChatContext(
-        oaiMessages,
-        tools,
-        payload.model,
-        payload.max_tokens,
-        getModelContextWindowTokens(payload.model, 'minimax'),
-      );
-    }
+    const oaiMessages = await finalizeSkillResults(
+      skillContext,
+      processed,
+      payload.provider === 'minimax'
+        ? (messages) =>
+            trimMinimaxChatContext(
+              messages,
+              tools,
+              payload.model,
+              payload.max_tokens,
+              getModelContextWindowTokens(payload.model, 'minimax'),
+            )
+        : undefined,
+    );
 
     if (available.length || requested.length || skillContext.loadCount) {
       void logSkillContextDebug(excludeTopicId, payload.debugToolCache?.generationSpanId, () =>

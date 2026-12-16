@@ -50,7 +50,8 @@ vi.mock('@lobehub/ui', () => {
       return null;
     },
     TextArea: (props: any) => {
-      mocks.instructionsInputProps = props;
+      if (props.maxLength === 1024) mocks.descriptionInputProps = props;
+      else mocks.instructionsInputProps = props;
       return null;
     },
   };
@@ -233,6 +234,35 @@ describe('SkillsManagement registry search', () => {
     expect(appContext.message.warning).toHaveBeenCalledWith('skills.resourcesSkipped');
   });
 
+  it('keeps the selected preview when the previous skill finishes loading late', async () => {
+    const first = {
+      identifier: 'first',
+      name: 'First',
+      description: 'First description',
+      sourceType: 'chat',
+    };
+    const second = {
+      identifier: 'second',
+      name: 'Second',
+      description: 'Second description',
+      sourceType: 'chat',
+    };
+    mocks.installedSkills = [first, second];
+    let finishFirst!: (record: unknown) => void;
+    mocks.getSkill.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishFirst = resolve;
+      }),
+    );
+    mocks.getSkill.mockResolvedValueOnce({ ...second, instructions: 'Second body' });
+    render(<SkillsManagement mobile />);
+    act(() => screen.getByText('First').closest('button')?.click());
+    await act(async () => screen.getByText('Second').closest('button')?.click());
+    await act(async () => finishFirst({ ...first, instructions: 'Late body' }));
+    expect(screen.getByText('Second body')).toBeTruthy();
+    expect(screen.queryByText('Late body')).toBeNull();
+  });
+
   it('hides the internal hash and updates editable skill fields', async () => {
     mocks.installedSkills = [
       {
@@ -250,7 +280,9 @@ describe('SkillsManagement registry search', () => {
     });
     const { container } = render(<SkillsManagement />);
 
-    act(() => screen.getByText('Reviewer').closest('button')?.click());
+    expect(mocks.getSkill).not.toHaveBeenCalled();
+    await act(async () => screen.getByText('Reviewer').closest('button')?.click());
+    expect(screen.getByText('Review every changed line.').tagName).toBe('PRE');
 
     expect(container.textContent).not.toContain(mocks.installedSkills[0].contentHash);
 
@@ -261,6 +293,7 @@ describe('SkillsManagement registry search', () => {
     );
     await act(() => mocks.editModalProps.onOk());
 
+    expect(mocks.getSkill).toHaveBeenCalledTimes(1);
     expect(mocks.getSkill).toHaveBeenCalledWith('reviewer');
     expect(mocks.updateSkill).toHaveBeenCalledWith({
       description: 'Updated review.',

@@ -395,6 +395,23 @@ describe('ChatService', () => {
       });
       expect(messages[2].content).toBe(receipt);
 
+      const repeat = { ...call, id: 'call-2' };
+      messages.push(
+        { ...messages[1], id: 'assistant-2', tools: [repeat] },
+        { ...messages[2], id: 'tool-2', plugin: repeat, tool_call_id: repeat.id },
+      );
+      await continueTurn();
+      const repeated = getChatCompletionSpy.mock.calls[2][0].messages!;
+      expect(repeated.slice(0, continuation.messages?.length)).toEqual(continuation.messages);
+      expect(repeated.at(-1)).toMatchObject({ role: 'tool', tool_call_id: repeat.id });
+      expect(JSON.parse(String(repeated.at(-1)?.content))).toEqual({
+        alreadyLoaded: true,
+        identifier: 'reviewer',
+        status: 'loaded',
+      });
+      expect(skillService.resolveSkills).toHaveBeenLastCalledWith(['reviewer']);
+      messages.splice(3);
+
       // A settings edit between reading the catalog and resolving the body invalidates this load.
       vi.mocked(skillService.resolveSkills).mockResolvedValueOnce([
         {
@@ -406,10 +423,11 @@ describe('ChatService', () => {
         },
       ] as any);
       await continueTurn();
-      const stale = getChatCompletionSpy.mock.calls[2][0].messages!;
+      const stale = getChatCompletionSpy.mock.calls[3][0].messages!;
       expect(reports).toEqual([
         { includedCount: 0, loadCount: 0, loadedCount: 0, selectedCount: 1 },
         { includedCount: 1, loadCount: 1, loadedCount: 1, selectedCount: 1 },
+        { duplicateCount: 1, includedCount: 1, loadCount: 2, loadedCount: 1, selectedCount: 1 },
         { includedCount: 0, loadCount: 1, loadedCount: 0, selectedCount: 1 },
       ]);
       expect(JSON.stringify(stale)).not.toContain('Changed after load');

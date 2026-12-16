@@ -85,13 +85,12 @@ Skills UI is enabled by default. `FEATURE_FLAGS="-skills"` maps to
 This is a presentation gate: it does not delete installed records or rewrite
 legacy assistant skill IDs.
 
-The Skills management page has separate desktop and mobile layouts. Mobile
-Settings includes a feature-gated Skills destination; selecting a list item
-opens its details in a modal instead of retaining the desktop split panel. The
-install dialog defaults to local-file upload and also retains URL installation.
-Both layouts provide an editor for description and Markdown instructions. The
-identifier is read-only, source provenance is preserved, and the content hash
-is internal metadata rather than an end-user detail.
+Settings shows two-line description previews in the skill list. Selecting a
+skill fetches its full record for a read-only Markdown preview in the desktop
+detail pane or mobile modal. The editor opens with the previewed description
+and instructions. A selection or content hash change invalidates the preview.
+The identifier and provenance stay fixed. Install defaults to local-file
+upload and also accepts a URL.
 
 ## Topic selections and model requests
 
@@ -101,9 +100,12 @@ skill store. Both topic creation paths copy the identifiers into
 `skill.toggleTopicSkill`, which locks the owned topic and changes only its skill
 list. The picker serializes writes per account, session and topic. After
 navigation, a successful save updates the original topic in the same account.
-The picker ignores responses after an account switch. Summary writes preserve
-the selection. Threads and group members share the topic selection. The limit
-is 16 distinct skills.
+The picker ignores responses after an account switch. If the topic is absent
+from the local topic list, the picker reads `skill.getTopicSkills` and caches
+the IDs under the session and topic in the account's skill store. The toggle
+response replaces that selection, including an empty list. A late read cannot
+overwrite a newer save. Summary writes preserve the selection. Threads and
+group members share the topic selection. The limit is 16 distinct skills.
 
 Both `src/services/chat/index.ts` and the Graphile payload builder read saved
 topic selections from the server. For unsaved conversations they use the
@@ -120,7 +122,12 @@ Models without tools receive metadata only.
 Storage keeps a compact load result with the skill identifier and content
 hash. For a checked skill loaded since the latest user message, the browser
 and worker verify that hash against the catalog and the resolved record.
-They insert the instructions into the outgoing tool result for that call ID.
+The first matching result carries the instructions. Repeated calls for the
+same version in that turn receive `alreadyLoaded: true`, retaining their tool
+call IDs. If history truncation or tool repair drops the first result, the
+earliest surviving repeat carries the instructions. MiniMax checks its token
+budget again after each restoration.
+
 The system message stays stable across a load. Later user turns retain
 compact approval and rejection results alongside their calls. They omit
 draft arguments, prior instruction bodies, and unchecked identifiers.
@@ -163,14 +170,16 @@ checks a new skill automatically.
 skills. The picker assigns each toggle a `spanId` and sends it only to the
 selection mutation. Compare `skill_selection_save` on the server with
 `skill_selection` in the browser. The browser reads the original topic
-after dispatch, so an off-screen save can report `applied` with
-`visible=false`. Draft selections have no server write until topic creation.
+after dispatch. An off-screen save can report `applied` with `visible=false`.
+When `topicCached=false` the readback uses the skill store. Draft selections
+have no server write until topic creation.
 
-`skill_context` counts loads and approved reloads, matching resolved bodies,
-and matching tool calls retained after context processing. Both browser and
-worker builders emit counts outside the provider payload. `skill_approval`
-correlates a validated proposal with the decision using a fingerprint of its
-hash. Only a successful transaction yields `approved` or `rejected`.
+`skill_context` counts load attempts, distinct resolved bodies and bodies
+retained after context processing. `duplicateCount` counts repeated requests
+for a version that already resolved. Both browser and worker builders emit
+counts outside the provider payload. `skill_approval` correlates a validated
+proposal with the decision using a fingerprint of its hash. Only a successful
+transaction yields `approved` or `rejected`.
 Keep names, descriptions, instruction text, arguments and raw IDs out of
 these records.
 

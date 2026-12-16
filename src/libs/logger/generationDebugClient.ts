@@ -265,6 +265,7 @@ export const logSkillContextDebug = async (
   topicId: string | undefined,
   spanId: string | undefined,
   summarize: () => {
+    duplicateCount?: number;
     includedCount: number;
     loadCount: number;
     loadedCount: number;
@@ -305,9 +306,8 @@ export const startSkillSelectionDebug = (
       | 'account_changed'
       | 'failed'
       | 'applied'
-      | 'missing_topic'
       | 'mismatch',
-    fields?: { checked?: boolean; selectedCount?: number; visible: boolean },
+    fields?: { checked?: boolean; selectedCount?: number; topicCached?: boolean; visible: boolean },
   ) => {
     void hashes
       .then(([sessionHash, topicHash, skillHash]) => {

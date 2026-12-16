@@ -19,6 +19,9 @@ const mocks = vi.hoisted(() => ({
   },
   accountCurrent: true,
   report: vi.fn().mockResolvedValue({ accepted: 1 }),
+  getTopicSkills: vi.fn(async () => [] as { identifier: string }[]),
+  cached: {} as Record<string, string[]>,
+  translate: (key: string) => key,
   toggleSelectedSkill: vi.fn(),
   toggleTopicSkill: vi.fn(async () => ['reviewer', 'summarizer']),
   dispatch: vi.fn(),
@@ -26,13 +29,15 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: mocks.translate }),
 }));
 
 vi.mock('@/libs/trpc/client', () => ({
   lambdaClient: { conversationGeneration: { reportClientDebug: { mutate: mocks.report } } },
 }));
-vi.mock('@/services/skill', () => ({ skillService: { toggleTopicSkill: mocks.toggleTopicSkill } }));
+vi.mock('@/services/skill', () => ({
+  skillService: { getTopicSkills: mocks.getTopicSkills, toggleTopicSkill: mocks.toggleTopicSkill },
+}));
 vi.mock('@/store/accountMutation', () => ({
   captureAccountMutationSnapshot: () => ({ scope: 'user:one' }),
   isAccountMutationCurrent: () => mocks.accountCurrent,
@@ -51,14 +56,21 @@ vi.mock('@/store/skill', async () => {
       { identifier: 'reviewer', name: 'Reviewer' },
       { identifier: 'summarizer', name: 'Summarizer' },
     ],
-    selectedSkillIdsByConversation: {},
+    get selectedSkillIdsByConversation() {
+      return mocks.cached;
+    },
     toggleSelectedSkill: mocks.toggleSelectedSkill,
     useFetchSkills: mocks.useFetchSkills,
   };
 
   return {
     ...(await import('@/store/skill/selectors')),
-    useSkillStore: (selector: (store: typeof state) => unknown) => selector(state),
+    useSkillStore: Object.assign((selector: (store: typeof state) => unknown) => selector(state), {
+      getState: () => state,
+      setState: (update: (store: typeof state) => Partial<typeof state>) => {
+        mocks.cached = update(state).selectedSkillIdsByConversation!;
+      },
+    }),
   };
 });
 
@@ -70,6 +82,7 @@ describe('Skills composer controls', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.accountCurrent = true;
+    mocks.cached = {};
     mocks.chatState.activeId = 'session-1';
     mocks.chatState.activeTopicId = 'topic-1';
     mocks.chatState.topicMaps = {
@@ -179,7 +192,43 @@ describe('Skills composer controls', () => {
     expect(checkbox().checked).toBe(true);
   });
 
-  it.each(['applied', 'mismatch', 'missing_topic', 'account_changed'])(
+  it('restores a missing Inbox topic and keeps the complete server selection after toggling', async () => {
+    mocks.chatState.activeId = 'inbox';
+    mocks.chatState.topicMaps = {};
+    mocks.getTopicSkills.mockResolvedValueOnce([{ identifier: 'reviewer' }]);
+    const { result, rerender } = renderHook(() => useControls());
+    const item = (index: number) => (result.current[0].children as any[])[index].label.props;
+    await waitFor(() => expect(mocks.cached['inbox:topic-1:main']).toEqual(['reviewer']));
+    rerender();
+    expect(item(0).checked).toBe(true);
+    await item(1).onUpdate('summarizer', true);
+    rerender();
+    expect(item(0).checked).toBe(true);
+    expect(item(1).checked).toBe(true);
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+    expect(mocks.chatState.topicMaps).toEqual({});
+  });
+
+  it('keeps a newer empty selection when a missing-topic read arrives late', async () => {
+    let finish!: (rows: { identifier: string }[]) => void;
+    mocks.chatState.topicMaps = {};
+    mocks.getTopicSkills.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    mocks.toggleTopicSkill.mockResolvedValueOnce([]);
+    const { result, rerender } = renderHook(() => useControls());
+    const checkbox = () => (result.current[0].children as any[])[0].label.props;
+    await checkbox().onUpdate('reviewer', false);
+    finish([{ identifier: 'reviewer' }]);
+    await Promise.resolve();
+    rerender();
+    expect(checkbox().checked).toBe(false);
+    expect(mocks.cached['session-1:topic-1:main']).toEqual([]);
+  });
+
+  it.each(['applied', 'mismatch', 'fallback', 'account_changed'])(
     'reports %s from the origin after navigation without sending raw identifiers',
     async (outcome) => {
       window.localStorage.setItem('chathub.generationDebug', '1');
@@ -191,7 +240,7 @@ describe('Skills composer controls', () => {
       const state = mocks.chatState;
       state.activeTopicId = 'topic-2';
       if (outcome === 'account_changed') mocks.accountCurrent = false;
-      if (outcome === 'missing_topic') state.topicMaps['session-1'] = [];
+      if (outcome === 'fallback') state.topicMaps['session-1'] = [];
       if (outcome === 'applied') {
         mocks.dispatch.mockImplementationOnce((action, _, session) => {
           state.topicMaps[session] = topicReducer(state.topicMaps[session], action);
@@ -220,10 +269,20 @@ describe('Skills composer controls', () => {
       );
       expect(end).toMatchObject({
         event: 'skill_selection',
-        fields: { outcome, spanId: start.fields.spanId },
+        fields: {
+          outcome: outcome === 'fallback' ? 'applied' : outcome,
+          spanId: start.fields.spanId,
+        },
       });
       if (outcome === 'applied')
         expect(end.fields).toMatchObject({ checked: true, selectedCount: 2, visible: false });
+      if (outcome === 'fallback')
+        expect(end.fields).toMatchObject({
+          checked: true,
+          topicCached: false,
+          selectedCount: 2,
+          visible: false,
+        });
       if (outcome === 'mismatch')
         expect(end.fields).toMatchObject({ checked: false, selectedCount: 1, visible: false });
       expect(JSON.stringify(events())).not.toMatch(/summarizer|reviewer|session-1|topic-1|topic-2/);
