@@ -41,6 +41,8 @@ import { today } from '@/utils/time';
 import {
   MessagePluginItem,
   chunks,
+  conversationGenerationOperations,
+  conversationGenerationSteps,
   documents,
   embeddings,
   fileChunks,
@@ -63,12 +65,17 @@ import { removeMessageOrder, sortMessagesParentFirst } from '../utils/sortMessag
 
 type MessageWithInternalOrder = DBMessageItem & { messageOrder?: bigint };
 
+interface MessageQueryOptions {
+  postProcessUrl?: (path: string | null, file: { fileType: string }) => Promise<string>;
+}
+
+const MESSAGE_PAGE_SIZE = 1000;
 const MCP_RESULT_RECOVERY_STATE_KEY = 'chathubMcpResultRecovery';
 
 interface MCPResultRecoveryState {
   invocationId: string;
   startedAt?: number;
-  status: 'pending' | 'persisted';
+  status: 'cancelled' | 'pending' | 'persisted';
 }
 
 export class MessageModel {
@@ -80,6 +87,41 @@ export class MessageModel {
     this.db = db;
   }
 
+  // A cancelled worker can leave a pending invocation behind. Resolve the
+  // display state from its durable operation without changing the retry fence.
+  private resolveCancelledMCPInvocations = async (states: unknown[]) => {
+    const pending: MCPResultRecoveryState[] = [];
+    for (const state of states) {
+      const item = (state as Record<string, MCPResultRecoveryState> | null)?.[
+        MCP_RESULT_RECOVERY_STATE_KEY
+      ];
+      if (item?.status === 'pending' && /^mi_[a-f0-9]{64}$/.test(item.invocationId)) {
+        pending.push(item);
+      }
+    }
+    if (!pending.length) return;
+
+    const steps = conversationGenerationSteps;
+    const operations = conversationGenerationOperations;
+    const inputHashes = pending.map((item) => item.invocationId.slice(3));
+    const cancelled = await this.db
+      .select({ inputHash: steps.inputHash })
+      .from(steps)
+      .innerJoin(operations, eq(operations.id, steps.operationId))
+      .where(
+        and(
+          eq(steps.userId, this.userId),
+          eq(operations.userId, this.userId),
+          inArray(steps.inputHash, inputHashes),
+          inArray(operations.status, ['cancelling', 'cancelled']),
+        ),
+      );
+    const ids = new Set(cancelled.map(({ inputHash }) => `mi_${inputHash}`));
+    for (const item of pending) {
+      if (ids.has(item.invocationId)) item.status = 'cancelled';
+    }
+  };
+
   private attachPluginData = async <T extends { id: string; role: string }>(rows: T[]) => {
     const toolIds = rows.filter((row) => row.role === 'tool').map((row) => row.id);
     if (toolIds.length === 0) return rows;
@@ -87,6 +129,7 @@ export class MessageModel {
     const plugins = await this.db.query.messagePlugins.findMany({
       where: inArray(messagePlugins.id, toolIds),
     });
+    await this.resolveCancelledMCPInvocations(plugins.map((plugin) => plugin.state));
     const pluginsById = new Map(plugins.map((plugin) => [plugin.id, plugin]));
 
     return rows.map((row) => {
@@ -108,19 +151,32 @@ export class MessageModel {
   };
 
   // **************** Query *************** //
-  query = async (
+  query = async (params: QueryMessageParams = {}, options: MessageQueryOptions = {}) => {
+    if (params.current !== undefined || params.pageSize !== undefined) {
+      return this.queryPage(params, options);
+    }
+
+    // Chat refresh and generation both need the full transcript, including
+    // tool results and the current prompt when they straddle a page boundary.
+    const rows: UIChatMessage[] = [];
+    for (let current = 0; ; current++) {
+      const page = await this.queryPage({ ...params, current }, options);
+      rows.push(...page);
+      if (page.length < MESSAGE_PAGE_SIZE) return rows;
+    }
+  };
+
+  private queryPage = async (
     {
       current = 0,
-      pageSize = 1000,
+      pageSize = MESSAGE_PAGE_SIZE,
       sessionId,
       topicId,
       groupId,
       omitSessionFilter,
       order = 'asc',
-    }: QueryMessageParams = {},
-    options: {
-      postProcessUrl?: (path: string | null, file: { fileType: string }) => Promise<string>;
-    } = {},
+    }: QueryMessageParams,
+    options: MessageQueryOptions,
   ) => {
     const offset = current * pageSize;
     const createdAtOrder = order === 'desc' ? desc(messages.createdAt) : asc(messages.createdAt);
@@ -197,6 +253,8 @@ export class MessageModel {
     const messageIds = result.map((message) => message.id as string);
 
     if (messageIds.length === 0) return [];
+
+    await this.resolveCancelledMCPInvocations(result.map((row) => row.pluginState));
 
     // 2. get relative files
     const rawRelatedFileList = await this.db
@@ -774,9 +832,7 @@ export class MessageModel {
    */
   createNewMessage = async (
     params: CreateMessageParams,
-    options: {
-      postProcessUrl?: (path: string | null, file: { fileType: string }) => Promise<string>;
-    } = {},
+    options: MessageQueryOptions = {},
   ): Promise<CreateMessageResult> => {
     // 1. Create the message (reuse existing create method)
     const item = await this.create(params);
@@ -785,9 +841,7 @@ export class MessageModel {
     // query() method internally applies groupAssistantMessages transformation
     const messages = await this.query(
       {
-        current: 0,
         groupId: params.groupId,
-        pageSize: 9999,
         sessionId: params.sessionId,
         topicId: params.topicId, // Get all messages
       },

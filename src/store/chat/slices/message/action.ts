@@ -1079,8 +1079,7 @@ export const chatMessage: StateCreator<
       // `update` into the in-memory map, and for a background conversation a
       // refresh won't overwrite it) and check whether this update actually
       // landed. The read MUST be scoped by id only: a conversation-list query
-      // silently misses group messages (its groupId filter defaults to NULL)
-      // and anything past its 1,000-row oldest-first page.
+      // silently misses group messages (its groupId filter defaults to NULL).
       const verifyFinalizationLanded = async (): Promise<boolean> => {
         try {
           // suppress the global 401-login / fetch-error UI (the dedicated

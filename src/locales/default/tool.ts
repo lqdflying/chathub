@@ -124,6 +124,7 @@ export default {
     viewMoreResults: '查看更多 {{results}} 个结果',
   },
   serverTool: {
+    cancelled: '已取消',
     failed: '失败。',
     running: '处理中...',
     success: '已成功完成。',

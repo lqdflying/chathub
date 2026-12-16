@@ -75,7 +75,7 @@ describe('messageRouter', () => {
 
   it('getMessageById procedure reads a single message scoped by id via the user-scoped model', async () => {
     // a GROUP message (non-null groupId): findById must return it — unlike
-    // query(), which filters groupId to NULL and pages at 1,000 rows
+    // query(), which filters groupId to NULL by default
     const groupMessage = {
       content: 'final content',
       groupId: 'group-1',

@@ -127,6 +127,16 @@ describe('sanitizeServerToolMessageForClient', () => {
     expect(result.pluginState).toEqual({ success: true });
   });
 
+  it('exposes only the cancellation outcome for an aborted MCP call', () => {
+    const cancelled = sanitizeServerToolMessageForClient(
+      toolMessage({
+        content: '',
+        pluginState: { chathubMcpResultRecovery: { invocationId: 'private', status: 'cancelled' } },
+      }),
+    );
+    expect(cancelled.pluginState).toEqual({ cancelled: true, success: false });
+  });
+
   it('keeps an empty pending MCP row pending without exposing recovery state', () => {
     const pending = toolMessage({
       content: '',

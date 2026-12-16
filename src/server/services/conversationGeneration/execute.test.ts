@@ -1047,6 +1047,21 @@ describe('executeConversationGeneration chat resume', () => {
     ...overrides,
   });
 
+  it('rejects a chat missing its saved user message before calling the model', async () => {
+    const row = buildOperation({ userMessageId: 'missing-user' });
+    vi.mocked(consumeProtocolResponse).mockResolvedValue({ content: 'answer to an older prompt' });
+    await runOperation(row);
+
+    expect(runtimeMocks.chat).not.toHaveBeenCalled();
+    expect(modelMocks.markForRetry).not.toHaveBeenCalled();
+    expect(modelMocks.finalizeActive).toHaveBeenCalledWith(
+      row.id,
+      'failed',
+      expect.objectContaining({ message: expect.stringContaining('user message') }),
+      expect.anything(),
+    );
+  });
+
   it('aborts an in-flight image retry when its operation is cancelled', async () => {
     vi.useFakeTimers();
     const row = buildOperation({

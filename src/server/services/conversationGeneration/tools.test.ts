@@ -477,6 +477,33 @@ describe('executeConversationToolStep', () => {
     expect(trx.update).not.toHaveBeenCalled();
   });
 
+  it('skips the upstream call when Stop arrives during MCP registration', async () => {
+    const controller = new AbortController();
+    pluginMocks.findById.mockResolvedValue({
+      customParams: { mcp: { type: 'http', url: 'https://mcp.example.test' } },
+    });
+    messageMocks.beginMCPResultInvocation.mockImplementationOnce(async () => {
+      controller.abort('cancelled');
+      return true;
+    });
+    mcpMocks.callTool.mockResolvedValue({ data: 'unwanted result', error: null });
+
+    await expect(
+      executeConversationToolStep({
+        assistantMessage,
+        attempt: 1,
+        config: operationConfig,
+        db: {} as any,
+        operationId: 'operation-1',
+        payload: payload(),
+        signal: controller.signal,
+        userId: 'user-1',
+      }),
+    ).rejects.toBe('cancelled');
+    expect(mcpMocks.callTool).not.toHaveBeenCalled();
+    expect(messageMocks.persistMCPResult).not.toHaveBeenCalled();
+  });
+
   it('persists MCP failures as replayable tool results', async () => {
     pluginMocks.findById.mockResolvedValue({
       customParams: { mcp: { type: 'http', url: 'https://mcp.example.test' } },

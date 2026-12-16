@@ -569,6 +569,7 @@ export const invokeConversationTool = async ({
       url: mcp.url,
     };
     try {
+      signal?.throwIfAborted();
       const { data, error } = await mcpService.callTool(
         params,
         payload.apiName,
@@ -593,9 +594,8 @@ export const invokeConversationTool = async ({
         success: !error,
       };
     } catch (error) {
-      // Caller aborted (stop / heartbeat lost): do not persist a bogus tool
-      // error — operation teardown owns the outcome and the 90s stale-pending
-      // recovery reclaims the invocation row.
+      // A stopped operation resolves pending calls as cancelled on read.
+      // Heartbeat loss must leave the invocation recoverable by the next attempt.
       if (signal?.aborted) throw error;
       const normalized = toToolError(error);
       const content = JSON.stringify({ error: normalized.message, type: normalized.type });

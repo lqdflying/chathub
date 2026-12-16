@@ -28,6 +28,9 @@ export const sanitizeServerToolMessageForClient = (message: UIChatMessage): UICh
     pluginState: undefined,
   };
   if (message.metadata?.chatImage || isPendingServerToolMessage(message)) return sanitized;
+  if (message.pluginState?.chathubMcpResultRecovery?.status === 'cancelled') {
+    return { ...sanitized, pluginState: { cancelled: true, success: false } };
+  }
 
   const success = getServerToolSuccess(message);
   const skillResult =

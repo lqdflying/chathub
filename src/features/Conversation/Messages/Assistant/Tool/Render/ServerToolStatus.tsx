@@ -5,11 +5,12 @@ import { useTranslation } from 'react-i18next';
 import { Flexbox } from 'react-layout-kit';
 
 interface ServerToolStatusProps {
+  cancelled?: boolean;
   loading?: boolean;
   success?: boolean;
 }
 
-const ServerToolStatus = memo<ServerToolStatusProps>(({ loading, success }) => {
+const ServerToolStatus = memo<ServerToolStatusProps>(({ cancelled, loading, success }) => {
   const { t } = useTranslation('tool');
 
   if (loading) {
@@ -33,7 +34,7 @@ const ServerToolStatus = memo<ServerToolStatusProps>(({ loading, success }) => {
         size={14}
       />
       <Typography.Text style={{ fontSize: 12 }} type={'secondary'}>
-        {t(success ? 'serverTool.success' : 'serverTool.failed')}
+        {t(cancelled ? 'serverTool.cancelled' : success ? 'serverTool.success' : 'serverTool.failed')}
       </Typography.Text>
     </Flexbox>
   );

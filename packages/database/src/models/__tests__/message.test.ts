@@ -32,6 +32,7 @@ import {
   users,
 } from '../../schemas';
 import { LobeChatDatabase } from '../../type';
+import { ConversationGenerationModel } from '../conversationGeneration';
 import { MessageModel } from '../message';
 import { codeEmbedding } from './fixtures/embedding';
 
@@ -129,6 +130,30 @@ describe('MessageModel', () => {
       const result2 = await messageModel.query({ current: 1, pageSize: 1 });
       expect(result2).toHaveLength(1);
       expect(result2[0].id).toBe('2');
+    });
+
+    it('loads the entire topic for chat and generation while respecting explicit pages', async () => {
+      const topicId = 'long-topic';
+      await serverDB.insert(topics).values({ id: topicId, sessionId: '1', userId });
+      const rows = Array.from({ length: 1002 }, (_, index) => ({
+        content: String(index),
+        createdAt: new Date('2024-01-01'),
+        id: `row-${index}`,
+        role: index === 1000 ? 'user' : 'assistant',
+        sessionId: '1',
+        topicId,
+        userId,
+      }));
+      await serverDB.insert(messages).values(rows);
+
+      const chat = await messageModel.query({ sessionId: '1', topicId });
+      const worker = await messageModel.query({ omitSessionFilter: true, topicId });
+      const ids = rows.map((row) => row.id);
+      expect(chat.map((row) => row.id)).toEqual(ids);
+      expect(worker.map((row) => row.id)).toEqual(ids);
+      expect(await messageModel.query({ current: 0, sessionId: '1', topicId })).toHaveLength(1000);
+      const next = await messageModel.query({ current: 1, sessionId: '1', topicId });
+      expect(next.map((row) => row.id)).toEqual(ids.slice(1000));
     });
 
     it('should preserve tied timestamp order across repeated paginated reads', async () => {
@@ -1759,6 +1784,40 @@ describe('MessageModel', () => {
         toolCallId: 'tool-call-id',
         userId,
       });
+    });
+
+    it('resolves a pending MCP call on reload only when its own generation was cancelled', async () => {
+      const generation = new ConversationGenerationModel(serverDB, userId);
+      const operation = await generation.create({
+        config: { model: 'test', provider: 'test' },
+        kind: 'chat',
+        lane: 'chat',
+      });
+      const inputHash = 'a'.repeat(64);
+      await generation.claimForProcessing(operation.id);
+      await generation.claimStep({
+        attempt: 1,
+        inputHash,
+        kind: 'tool:notion:fetch',
+        operationId: operation.id,
+      });
+      const invocationId = `mi_${inputHash}`;
+      await messageModel.beginMCPResultInvocation('mcp-tool-message', invocationId);
+      const reload = async () => (await new MessageModel(serverDB, userId).query())[0].pluginState;
+      expect((await reload()).chathubMcpResultRecovery.status).toBe('pending');
+
+      await generation.requestCancel(operation.id);
+      expect((await reload()).chathubMcpResultRecovery.status).toBe('cancelled');
+      await generation.finalizeActive(operation.id, 'cancelled');
+      expect((await reload()).chathubMcpResultRecovery.status).toBe('cancelled');
+      expect(await messageModel.findById('mcp-tool-message')).toMatchObject({
+        pluginState: { chathubMcpResultRecovery: { status: 'cancelled' } },
+      });
+
+      await messageModel.persistMCPResult('mcp-tool-message', invocationId, 'ok', null);
+      expect((await reload()).chathubMcpResultRecovery.status).toBe('persisted');
+      await messageModel.beginMCPResultInvocation('mcp-tool-message', `mi_${'b'.repeat(64)}`);
+      expect((await reload()).chathubMcpResultRecovery.status).toBe('pending');
     });
 
     it('persists and recovers only the matching invocation result', async () => {

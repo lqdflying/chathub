@@ -43,6 +43,7 @@ import {
 } from '@/store/chat/utils/deferredBrowserGeneration';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { useUserStore } from '@/store/user';
+import { isPendingServerToolMessage } from '@/tools/serverToolStatus';
 import { setNamespace } from '@/utils/storeDebug';
 
 import type { ServerGenerationOperation } from '../../topic/initialState';
@@ -976,11 +977,19 @@ export const conversationGeneration: StateCreator<
     return operation;
   },
 
-  stopDurableConversationGeneration: (options) =>
-    get().cancelActiveDurableOpsInScope({
+  stopDurableConversationGeneration: async (options) => {
+    const { activeId, activeTopicId } = get();
+    await get().cancelActiveDurableOpsInScope({
       ...options,
       kind: options?.kind ?? ConversationGenerationChatFamilyKinds,
-    }),
+    });
+
+    // Stop detaches before the final event can refresh a pending tool card.
+    const state = get();
+    if (state.activeId !== activeId || state.activeTopicId !== activeTopicId) return;
+    const visible = state.messagesMap[conversationKeyFor(activeId, activeTopicId)];
+    if (visible?.some(isPendingServerToolMessage)) await state.refreshMessages();
+  },
 
   syncActiveConversationGenerations: async (input) => {
     const syncGeneration = ++conversationGenerationSyncGeneration;

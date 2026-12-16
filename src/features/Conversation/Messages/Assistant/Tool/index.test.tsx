@@ -53,6 +53,7 @@ vi.mock('react-i18next', () => ({
     t: (key: string) => {
       if (key === 'serverTool.success') return 'Completed successfully.';
       if (key === 'serverTool.running') return 'Processing...';
+      if (key === 'serverTool.cancelled') return 'Cancelled';
       return 'Failed.';
     },
   }),
@@ -114,6 +115,19 @@ describe('AssistantTool', () => {
     render(<Tool {...base} apiName="create_skill" identifier="lobe-skill-loader" />);
     expect(screen.getByTestId('proposal').textContent).toBe('{"status":"pending"}');
     expect(screen.queryByText('Completed successfully.')).toBeNull();
+  });
+
+  it('shows a cancelled MCP call without a spinner after reload', () => {
+    storeMocks.message = {
+      content: '',
+      metadata: { serverExecuted: true },
+      plugin: { identifier: 'mcp__notion' },
+      pluginState: { cancelled: true, success: false },
+      role: 'tool',
+    };
+    render(<Tool {...base} identifier="mcp__notion" type="mcp" />);
+    expect(screen.getByText('Cancelled')).toBeTruthy();
+    expect(screen.queryByText('Processing...')).toBeNull();
   });
 
   it('shows only a processing line for pending server tools', () => {

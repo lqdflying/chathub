@@ -133,6 +133,13 @@ Lanes still use the public inbox id (`session:{sessionId|inbox}`).
 `topicId` is present it sets `omitSessionFilter` so already-persisted
 `'inbox'` operation rows still load the transcript.
 
+`MessageModel.query` reads the full conversation in chronological batches of
+1,000 rows unless the caller explicitly supplies `current` or `pageSize`.
+Chat refresh, send, tool continuation and compaction all need the rows after
+the first batch. Thread selection and context compaction operate on the
+assembled history. If a chat or regenerate operation names a user message
+missing from the selected thread, the worker fails before calling the model.
+
 Main-conversation `threadId` / `topicId` are often JSON `null` from the client
 (`activeThreadId` is `string | null`). Enqueue, send, and create-assistant
 schemas accept `.nullish()` and **transform `null` to `undefined`** so handlers
@@ -454,6 +461,13 @@ reports completion (including thrown failures) to tool diagnostics with
 `runtimeType: 'mcp'`. `createConversationRuntimeChatOptions` receives resolved
 `runtimePayload.runtimeProvider` (not the raw gateway id) so `DEBUG_*_CACHE`
 diagnostics match the SDK family the worker actually calls.
+
+When a worker aborts an HTTP MCP call, its result can remain pending. On
+read, `MessageModel` matches the invocation ID (`mi_` plus the step input
+hash) to the user's operation. Only `cancelling` and `cancelled` operations
+give pending calls a cancelled display status. This also covers older rows.
+The recovery record stays intact so a retry after heartbeat loss can still
+recover a result. Stop refreshes visible pending tool cards after detaching.
 
 The worker currently supports builtin web browsing, the Sandbox (`lobe-sandbox`, formerly Code Interpreter, on OpenSandbox), fixed Memory, [skill loading and proposals](../integrations/skills.md), HTTP MCP, the chat Image tool (`lobe-image-designer`), and prompt-only builtins with an empty `api` (Artifacts / `lobe-artifacts`). Enabling the Sandbox does not block enqueue. If the model calls any Sandbox API, the worker runs `invokeSandboxTool` and continues (`shouldContinue: true`) even when OpenSandbox is unset (`not configured`) or the command fails. A stop or lost heartbeat aborts the call and interrupts the running command. Image generation uses write-first `async_tasks` with deterministic ids; the worker owns provider execution, file persistence, cancellation, and model continuation. Non-HTTP MCP and unknown plugin runtimes remain capability-gated before durable enqueue, so the existing browser runtime handles the whole conversation rather than receiving a fake server success. The browser plans pre-send compaction **before durable enqueue**. For a prefix with hidden
 tool results, the [server summarizes the stored rows](context-engineering.md#topic-compaction-and-watermarks).

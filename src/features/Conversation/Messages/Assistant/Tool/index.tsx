@@ -97,7 +97,10 @@ const Tool = memo<InspectorProps>(
       const status = isPendingServerToolMessage(toolMessage) ? (
         <ServerToolStatus loading />
       ) : (
-        <ServerToolStatus success={getServerToolSuccess(toolMessage)} />
+        <ServerToolStatus
+          cancelled={toolMessage.pluginState?.cancelled === true}
+          success={getServerToolSuccess(toolMessage)}
+        />
       );
 
       return (

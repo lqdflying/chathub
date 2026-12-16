@@ -403,6 +403,13 @@ export class TitleTranscriptEmptyError extends Error {
   }
 }
 
+class MissingUserMessageError extends Error {
+  constructor() {
+    super('The current user message is missing from the conversation history.');
+    this.name = 'MissingUserMessageError';
+  }
+}
+
 /**
  * The summarizer returned no visible text. Retrying the same 400-token
  * thinking-model request will not produce a summary; fail the compaction job
@@ -611,6 +618,7 @@ export const executeConversationGeneration = async ({
     }
 
     if (
+      error instanceof MissingUserMessageError ||
       error instanceof EmptyCompactionSummaryError ||
       error instanceof CompactionSummarizerTimeoutError ||
       isContextLengthOverflowError(error)
@@ -917,6 +925,9 @@ const loadScopedMessages = async (
     messages,
     operation.threadId,
   );
+  const parentUser = operation.userMessageId
+    ? scoped.find((message) => message.id === operation.userMessageId && message.role === 'user')
+    : undefined;
   logGenerationDebugSafe('execute_transcript_loaded', {
     hasTopicId: Boolean(params.topicId),
     kind: operation.kind,
@@ -926,16 +937,17 @@ const loadScopedMessages = async (
     })(),
     omitSessionFilter,
     operationHash: hashGenerationDebugValue(operation.id),
-    parentUserHash: (() => {
-      if (!operation.userMessageId) return undefined;
-      const parentUser = scoped.find(
-        (message) => message.id === operation.userMessageId && message.role === 'user',
-      );
-      return parentUser ? hashMessageContentForDebug(parentUser.content) : undefined;
-    })(),
+    parentUserHash: parentUser ? hashMessageContentForDebug(parentUser.content) : undefined,
     persistedSessionNull: persistedSessionId === undefined,
     transcriptCount: scoped.length,
   });
+  if (
+    (operation.kind === 'chat' || operation.kind === 'regenerate') &&
+    operation.userMessageId &&
+    !parentUser
+  ) {
+    throw new MissingUserMessageError();
+  }
   return scoped;
 };
 

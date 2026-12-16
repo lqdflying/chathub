@@ -123,6 +123,7 @@
     "viewMoreResults": "View {{results}} more results"
   },
   "serverTool": {
+    "cancelled": "Cancelled",
     "failed": "Failed.",
     "running": "Processing...",
     "success": "Completed successfully."

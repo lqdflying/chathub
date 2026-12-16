@@ -618,6 +618,18 @@ describe('conversationGeneration store actions', () => {
     ).toBeUndefined();
   });
 
+  it('refreshes a pending server tool on Stop even when the terminal event is detached', async () => {
+    const key = messageMapKey(TEST_IDS.SESSION_ID, TEST_IDS.TOPIC_ID);
+    const tool = createMockMessage({ content: '', metadata: { serverExecuted: true }, role: 'tool' });
+    act(() => useChatStore.setState({ messagesMap: { [key]: [tool] } }));
+
+    await act(async () => {
+      await useChatStore.getState().stopDurableConversationGeneration();
+    });
+
+    expect(useChatStore.getState().refreshMessages).toHaveBeenCalledTimes(1);
+  });
+
   it('sends cancel only for operations in the active conversation', async () => {
     const cancel = vi.spyOn(conversationGenerationService, 'cancel').mockResolvedValue({} as any);
     const { result } = renderHook(() => useChatStore());
