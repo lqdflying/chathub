@@ -49,9 +49,7 @@ const TokenView = memo<TokenTagProps>(({ conversationSource = 'main' }) => {
   );
 
   const canManualCompact = useAgentStore(
-    (s) =>
-      agentChatConfigSelectors.enableHistoryCount(s) &&
-      !!agentChatConfigSelectors.currentChatConfig(s).enableCompressHistory,
+    (s) => !!agentChatConfigSelectors.currentChatConfig(s).enableCompressHistory,
   );
   const isRegularTopic = useChatStore(
     (s) =>

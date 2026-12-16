@@ -1046,6 +1046,47 @@ describe('generateAIChatV2 actions', () => {
         );
       });
 
+      it('sends a manual summary and its cursor with unlimited history', async () => {
+        vi.mocked(isClientDurableConversationGenerationEnabled).mockReturnValue(true);
+        vi.spyOn(aiProviderSelectors, 'isProviderFetchOnClient').mockReturnValue(() => false);
+        const chatConfig = {
+          enableCompressHistory: true,
+          enableHistoryCount: false,
+          enableTokenThresholdAutoCompact: false,
+        };
+        setupMockSelectors({ agentConfig: { chatConfig }, chatConfig });
+        vi.spyOn(agentChatConfigSelectors, 'enableHistoryCount').mockReturnValue(false);
+        useChatStore.setState({
+          topicMaps: {
+            [TEST_IDS.SESSION_ID]: [
+              {
+                createdAt: 1,
+                historySummary: 'manual summary',
+                id: TEST_IDS.TOPIC_ID,
+                metadata: { historySummaryLastMessageId: 'a2' },
+                title: 'Topic',
+                updatedAt: 1,
+              },
+            ],
+          },
+        });
+        (aiChatService.sendMessageInServer as Mock).mockResolvedValueOnce({
+          assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
+          messages: [],
+          operationId: 'cgo_unlimited',
+          topicId: TEST_IDS.TOPIC_ID,
+          topics: [],
+          userMessageId: TEST_IDS.USER_MESSAGE_ID,
+        });
+
+        await useChatStore.getState().sendMessageInServer({ message: TEST_CONTENT.USER_MESSAGE });
+        const sent = vi.mocked(aiChatService.sendMessageInServer).mock.calls[0][0];
+        expect(sent.generation?.config).toMatchObject({
+          historySummary: 'manual summary',
+          historySummaryLastMessageId: 'a2',
+        });
+      });
+
       it('compacts settled overflow before durable enqueue and ships the new summary cursor', async () => {
         vi.mocked(isClientDurableConversationGenerationEnabled).mockReturnValue(true);
         vi.spyOn(aiProviderSelectors, 'isProviderFetchOnClient').mockImplementation(
@@ -2908,7 +2949,6 @@ describe('generateAIChatV2 actions', () => {
       const overhead = await computeFixedContextOverheadInput({
         agentConfig: runtime.agentConfig,
         chatState: useChatStore.getState(),
-        enableHistoryCount: runtime.enableHistoryCount,
         isGroupSession: false,
         sessionId: TEST_IDS.SESSION_ID,
         skipSkills: true,

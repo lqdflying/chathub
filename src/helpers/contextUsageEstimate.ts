@@ -179,14 +179,9 @@ export const getHistoryWindowDiagnostics = ({
     pendingInput,
     pendingHasFiles,
   );
-  const afterCursor = getMessagesAfterHistorySummaryCursor(
-    nextRequestMessages,
-    enableCompressHistory && enableHistoryCount ? cursorId : undefined,
-  );
-  const persistedAfterCursor = getMessagesAfterHistorySummaryCursor(
-    messages,
-    enableCompressHistory && enableHistoryCount ? cursorId : undefined,
-  );
+  const summaryCursor = enableCompressHistory ? cursorId : undefined;
+  const afterCursor = getMessagesAfterHistorySummaryCursor(nextRequestMessages, summaryCursor);
+  const persistedAfterCursor = getMessagesAfterHistorySummaryCursor(messages, summaryCursor);
   const excludedByCursor = Math.max(0, topicMessageCount - persistedAfterCursor.length);
 
   const effective = resolveEffectiveHistoryWindow({

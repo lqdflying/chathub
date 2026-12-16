@@ -103,7 +103,6 @@ const AgentChat = memo(() => {
       },
       {
         children: <Switch />,
-        hidden: !config.enableHistoryCount,
         label: t('settingChat.enableCompressHistory.title'),
         layout: 'horizontal',
         minWidth: undefined,

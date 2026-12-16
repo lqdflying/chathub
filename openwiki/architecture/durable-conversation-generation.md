@@ -231,6 +231,11 @@ A leftover attached job is reconciled by `getOperation`. Confirmed
 lookup failure keeps the attachment so later snapshot/`done` frames still
 apply.
 
+During a tool loop, one operation can advance through several assistant messages.
+If a reconnect misses the snapshot that changed the assistant, `listActive` can
+return a new assistant ID for the same operation. `attachConversationGeneration`
+removes the previous ID from `chatLoadingIds` so completion clears the spinner.
+
 Overlapping `syncActive` calls do not share a `listActive` snapshot. Each
 call increments a generation; after the request returns, an older snapshot
 is discarded if a newer sync has started. That stops a delayed initial

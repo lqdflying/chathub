@@ -1863,9 +1863,17 @@ describe('chatMessage actions', () => {
       return { messages, streamSpy };
     };
 
-    it('uses the rolling summary and post-cursor messages for a regular topic', async () => {
+    it('uses the rolling summary and post-cursor messages with unlimited history', async () => {
       const { result } = renderHook(() => useChatStore());
       const { messages, streamSpy } = setupCompactedTopic();
+      vi.spyOn(agentSelectors, 'getAgentConfigById').mockReturnValue(
+        () =>
+          ({
+            chatConfig: { enableCompressHistory: true, enableHistoryCount: false },
+            model: 'gpt-4o-mini',
+            params: {},
+          }) as any,
+      );
 
       await act(async () => {
         await result.current.internal_fetchAIChatMessage({

@@ -51,7 +51,6 @@ describe('resolveConversationAgentRuntime', () => {
     expect(runtime.agentConfig.provider).toBe('moonshot');
     expect(runtime.systemRole).toBe('agent A system');
     expect(runtime.chatConfig.enableHistoryCount).toBe(true);
-    expect(runtime.enableHistoryCount).toBe(true);
     expect(runtime.isGroupSession).toBe(false);
     expect(runtime.enabledKnowledge).toEqual([
       { id: 'kb-a', name: 'A KB', type: 'knowledgeBase' },

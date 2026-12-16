@@ -55,7 +55,13 @@ describe('ContextAutoCompactWatcher', () => {
     vi.restoreAllMocks();
   });
 
-  it('emits watcher_armed only when it schedules a token-threshold attempt', async () => {
+  it('arms token compaction above the threshold with unlimited history', async () => {
+    vi.mocked(agentChatConfigSelectors.enableHistoryCount).mockReturnValue(false);
+    vi.mocked(agentChatConfigSelectors.currentChatConfig).mockReturnValue({
+      enableCompressHistory: true,
+      enableHistoryCount: false,
+      enableTokenThresholdAutoCompact: true,
+    });
     const armed = vi
       .spyOn(compactionDebugClient, 'logCompactionWatcherArmed')
       .mockResolvedValue(undefined);

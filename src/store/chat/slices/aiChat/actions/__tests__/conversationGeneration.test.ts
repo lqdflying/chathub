@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as generationDebugClient from '@/libs/logger/generationDebugClient';
 import { conversationGenerationService } from '@/services/conversationGeneration';
+import { chatSelectors } from '@/store/chat/selectors';
 import { deferredBrowserGenerationLaneKey } from '@/store/chat/utils/deferredBrowserGeneration';
 import { discardInFlightGenerationEvents } from '@/store/chat/utils/inFlightGenerationEventBuffer';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
@@ -13,7 +14,7 @@ import { useChatStore } from '../../../../store';
 import {
   shouldPersistConversationGenerationCursor,
 } from '../conversationGeneration';
-import { TEST_IDS, createMockStoreState } from './fixtures';
+import { TEST_IDS, createMockMessage, createMockStoreState } from './fixtures';
 import { resetTestEnvironment } from './helpers';
 
 vi.mock('zustand/traditional', async (importOriginal) => await importOriginal());
@@ -95,6 +96,42 @@ describe('conversationGeneration store actions', () => {
     ).toBe('assistant-2');
     expect(useChatStore.getState().chatLoadingIds).toEqual(['assistant-2']);
     expect(useChatStore.getState().refreshMessages).toHaveBeenCalled();
+  });
+
+  it('clears the previous tool step when visibility sync discovers a new assistant', async () => {
+    const key = messageMapKey(TEST_IDS.SESSION_ID, TEST_IDS.TOPIC_ID);
+    useChatStore.setState({
+      messagesMap: {
+        [key]: [
+          createMockMessage({ id: 'step-1', role: 'assistant' }),
+          createMockMessage({ id: 'step-2', role: 'assistant' }),
+        ],
+      },
+    });
+    const operation = {
+      id: 'cgo_tool_steps',
+      kind: 'chat',
+      lane: 'lane-main',
+      sessionId: TEST_IDS.SESSION_ID,
+      status: 'processing',
+      topicId: TEST_IDS.TOPIC_ID,
+    };
+    vi.mocked(conversationGenerationService.listActive)
+      .mockResolvedValueOnce([{ ...operation, assistantMessageId: 'step-1', revision: 1 }] as any)
+      .mockResolvedValueOnce([{ ...operation, assistantMessageId: 'step-2', revision: 4 }] as any);
+    vi.spyOn(conversationGenerationService, 'getOperation').mockResolvedValue({
+      ...operation,
+      status: 'succeeded',
+    } as any);
+    const sync = useChatStore.getState().syncActiveConversationGenerations;
+    await sync({ reason: 'visibility' });
+    expect(useChatStore.getState().chatLoadingIds).toEqual(['step-1']);
+    await sync({ reason: 'visibility' });
+    expect(chatSelectors.isAIGenerating(useChatStore.getState())).toBe(true);
+    expect(useChatStore.getState().chatLoadingIds).toContain('step-2');
+    await sync({ reason: 'visibility' });
+    expect(chatSelectors.isAIGenerating(useChatStore.getState())).toBe(false);
+    expect(useChatStore.getState().chatLoadingIds).toEqual([]);
   });
 
   it('persists planning phase from snapshot and status events', () => {

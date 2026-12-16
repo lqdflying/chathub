@@ -144,7 +144,6 @@ const mainAIChatsWithHistoryConfig = (s: ChatStoreState): UIChatMessage[] => {
     s.activeSessionType === 'group' ||
     !!s.activeThreadId ||
     !!s.portalThreadId ||
-    !enableHistoryCount ||
     !enableCompressHistory
       ? undefined
       : s.topicMaps[s.activeId]?.find(({ id }) => id === s.activeTopicId)?.metadata

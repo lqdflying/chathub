@@ -54,7 +54,6 @@ export const captureAnchorDispatchEvidence = async ({
     const overhead = await computeFixedContextOverheadInput({
       agentConfig,
       chatState,
-      enableHistoryCount,
       isGroupSession,
       sessionId,
       // Never call skill tRPC from the send path — a hung/unmocked resolve
@@ -71,7 +70,6 @@ export const captureAnchorDispatchEvidence = async ({
     return {
       cursorId: requestAppliesHistoryCompaction({
         enableCompressHistory: chatConfig.enableCompressHistory,
-        enableHistoryCount,
         isGroupSession,
         threadId,
       })

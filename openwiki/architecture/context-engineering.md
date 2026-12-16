@@ -172,6 +172,11 @@ A notable implementation detail in the current code is proxy image URL resolutio
 
 ## Topic compaction and watermarks
 
+For regular topics, `enableCompressHistory` controls manual compaction and use of the stored
+summary and cursor. Token-based compaction also requires `enableTokenThresholdAutoCompact`.
+Only count-based compaction and message truncation require `enableHistoryCount`. With the
+limit off, both request paths and their token estimates include all rows after the cursor.
+
 Topic compaction is incremental. Raw messages remain in storage; the topic metadata field
 `historySummaryLastMessageId` records the last complete turn represented by `historySummary`.
 Request construction removes messages through that cursor before applying the **effective** history
@@ -344,10 +349,8 @@ completion at the context ceiling) despite the gates above, the shared classifie
 provider overflow signatures (`context_length_exceeded`, `maximum context length`,
 `prompt is too long`, MiniMax `2013`, and similar message/body patterns). Both lanes then force
 one compaction and re-dispatch the send **once** per send. This emergency recovery deliberately
-overrides the History Count / History Compress switches in both lanes (D1): those switches govern
-routine scheduled/manual compaction, not rescuing a send the provider already rejected — the
-browser lanes pass `allowWhenCompactionDisabled` to the manual compaction action, and the worker
-lane never consulted the switches. The browser lanes
+overrides disabled summarization in both lanes. The browser passes `allowWhenCompactionDisabled`
+to the manual compaction action. The worker runs recovery independently of the settings. The browser lanes
 (`internal_coreProcessMessage`, V2 `internal_execAgentRuntime`) run the manual compaction action
 with a dedicated abort controller (forcing the inline, batch-capped path even when durable
 generation is on), remove the failed assistant row (V1) or clear its error (V2), and retry with

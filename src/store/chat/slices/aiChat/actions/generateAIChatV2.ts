@@ -291,10 +291,10 @@ export const generateAIChatV2: StateCreator<
         !!chatConfig.enableAutoCreateTopic &&
         messages.length + 2 >= autoCreateThreshold);
     const compactionEligible =
-      activeSessionType !== 'group' &&
-      !activeThreadId &&
-      !!chatConfig.enableHistoryCount &&
-      !!chatConfig.enableCompressHistory;
+      activeSessionType !== 'group' && !activeThreadId && !!chatConfig.enableCompressHistory;
+    const autoCompactionEnabled =
+      compactionEligible &&
+      (chatConfig.enableHistoryCount || chatConfig.enableTokenThresholdAutoCompact);
     let sendTopicId = activeTopicId ?? null;
     let createNewTopicOnSend = shouldCreateNewTopic;
     let forceGeneratedTopicTitle = false;
@@ -389,7 +389,7 @@ export const generateAIChatV2: StateCreator<
       );
     };
 
-    if (shouldCreateNewTopic && compactionEligible && messages.length > 0) {
+    if (shouldCreateNewTopic && autoCompactionEnabled && messages.length > 0) {
       if (!isPersistenceCurrent()) return;
 
       let createdTopicId: string | undefined;
@@ -649,7 +649,7 @@ export const generateAIChatV2: StateCreator<
     // fallback path) so HistoryTruncate never drops turns without a summary attempt.
     // Leave-topic aborts the send AbortController with MESSAGE_CANCEL_FLAT; that is
     // not Stop. Only user cancel / Stop should skip enqueue.
-    if (compactionConversation) {
+    if (compactionConversation && autoCompactionEnabled) {
       const earlyCompactionKey = messageMapKey(
         compactionConversation.sessionId,
         compactionConversation.topicId,

@@ -65,7 +65,6 @@ const ContextAutoCompactWatcher = () => {
     const chatConfig = agentChatConfigSelectors.currentChatConfig(state);
     return {
       enableCompressHistory: !!chatConfig.enableCompressHistory,
-      enableHistoryCount: !!agentChatConfigSelectors.enableHistoryCount(state),
       enableTokenThresholdAutoCompact:
         !!agentChatConfigSelectors.enableTokenThresholdAutoCompact(state),
       highWatermark: getContextCompactionWatermarks(
@@ -108,8 +107,7 @@ const ContextAutoCompactWatcher = () => {
   const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
-    if (!config.enableTokenThresholdAutoCompact) return;
-    if (!config.enableHistoryCount || !config.enableCompressHistory) return;
+    if (!config.enableTokenThresholdAutoCompact || !config.enableCompressHistory) return;
     if (!conversation.sessionId || !conversation.topicId || !maxTokens) return;
     if (
       conversation.group ||

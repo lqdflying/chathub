@@ -534,8 +534,11 @@ export const conversationGeneration: StateCreator<
       generation: state.conversationNavigationGeneration,
     };
     const key = conversationKeyFor(attached.sessionId, attached.topicId);
+    // A reconnect can skip the snapshot that moved a tool loop to its next assistant.
     const replaced = Object.values(get().serverGenerationOperations[key] || {}).filter(
-      (item) => item.operationId !== attached.operationId && item.lane === attached.lane,
+      (item) =>
+        (item.operationId === attached.operationId || item.lane === attached.lane) &&
+        item.assistantMessageId !== attached.assistantMessageId,
     );
     for (const item of replaced) {
       if (item.assistantMessageId) {

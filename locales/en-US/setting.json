@@ -303,7 +303,7 @@
     },
     "enableCompressHistory": {
       "title": "Enable Automatic Summary of Chat History",
-      "tooltip": "Required for topic compaction (message-count or context-full). That is an in-topic history summary, not the cross-topic memory dream."
+      "tooltip": "Allows manual and automatic compaction of this topic. Only compaction by message count requires a history limit."
     },
     "enableHistoryCount": {
       "alias": "Unlimited",
@@ -405,14 +405,14 @@
       "title": "Periodic dynamic memory update"
     },
     "enableTokenThresholdAutoCompact": {
-      "desc": "Requires Limit history and Summarize history on this tab.",
+      "desc": "Requires automatic summary of chat history. The message count can stay unlimited.",
       "title": "Auto-compact when context is full",
       "tooltip": "Compacts the current topic when its context hits the threshold. Independent of the memory dream; it does not compact topics on a calendar schedule."
     },
     "enableUserMemoryArchive": {
       "desc": "Store short summary snippets on the topic for the model to reuse.",
       "title": "Topic snippets",
-      "tooltip": "Stores short summary snippets in each topic's metadata for the model to reuse. The memory dream prefers compaction summaries (which need Limit history and Summarize history on Chat Preferences); a topic without a summary still joins through a recent-message excerpt."
+      "tooltip": "Stores short summary snippets in each topic's metadata for the model to reuse. The memory dream prefers compaction summaries. For topics without a summary, it uses an excerpt of recent messages."
     },
     "fixedMemory": {
       "addEntry": "Add memory",

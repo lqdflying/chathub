@@ -49,15 +49,13 @@ import { buildHistorySummaryForRequest } from './memoryArchivePrompt';
 /** Topic summary and cursor apply only to a regular topic, matching durable send. */
 export const requestAppliesHistoryCompaction = ({
   enableCompressHistory,
-  enableHistoryCount,
   isGroupSession,
   threadId,
 }: {
   enableCompressHistory?: boolean;
-  enableHistoryCount?: boolean;
   isGroupSession?: boolean;
   threadId?: string | null;
-}) => !threadId && !isGroupSession && !!enableHistoryCount && !!enableCompressHistory;
+}) => !threadId && !isGroupSession && !!enableCompressHistory;
 import {
   applyReportedInputTokenFloor,
   fingerprintAnchorPrefix,
@@ -128,7 +126,6 @@ export interface FixedContextOverheadInput {
 export const computeFixedContextOverheadInput = async ({
   agentConfig,
   chatState,
-  enableHistoryCount,
   isGroupSession,
   sessionId,
   threadId,
@@ -138,7 +135,6 @@ export const computeFixedContextOverheadInput = async ({
 }: {
   agentConfig: LobeAgentConfig;
   chatState: ChatStoreState;
-  enableHistoryCount: boolean;
   isGroupSession: boolean;
   sessionId: string;
   /** Exclude dispatch witnesses with missing skill metadata. */
@@ -160,7 +156,6 @@ export const computeFixedContextOverheadInput = async ({
       archives: memoryArchives,
       enableCompressHistory: requestAppliesHistoryCompaction({
         enableCompressHistory: chatConfig.enableCompressHistory,
-        enableHistoryCount,
         isGroupSession,
         threadId,
       }),
@@ -296,7 +291,6 @@ export const estimateContextUsageAsync = async ({
   const isGroupSession = scope?.isGroupSession ?? chatState.activeSessionType === 'group';
   const enableHistoryCompaction = requestAppliesHistoryCompaction({
     enableCompressHistory: chatConfig.enableCompressHistory,
-    enableHistoryCount: !!enableHistoryCount,
     isGroupSession,
     threadId,
   });
@@ -314,7 +308,6 @@ export const estimateContextUsageAsync = async ({
   } = await computeFixedContextOverheadInput({
     agentConfig,
     chatState,
-    enableHistoryCount: !!enableHistoryCount,
     isGroupSession,
     sessionId,
     skipSkills: scope?.skipSkills,

@@ -8,7 +8,6 @@ import { getSessionStoreState } from '@/store/session/store';
 export type ConversationAgentRuntime = {
   agentConfig: LobeAgentConfig;
   chatConfig: LobeAgentChatConfig;
-  enableHistoryCount: boolean;
   enabledKnowledge: KnowledgeItem[];
   isGroupSession: boolean;
   systemRole: string;
@@ -58,7 +57,6 @@ export const resolveConversationAgentRuntime = (sessionId: string): Conversation
   return {
     agentConfig,
     chatConfig,
-    enableHistoryCount: resolveEnableHistoryCountForAgent(agentConfig),
     enabledKnowledge: getEnabledKnowledgeFromConfig(agentConfig),
     isGroupSession: session?.type === 'group',
     systemRole: agentConfig.systemRole || '',

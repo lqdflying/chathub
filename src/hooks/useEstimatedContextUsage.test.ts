@@ -86,6 +86,7 @@ const mocks = vi.hoisted(() => {
     chatState,
     getAgentState: () => agentState,
     hasPendingFiles: () => hasPendingFiles,
+    historySummary: '',
     mainChats,
     maxTokens: 1000,
     portalChats,
@@ -145,7 +146,7 @@ vi.mock('@/store/chat/selectors', () => ({
   },
   topicSelectors: {
     currentActiveTopic: () => ({ metadata: mocks.topicMetadata() }),
-    currentActiveTopicSummary: () => undefined,
+    currentActiveTopicSummary: () => ({ content: mocks.historySummary }),
   },
 }));
 
@@ -180,10 +181,6 @@ vi.mock('@/store/user/selectors', () => ({
   userGeneralSettingsSelectors: {
     generalInstruction: () => 'chat instruction',
   },
-}));
-
-vi.mock('@/helpers/memoryArchivePrompt', () => ({
-  buildHistorySummaryForRequest: () => '',
 }));
 
 vi.mock('@/helpers/toolEngineering', () => ({
@@ -238,6 +235,7 @@ describe('useEstimatedContextUsage', () => {
       role: 'user',
     });
     mocks.setTopicMetadata({});
+    mocks.historySummary = '';
     mocks.setAgentState({
       enableCompressHistory: false,
       enableHistoryCount: true,
@@ -666,6 +664,30 @@ describe('useEstimatedContextUsage', () => {
     );
 
     expect(result.current.totalToken).toBe(700_056);
+  });
+
+  it('counts every post-summary message with unlimited history', () => {
+    mocks.historySummary = 'manual summary';
+    mocks.setAgentState({ enableCompressHistory: true, enableHistoryCount: false, historyCount: 1 });
+    mocks.setTopicMetadata({ historySummaryLastMessageId: 'a1' });
+    mocks.mainChats.splice(
+      0,
+      1,
+      { content: 'covered', id: 'u1', role: 'user' },
+      { content: 'covered', id: 'a1', role: 'assistant' },
+      { content: 'hi', id: 'u2', role: 'user' },
+      { content: 'ok', id: 'a2', role: 'assistant' },
+      { content: 'next', id: 'u3', role: 'user' },
+    );
+    const { result } = renderHook(() => useEstimatedContextUsage('main'));
+
+    expect(result.current.historySummaryToken).toBeGreaterThan(0);
+    expect(result.current.chatsToken).toBe(framedMessages(mocks.mainChats.slice(2)));
+    expect(result.current.historyWindow).toMatchObject({
+      excludedByCursor: 2,
+      excludedByHistoryCount: 0,
+      includedMessageCount: 3,
+    });
   });
 
   it('anchors a selected assistant when historyCount drops the stored marker', () => {

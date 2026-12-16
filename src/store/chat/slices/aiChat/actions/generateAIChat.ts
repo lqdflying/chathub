@@ -578,10 +578,7 @@ export const generateAIChat: StateCreator<
       !params?.groupId &&
       !params?.agentId &&
       !messages.some(({ groupId }) => !!groupId);
-    const enableHistoryCompaction =
-      isRegularTopicRequest &&
-      agentRuntime.enableHistoryCount &&
-      !!chatConfig.enableCompressHistory;
+    const enableHistoryCompaction = isRegularTopicRequest && !!chatConfig.enableCompressHistory;
     const historySummary = buildHistorySummaryForRequest({
       archives: activeTopic?.metadata?.memoryArchives,
       enableCompressHistory: enableHistoryCompaction,
@@ -1227,9 +1224,6 @@ export const generateAIChat: StateCreator<
     const isGroupSession = params?.agentConfig
       ? get().activeSessionType === 'group'
       : agentRuntime.isGroupSession;
-    const enableHistoryCountForRequest = params?.agentConfig
-      ? agentChatConfigSelectors.enableHistoryCount(getAgentStoreState())
-      : agentRuntime.enableHistoryCount;
 
     // ================================== //
     //   messages uniformly preprocess    //
@@ -1275,13 +1269,8 @@ export const generateAIChat: StateCreator<
       !messages.some(({ groupId }) => !!groupId);
     const enableHistoryCompaction =
       isRegularTopicRequest &&
-      // R1/D1: an emergency overflow retry must consume the summary and cursor
-      // its recovery compaction just persisted, even when the routine switches
-      // are off — otherwise the one allowed retry resends the unshortened
-      // history and predictably overflows again. With no persisted
-      // summary/cursor this is a no-op, so a failed recovery is unaffected.
-      ((enableHistoryCountForRequest && !!chatConfig.enableCompressHistory) ||
-        !!params?.contextOverflowRetried);
+      // Overflow recovery must use its new summary even when routine summarization is off.
+      (!!chatConfig.enableCompressHistory || !!params?.contextOverflowRetried);
     const historySummaryForRequest = buildHistorySummaryForRequest({
       archives: activeTopic?.metadata?.memoryArchives,
       enableCompressHistory: enableHistoryCompaction,
@@ -2021,7 +2010,6 @@ export const generateAIChat: StateCreator<
         !!activeTopicId &&
         get().activeSessionType !== 'group' &&
         !threadId &&
-        !!chatConfig.enableHistoryCount &&
         !!chatConfig.enableCompressHistory;
       if (
         isClientDurableConversationGenerationEnabled() &&

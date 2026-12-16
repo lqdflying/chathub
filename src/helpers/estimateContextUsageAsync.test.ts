@@ -196,7 +196,6 @@ describe('estimateContextUsageAsync', () => {
     const overhead = await computeFixedContextOverheadInput({
       agentConfig: { chatConfig: { enableAssistantMemory: false } } as any,
       chatState: { activeId: 'session-1', activeTopicId: topicId } as any,
-      enableHistoryCount: true,
       isGroupSession: false,
       sessionId: 'session-1',
       topicId,
@@ -1012,6 +1011,35 @@ describe('estimateContextUsageAsync', () => {
     const expanded = await estimate();
     expect(expanded.contextMessages.some((message) => message.id === 'old-u')).toBe(true);
     expect(expanded.totalToken).toBeGreaterThan(20_000);
+  });
+
+  it('keeps the summary and all later rows in a scoped estimate with unlimited history', async () => {
+    const topic = { id: 'topic-1', metadata: { historySummaryLastMessageId: 'a1' } };
+    const result = await estimateContextUsageAsync({
+      chatState: {
+        messagesMap: {
+          [messageMapKey('session-1', topic.id)]: [
+            { content: 'covered', id: 'a1', role: 'assistant' },
+            { content: 'next', id: 'u2', role: 'user' },
+          ],
+        },
+        topicMaps: { 'session-1': [topic] },
+      } as any,
+      scope: {
+        agentConfig: {
+          chatConfig: { enableCompressHistory: true, enableHistoryCount: false },
+          model: 'gpt-5-mini',
+          provider: 'openai',
+        } as any,
+        isGroupSession: false,
+        pendingInput: '',
+        sessionId: 'session-1',
+        topicId: topic.id,
+      },
+    });
+
+    expect(mocks.summaryInput?.enableCompressHistory).toBe(true);
+    expect(result.contextMessages.map(({ id }) => id)).toEqual(['u2']);
   });
 
   it('U2: disabling the history limit counts newly included pre-anchor messages', async () => {

@@ -434,11 +434,10 @@ async function runCompactionFromStore(
   debug.enableUserMemoryArchive = !!chatConfig.enableUserMemoryArchive;
   debug.historyCount = historyCount;
 
-  // D1: emergency overflow recovery passes allowWhenCompactionDisabled — the
-  // switches govern routine compaction, not rescuing a rejected send.
+  // Only message-count compaction needs a limit. Overflow recovery can bypass summarization settings.
   if (
-    (!enableHistoryCount || !chatConfig.enableCompressHistory) &&
-    !allowWhenCompactionDisabled
+    (!chatConfig.enableCompressHistory && !allowWhenCompactionDisabled) ||
+    (trigger === 'message_count' && !enableHistoryCount)
   ) {
     return finish('ineligible', { reason: 'history_compaction_is_disabled' });
   }

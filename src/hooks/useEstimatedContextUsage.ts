@@ -284,27 +284,17 @@ export const useEstimatedContextUsage = (
     topicReferenceBlock,
   );
 
+  const applyHistorySummary =
+    conversationSource === 'main' && enableCompressHistory && isRegularTopic;
   const memorySummaryRaw = useMemo(
     () =>
       buildHistorySummaryForRequest({
         archives: memoryArchives,
-        enableCompressHistory:
-          conversationSource === 'main' &&
-          enableCompressHistory &&
-          enableHistoryCount &&
-          isRegularTopic,
+        enableCompressHistory: applyHistorySummary,
         enableUserMemoryArchive,
         topicSummary: historySummary,
       }) || '',
-    [
-      enableCompressHistory,
-      enableHistoryCount,
-      enableUserMemoryArchive,
-      historySummary,
-      isRegularTopic,
-      memoryArchives,
-      conversationSource,
-    ],
+    [applyHistorySummary, enableUserMemoryArchive, historySummary, memoryArchives],
   );
   const memorySummaryWrapped = useMemo(
     () => wrapHistorySummaryForTokenEstimate(memorySummaryRaw),
@@ -390,9 +380,7 @@ export const useEstimatedContextUsage = (
         ? threadSelectors.portalAIChats(state)
         : chatSelectors.mainAIChats(state);
 
-    const applyCursor =
-      conversationSource === 'main' && enableHistoryCount && enableCompressHistory && isRegularTopic;
-    const cursorId = applyCursor ? historySummaryLastMessageId : undefined;
+    const cursorId = applyHistorySummary ? historySummaryLastMessageId : undefined;
     const windowTokens = inputBudget || maxTokens;
     const messageTokenCount = (message: MessageLikeForHistoryWindow) =>
       countMessagesContextTokens([message], inputTemplate, model, countWarmedText).totalTokens;
@@ -473,7 +461,7 @@ export const useEstimatedContextUsage = (
       historyWindow: getHistoryWindowDiagnostics({
         configuredHistoryCount: historyCount,
         cursorId,
-        enableCompressHistory: applyCursor,
+        enableCompressHistory: applyHistorySummary,
         enableHistoryCount,
         fixedOverheadTokens,
         hasTopicSummary: !!memorySummaryRaw.trim(),
@@ -492,8 +480,8 @@ export const useEstimatedContextUsage = (
       topicChatsToken: topicCounted.totalTokens,
     };
   }, [
+    applyHistorySummary,
     conversationSource,
-    enableCompressHistory,
     enableHistoryCount,
     estimateHasPendingFiles,
     estimateInput,
@@ -501,7 +489,6 @@ export const useEstimatedContextUsage = (
     historyCount,
     historySummaryLastMessageId,
     inputTemplate,
-    isRegularTopic,
     inputBudget,
     knowledgeBaseToken,
     maxTokens,

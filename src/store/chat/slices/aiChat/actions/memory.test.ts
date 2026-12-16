@@ -222,6 +222,27 @@ describe('chat memory actions', () => {
     );
   });
 
+  it.each(['manual', 'token_threshold'])('allows %s compaction with unlimited history', async (trigger) => {
+    vi.mocked(agentChatConfigSelectors.currentChatConfig).mockReturnValue({
+      enableCompressHistory: true,
+      enableHistoryCount: false,
+      enableTokenThresholdAutoCompact: true,
+      historyCount: 4,
+    });
+    vi.mocked(agentChatConfigSelectors.enableHistoryCount).mockReturnValue(false);
+    const store = useChatStore.getState();
+    const countResult = await store.triggerMessageCountMemoryCompaction();
+    expect(countResult.status).toBe('ineligible');
+    expect(topicService.persistMemoryCompaction).not.toHaveBeenCalled();
+
+    const result = await (trigger === 'manual'
+      ? store.triggerManualMemoryCompaction()
+      : store.triggerTokenThresholdMemoryCompaction());
+
+    expect(result.status).toBe('compacted');
+    expect(topicService.persistMemoryCompaction).toHaveBeenCalledTimes(1);
+  });
+
   it('overrides the disabled-compaction switches only for emergency overflow recovery (D1)', async () => {
     vi.spyOn(agentChatConfigSelectors, 'currentChatConfig').mockReturnValue({
       contextCompactThreshold: 0.8,

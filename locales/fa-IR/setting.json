@@ -309,7 +309,7 @@
       "title": "Daily topic note"
     },
     "enableTokenThresholdAutoCompact": {
-      "desc": "Requires Limit history and Summarize history in Chat preferences.",
+      "desc": "Requires Summarize history in Chat preferences.",
       "title": "Auto-compact when context is full"
     },
     "enableUserMemoryArchive": {
