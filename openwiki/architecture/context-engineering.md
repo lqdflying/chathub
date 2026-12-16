@@ -70,9 +70,12 @@ This pipeline is the reason the app can support features like:
 ## Skill instruction loading
 
 Each turn includes the checked skill names and descriptions from the topic.
-On a matching `load_skill` result, `SkillInstructionsProvider` adds that skill's
-instructions for the rest of the turn. The next user message starts with
-metadata only. The browser and worker use the same selection and history rules.
+`SkillInstructionsProvider` formats that metadata in the system message.
+The browser and worker expand each matching `load_skill` result in the outgoing
+tool message before counting the history window. Loading a skill preserves
+the initial prompt prefix, including the leading Codex developer message on
+GPT-6.3 Astra. Changing the selection or a description changes the prefix.
+The next user message starts with metadata only.
 See [Agent Skills](../integrations/skills.md) for the storage, source validation,
 and activation contract.
 

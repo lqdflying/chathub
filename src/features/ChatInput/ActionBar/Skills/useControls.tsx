@@ -11,6 +11,45 @@ import { useUserStore } from '@/store/user';
 
 import CheckboxItem from '../components/CheckbokWithLoading';
 
+// The picker can remount between clicks. Keep writes ordered across instances.
+const topicWrites = new Map<string, Promise<void>>();
+
+const saveTopicSelection = async (
+  sessionId: string,
+  topicId: string,
+  identifier: string,
+  enabled: boolean,
+) => {
+  const snapshot = captureAccountMutationSnapshot(useUserStore.getState());
+  if (!snapshot) return;
+  const key = JSON.stringify([snapshot.scope, sessionId, topicId]);
+  const save = async () => {
+    if (!isAccountMutationCurrent(useUserStore.getState(), snapshot)) return;
+    const skillIds = await skillService.toggleTopicSkill(topicId, identifier, enabled);
+    const state = useChatStore.getState();
+    if (
+      !isAccountMutationCurrent(useUserStore.getState(), snapshot) ||
+      state.activeId !== sessionId ||
+      state.activeTopicId !== topicId
+    )
+      return;
+    const topic = state.topicMaps[sessionId]?.find((item) => item.id === topicId);
+    state.internal_dispatchTopic(
+      { id: topicId, type: 'updateTopic', value: { metadata: { ...topic?.metadata, skillIds } } },
+      undefined,
+      sessionId,
+    );
+  };
+  const previous = topicWrites.get(key);
+  const write = previous ? previous.then(save, save) : save();
+  topicWrites.set(key, write);
+  try {
+    await write;
+  } finally {
+    if (topicWrites.get(key) === write) topicWrites.delete(key);
+  }
+};
+
 export const useControls = (): ItemType[] => {
   const { t } = useTranslation('setting');
   const [activeId, activeTopicId, activeThreadId] = useChatStore((s) => [
@@ -48,22 +87,8 @@ export const useControls = (): ItemType[] => {
                 return;
               }
               if (!activeTopicId) return toggle(id, enabled, selectionKey);
-              const snapshot = captureAccountMutationSnapshot(useUserStore.getState());
-              if (!snapshot) return;
               try {
-                const skillIds = await skillService.toggleTopicSkill(activeTopicId, id, enabled);
-                if (!isAccountMutationCurrent(useUserStore.getState(), snapshot)) return;
-                const state = useChatStore.getState();
-                const topic = state.topicMaps[activeId]?.find((item) => item.id === activeTopicId);
-                state.internal_dispatchTopic(
-                  {
-                    id: activeTopicId,
-                    type: 'updateTopic',
-                    value: { metadata: { ...topic?.metadata, skillIds } },
-                  },
-                  undefined,
-                  activeId,
-                );
+                await saveTopicSelection(activeId, activeTopicId, id, enabled);
               } catch {
                 message.error(t('skills.selectionError'));
               }

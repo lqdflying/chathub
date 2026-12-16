@@ -319,6 +319,87 @@ describe('ChatPluginAction', () => {
   });
 
   describe('triggerToolCalls', () => {
+    it.each([true, false])(
+      'resumes loaded skills only without a pending sibling (proposal %s)',
+      async (withProposal) => {
+        const load: ChatToolPayload = {
+          apiName: 'load_skill',
+          arguments: '{"name":"reviewer"}',
+          id: 'read',
+          identifier: 'lobe-skill-loader',
+          type: 'builtin',
+        };
+        const create: ChatToolPayload = {
+          ...load,
+          apiName: 'create_skill',
+          id: 'create',
+          arguments: '{"name":"notes","description":"Take notes","instructions":"List actions"}',
+        };
+        const loaded = {
+          contentHash: 'v1',
+          identifier: 'reviewer',
+          name: 'reviewer',
+          status: 'loaded' as const,
+        };
+        const pending = {
+          identifier: 'notes',
+          proposalHash: 'a'.repeat(64),
+          status: 'pending' as const,
+        };
+        const proposal = createDeferred<typeof pending>();
+        vi.spyOn(skillService, 'prepareSkillTool').mockImplementation(async ({ apiName }) =>
+          apiName === 'create_skill' ? proposal.promise : loaded,
+        );
+        const assistant = {
+          content: '',
+          id: 'assistant',
+          role: 'assistant',
+          tools: withProposal ? [create, load] : [load],
+        } as UIChatMessage;
+        const mapKey = messageMapKey('session-id', 'topic-id');
+        const triggerAIMessage = vi.fn();
+        useChatStore.setState({
+          activeId: 'session-id',
+          activeTopicId: 'topic-id',
+          internal_createMessage: async (message) => {
+            const id = 'row-' + message.tool_call_id;
+            useChatStore.setState((state) => ({
+              messagesMap: {
+                [mapKey]: [...state.messagesMap[mapKey], { ...message, id } as UIChatMessage],
+              },
+            }));
+            return id;
+          },
+          messagesMap: { [mapKey]: [assistant] },
+          refreshMessages: vi.fn(),
+          triggerAIMessage,
+        });
+        vi.mocked(messageService.updateMessage).mockClear();
+
+        const batch = useChatStore.getState().triggerToolCalls(assistant.id);
+        await waitFor(() =>
+          expect(messageService.updateMessage).toHaveBeenCalledWith('row-read', {
+            content: JSON.stringify(loaded),
+          }),
+        );
+        if (withProposal) {
+          expect(triggerAIMessage).not.toHaveBeenCalled();
+          proposal.resolve(pending);
+        }
+        await batch;
+        if (withProposal) {
+          expect(messageService.updateMessage).toHaveBeenCalledWith('row-create', {
+            content: JSON.stringify(pending),
+          });
+          expect(triggerAIMessage).not.toHaveBeenCalled();
+        } else {
+          expect(triggerAIMessage).toHaveBeenCalledWith(
+            expect.objectContaining({ parentId: 'row-read' }),
+          );
+        }
+      },
+    );
+
     it('should trigger tool calls for the assistant message', async () => {
       const assistantId = 'assistant-id';
       const message = {

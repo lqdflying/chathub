@@ -17,9 +17,19 @@ export interface SkillInstructionsConfig {
   available?: SkillInstructionItem[];
 }
 
+const escapeSkillDescription = (description: string) =>
+  description
+    .replaceAll(/\s+/g, ' ')
+    .trim()
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;');
+
 export const formatSkillInstructionsBlock = (config: SkillInstructionsConfig = {}) => {
   const available = (config.available || [])
-    .map(({ description, identifier }) => `- ${identifier}: ${description}`)
+    .map(({ description, identifier }) => `- ${identifier}: ${escapeSkillDescription(description)}`)
     .join('\n');
   const activated = (config.activated || [])
     .filter(({ instructions }) => instructions)

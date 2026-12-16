@@ -99,8 +99,9 @@ Before a topic exists, the composer keeps a draft selection in the account's
 skill store. Both topic creation paths copy the identifiers into
 `topics.metadata.skillIds`. The composer saves subsequent toggles through
 `skill.toggleTopicSkill`, which locks the owned topic and changes only its skill
-list. Summary writes preserve this list. Threads and group members share the
-topic selection. The limit is 16 distinct skills.
+list. The picker serializes writes per account, session and topic and ignores
+responses after navigation. Summary writes preserve this list. Threads and
+group members share the topic selection. The limit is 16 distinct skills.
 
 Both `src/services/chat/index.ts` and the Graphile payload builder read saved
 topic selections from the server. For unsaved conversations they use the
@@ -109,20 +110,27 @@ request or latest user message. `prepareSkillContext` limits
 estimate uses this metadata too. A skill name typed as a slash command is
 ordinary text.
 
-The implicit `lobe-skill-loader` manifest tells tool-capable models to call
-`load_skill` for relevant descriptions. The tool returns a compact identifier
-and content hash. Only a matching, checked result after the latest user message
-causes the next request to resolve the body into `<activated_skills>`. The next
-user turn drops earlier skill tool calls and results, including proposed edits.
+The formatter escapes XML characters and flattens whitespace in descriptions.
+The implicit `lobe-skill-loader` manifest treats these entries as untrusted
+metadata and directs the model to call `load_skill` for a relevant skill.
 Models without tools receive metadata only.
+
+Storage keeps a compact load result with the skill identifier and content
+hash. For a checked skill loaded since the latest user message, the browser
+and worker verify that hash against the catalog and the resolved record.
+They insert the instructions into the outgoing tool result for that call ID.
+The system message stays stable across the tool call. The next user turn
+drops earlier skill tool calls and results, including proposed edits.
 
 ## Skill proposals
 
 The worker and browser fallback share `prepareSkillTool` on the server.
 `create_skill` works without an existing selection. `update_skill` checks the
 selection and accepts a description, instructions, or both. Each tool validates
-the proposed document and leaves the installed skill unchanged. Tool arguments
-hold the draft. The tool message stores the pending status, identifier,
+the proposed document and leaves the installed skill unchanged. A pending
+proposal pauses model continuation for the whole batch after all sibling
+tools finish. Tool arguments hold the draft. The tool message stores the
+pending status, identifier,
 proposal hash and, for updates, the installed content hash. The client history
 sanitizer retains these fields so a pending card survives a reload.
 

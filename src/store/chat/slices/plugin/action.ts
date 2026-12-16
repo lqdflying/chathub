@@ -1080,6 +1080,22 @@ export const chatPlugin: StateCreator<
           .catch(() => undefined);
       }
     }
+    // A pending skill draft pauses the whole turn, even if a sibling tool can resume it.
+    if (
+      completedResults.some(
+        ({ outcome, payload, shouldContinue }) =>
+          payload.identifier === SkillLoaderManifest.identifier &&
+          outcome === 'completed' &&
+          shouldContinue === false,
+      )
+    ) {
+      logToolLoopContinue('tool_loop_continue_skipped', assistantId, get(), {
+        reason: 'skill_approval_pending',
+        ...outcomeCounts,
+      });
+      return;
+    }
+
     const latestCompletedTool = completedResults.findLast(
       ({ data, outcome, payload, shouldContinue }) => {
         const hasResumableOutcome = ['completed', 'handed_off', 'persistence_failed'].includes(
