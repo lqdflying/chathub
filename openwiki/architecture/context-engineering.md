@@ -177,6 +177,12 @@ summary and cursor. Token-based compaction also requires `enableTokenThresholdAu
 Only count-based compaction and message truncation require `enableHistoryCount`. With the
 limit off, both request paths and their token estimates include all rows after the cursor.
 
+The token popover and `ContextAutoCompactWatcher` use `chatSelectors.isCurrentChatTurnBusy`
+to wait for the active reply, including tool calls and server jobs between streamed messages.
+Both recheck the current store before starting compaction. When the reply finishes the watcher
+checks the threshold again, even if the estimate stayed the same. Pre-send compaction and
+overflow recovery run inside the send and keep their own eligibility checks.
+
 Before hiding a server tool result, `sanitizeServerToolMessageForClient` puts the SHA-256
 digest of `[id, content]` on the UI row as `compactionToolDigest`. This includes image results
 and skill cards whose visible JSON differs from the stored result. The browser uses the digest

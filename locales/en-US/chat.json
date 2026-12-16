@@ -270,6 +270,7 @@
   "memoryCompaction": {
     "compactNow": "Compact context now",
     "compacting": "Compacting…",
+    "waitForReply": "Wait for the reply to finish before compacting.",
     "debug": {
       "approxTokensAfter": "Est. tokens (after)",
       "approxTokensBefore": "Est. tokens (before)",

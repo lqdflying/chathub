@@ -17,7 +17,7 @@ import { EstimatedContextConversationSource } from '@/hooks/useEstimatedContextU
 import { useAgentStore } from '@/store/agent';
 import { agentChatConfigSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
-import { aiChatSelectors, topicSelectors } from '@/store/chat/selectors';
+import { aiChatSelectors, chatSelectors, topicSelectors } from '@/store/chat/selectors';
 
 import ActionPopover from '../components/ActionPopover';
 import { MOBILE_ACTION_OVERLAY_COMPACT_MAX_PX } from '../components/mobileOverlayWidth';
@@ -42,6 +42,7 @@ const TokenView = memo<TokenTagProps>(({ conversationSource = 'main' }) => {
   const [summaryOpen, setSummaryOpen] = useState(false);
 
   const activeTopicId = useChatStore((s) => s.activeTopicId);
+  const turnBusy = useChatStore(chatSelectors.isCurrentChatTurnBusy);
   const durableCompacting = useChatStore(aiChatSelectors.isActiveTopicMemoryCompacting);
   const compacting = awaitingTrigger || durableCompacting;
   const hasTopicSummary = useChatStore(
@@ -58,6 +59,8 @@ const TokenView = memo<TokenTagProps>(({ conversationSource = 'main' }) => {
       !s.activeThreadId &&
       !s.portalThreadId,
   );
+  const canCompactTopic = canManualCompact && isRegularTopic;
+  const compactDisabled = !canCompactTopic || compacting || turnBusy;
 
   useEffect(() => {
     setAwaitingTrigger(false);
@@ -237,15 +240,16 @@ const TokenView = memo<TokenTagProps>(({ conversationSource = 'main' }) => {
       {conversationSource !== 'portal' && (
         <Button
           block
-          disabled={!canManualCompact || !isRegularTopic || compacting}
+          disabled={compactDisabled}
           loading={compacting}
           onClick={async (e) => {
             e.preventDefault();
             e.stopPropagation();
-            if (compacting) return;
+            const chat = useChatStore.getState();
+            if (compactDisabled || chatSelectors.isCurrentChatTurnBusy(chat)) return;
             setAwaitingTrigger(true);
             try {
-              const result = await useChatStore.getState().triggerManualMemoryCompaction();
+              const result = await chat.triggerManualMemoryCompaction();
               const { notification } = await import('@/components/AntdStaticMethods');
               const message = t(`memoryCompaction.result.${result.status}`);
               switch (result.status) {
@@ -278,6 +282,14 @@ const TokenView = memo<TokenTagProps>(({ conversationSource = 'main' }) => {
         >
           {compacting ? t('memoryCompaction.compacting') : t('memoryCompaction.compactNow')}
         </Button>
+      )}
+      {conversationSource !== 'portal' && canCompactTopic && turnBusy && !compacting && (
+        <div
+          role="status"
+          style={{ color: theme.colorTextSecondary, ...TOKEN_POPOVER_SECONDARY_TEXT_STYLE }}
+        >
+          {t('memoryCompaction.waitForReply')}
+        </div>
       )}
       {conversationSource !== 'portal' && isRegularTopic && (
         <Button

@@ -78,7 +78,7 @@ const ContextAutoCompactWatcher = () => {
     return {
       activeThreadId: state.activeThreadId,
       cursorId: topic?.metadata?.historySummaryLastMessageId,
-      generating: chatSelectors.isAIGenerating(state),
+      generating: chatSelectors.isCurrentChatTurnBusy(state),
       group: isGroupSessionContext(state.activeSessionType),
       isCreatingMessage: state.isCreatingMessage,
       messages: state.activeId
@@ -134,6 +134,8 @@ const ContextAutoCompactWatcher = () => {
     let retryTimer: number | undefined;
 
     const timer = window.setTimeout(() => {
+      // A send can start before React cleans up the pending timer.
+      if (chatSelectors.isCurrentChatTurnBusy(useChatStore.getState())) return;
       lastAttemptRef.current = attemptFingerprint;
       void logCompactionWatcherArmed({
         highWatermark: config.highWatermark,

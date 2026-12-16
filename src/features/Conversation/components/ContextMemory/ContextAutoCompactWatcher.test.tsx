@@ -30,11 +30,12 @@ describe('ContextAutoCompactWatcher', () => {
     usage.ratio = 0.9;
     usage.totalToken = 900;
     vi.spyOn(agentChatConfigSelectors, 'currentChatConfig').mockReturnValue({
+      autoCreateTopicThreshold: 2,
       contextCompactThreshold: 0.8,
       enableCompressHistory: true,
       enableHistoryCount: true,
       enableTokenThresholdAutoCompact: true,
-    } as any);
+    });
     vi.spyOn(agentChatConfigSelectors, 'enableHistoryCount').mockReturnValue(true);
     vi.spyOn(agentChatConfigSelectors, 'enableTokenThresholdAutoCompact').mockReturnValue(true);
     vi.spyOn(agentChatConfigSelectors, 'contextCompactThreshold').mockReturnValue(0.8);
@@ -58,6 +59,7 @@ describe('ContextAutoCompactWatcher', () => {
   it('arms token compaction above the threshold with unlimited history', async () => {
     vi.mocked(agentChatConfigSelectors.enableHistoryCount).mockReturnValue(false);
     vi.mocked(agentChatConfigSelectors.currentChatConfig).mockReturnValue({
+      autoCreateTopicThreshold: 2,
       enableCompressHistory: true,
       enableHistoryCount: false,
       enableTokenThresholdAutoCompact: true,
@@ -92,6 +94,39 @@ describe('ContextAutoCompactWatcher', () => {
       sessionId: 'session-1',
       topicId: 'topic-1',
       totalToken: 900,
+    });
+    expect(trigger).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits across tool calls and rechecks unchanged usage when the reply finishes', async () => {
+    const key = messageMapKey('session-1', 'topic-1');
+    useChatStore.setState({
+      serverGenerationOperations: {
+        [key]: {
+          op: {
+            clearGeneration: 0,
+            generation: 1,
+            kind: 'chat',
+            lane: 'chat',
+            operationId: 'op',
+            phase: 'tools',
+            sessionId: 'session-1',
+            topicId: 'topic-1',
+            userScope: 'user:1',
+          },
+        },
+      },
+    });
+    const trigger = useChatStore.getState().triggerTokenThresholdMemoryCompaction;
+    render(<ContextAutoCompactWatcher />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(COMPACTION_DEBOUNCE_MS);
+    });
+    expect(trigger).not.toHaveBeenCalled();
+
+    act(() => useChatStore.setState({ serverGenerationOperations: {} }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(COMPACTION_DEBOUNCE_MS);
     });
     expect(trigger).toHaveBeenCalledTimes(1);
   });

@@ -325,6 +325,7 @@ export default {
       open: '查看话题摘要',
       title: '话题压缩摘要',
     },
+    waitForReply: '请等待回复结束后再压缩上下文。',
   },
 
   mention: {

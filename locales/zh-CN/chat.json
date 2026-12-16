@@ -270,6 +270,7 @@
   "memoryCompaction": {
     "compactNow": "立即压缩上下文",
     "compacting": "正在压缩…",
+    "waitForReply": "请等待回复结束后再压缩上下文。",
     "debug": {
       "approxTokensAfter": "估算 Token（压缩后）",
       "approxTokensBefore": "估算 Token（压缩前）",
