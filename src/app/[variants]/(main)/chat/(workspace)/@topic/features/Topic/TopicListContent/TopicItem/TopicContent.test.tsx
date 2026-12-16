@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -7,6 +7,9 @@ import TopicMenu from './TopicMenu';
 
 const openTopicInNewWindow = vi.fn();
 const exportTopic = vi.fn();
+const createTopicExportFile = vi.fn();
+const showFile = vi.fn();
+const download = vi.hoisted(() => vi.fn());
 let topicLoading = false;
 
 vi.stubGlobal('React', React);
@@ -17,7 +20,7 @@ vi.mock('@lobehub/ui', () => ({
   ),
   Dropdown: ({ menu }: { menu: { items: { key: string; label: string; onClick: () => void }[] } }) =>
     menu.items
-      .filter((item) => item.key === 'export')
+      .filter((item) => item.key === 'export' || item.key === 'exportLink')
       .map((item) => (
         <button key={item.key} onClick={item.onClick} type="button">
           {item.label}
@@ -25,15 +28,29 @@ vi.mock('@lobehub/ui', () => ({
       )),
   EditableText: () => null,
   Icon: () => null,
+  MaterialFileTypeIcon: () => null,
   Text: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
 }));
 
 vi.mock('antd', () => ({
-  App: { useApp: () => ({ modal: { confirm: vi.fn() } }) },
+  App: {
+    useApp: () => ({
+      message: { error: vi.fn(), success: vi.fn() },
+      modal: { confirm: vi.fn(), info: showFile },
+    }),
+  },
+  Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
+  Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
+
+vi.mock('@/services/file', () => ({
+  fileService: { getFile: async (id: string) => ({ url: `/webapi/files/${id}` }) },
+}));
+vi.mock('@/utils/client/downloadFile', () => ({ downloadFile: download }));
 
 vi.mock('antd-style', () => ({
   createStyles: () => () => ({
+    cx: () => '',
     styles: { content: 'content', title: 'title' },
     theme: { colorTextDescription: '#999', colorWarning: '#fa0' },
   }),
@@ -57,12 +74,14 @@ vi.mock('@/store/chat', () => ({
         activeId: 'assistant-id',
         activeTopicId: 'another-topic',
         autoRenameTopicTitle: vi.fn(),
+        createTopicExportFile,
         duplicateTopic: vi.fn(),
         exportTopic,
         favoriteTopic: vi.fn(),
         removeTopic: vi.fn(),
         topicRenamingId: '',
         updateTopicTitle: vi.fn(),
+        useFetchSandboxFileItem: () => ({}),
       }),
     { setState: vi.fn() },
   ),
@@ -85,6 +104,26 @@ vi.mock('@/store/global/selectors', () => ({
 }));
 
 describe('TopicContent', () => {
+  it('copies the stored JSON link and downloads through the sandbox file card', async () => {
+    const file = { fileId: 'file-1', filename: 'OCI.json', url: 'https://cdn.example/data.json' };
+    createTopicExportFile.mockResolvedValueOnce(file);
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    try {
+      render(<TopicContent id="selected" showMore title="OCI" />);
+      fireEvent.click(screen.getByText('actions.exportLink'));
+      await waitFor(() => expect(showFile).toHaveBeenCalledOnce());
+      expect(createTopicExportFile).toHaveBeenCalledWith('selected', 'OCI');
+      render(showFile.mock.calls[0][0].content);
+      expect(screen.getByDisplayValue(file.url)).toBeTruthy();
+      fireEvent.click(screen.getByLabelText('codeInterpreter.copy'));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(file.url));
+      fireEvent.click(screen.getByLabelText('codeInterpreter.download'));
+      await waitFor(() => expect(download).toHaveBeenCalledWith('/webapi/files/file-1', 'OCI.json'));
+    } finally {
+      writeText.mockRestore();
+    }
+  });
+
   it('exports the selected row without opening that topic', () => {
     render(<TopicContent id="selected-topic" showMore title="OCI Cloud" />);
     fireEvent.click(screen.getByText('actions.export'));
@@ -93,6 +132,7 @@ describe('TopicContent', () => {
 
   it('offers export even when the temporary topic has no other actions', () => {
     render(<TopicMenu showMore title="Default Topic" />);
+    expect(screen.getByText('actions.exportLink')).toBeTruthy();
     fireEvent.click(screen.getByText('actions.export'));
     expect(exportTopic).toHaveBeenCalledWith(undefined, 'Default Topic');
   });

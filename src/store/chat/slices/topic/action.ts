@@ -3,7 +3,7 @@
 // DON'T REMOVE THE FIRST LINE
 import { MESSAGE_CANCEL_FLAT } from '@lobechat/const';
 import { chainSummaryTitle } from '@lobechat/prompts';
-import { TraceNameMap, UIChatMessage } from '@lobechat/types';
+import { type CodeInterpreterFileItem, TraceNameMap, UIChatMessage } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import { exportJSONFile } from '@lobechat/utils/client';
 import isEqual from 'fast-deep-equal';
@@ -17,6 +17,7 @@ import { LOADING_FLAT } from '@/const/message';
 import { idGenerator } from '@/database/utils/idGenerator';
 import { conversationGenerationRequestKey } from '@/helpers/conversationGenerationIdempotency';
 import { isClientDurableConversationGenerationEnabled } from '@/helpers/durableConversationGeneration';
+import { buildTopicExport } from '@/helpers/topicExport';
 import { mutateAccountSWR, useClientDataSWR } from '@/libs/swr';
 import { chatService } from '@/services/chat';
 import {
@@ -63,6 +64,11 @@ import { ChatTopicDispatch, topicReducer } from './reducer';
 import { topicSelectors } from './selectors';
 
 const n = setNamespace('t');
+
+const isGroupTopic = ({ activeSessionType }: ChatStoreState) =>
+  activeSessionType === 'group' ||
+  (activeSessionType === undefined &&
+    sessionSelectors.isCurrentSessionGroupSession(useSessionStore.getState()));
 
 interface TopicDeletionFenceTarget {
   sessionId: string;
@@ -212,6 +218,10 @@ export interface ChatTopicAction {
 
   autoRenameTopicTitle: (id: string) => Promise<void>;
   duplicateTopic: (id: string) => Promise<void>;
+  createTopicExportFile: (
+    id: string | undefined,
+    title: string,
+  ) => Promise<CodeInterpreterFileItem | undefined>;
   exportTopic: (id: string | undefined, title: string) => Promise<void>;
   summaryTopicTitle: (topicId: string, messages: UIChatMessage[]) => Promise<void>;
   switchTopic: (id?: string, skipRefreshMessage?: boolean) => Promise<void>;
@@ -441,40 +451,48 @@ export const chatTopic: StateCreator<
     await get().switchTopic(newTopicId);
   },
 
+  createTopicExportFile: async (id, title) => {
+    const account = captureSensitiveAccountMutationSnapshot(useUserStore.getState());
+    const state = get();
+    if (!account || !state.activeId) return;
+
+    const hideLoading = message.loading(t('actions.creatingLink', { ns: 'topic' }), 0);
+    try {
+      const file = await topicService.createExportFile(
+        id
+          ? { accountScope: account.scope, topicId: id }
+          : {
+              accountScope: account.scope,
+              containerId: state.activeId,
+              isGroup: isGroupTopic(state),
+              title,
+              topicId: null,
+            },
+      );
+      if (isAccountMutationCurrent(useUserStore.getState(), account)) return file;
+    } catch {
+      if (isAccountMutationCurrent(useUserStore.getState(), account)) {
+        message.error(t('actions.exportFailed', { ns: 'topic' }));
+      }
+    } finally {
+      hideLoading?.();
+    }
+  },
+
   exportTopic: async (id, title) => {
     const account = captureSensitiveAccountMutationSnapshot(useUserStore.getState());
-    const { activeId, activeSessionType } = get();
+    const { activeId } = get();
     if (!account || !activeId) return;
-    const isGroup =
-      activeSessionType === 'group' ||
-      (activeSessionType === undefined &&
-        sessionSelectors.isCurrentSessionGroupSession(useSessionStore.getState()));
 
     try {
       // An unopened topic has no cached transcript. Use the same scoped, redacted read as chat.
-      const rows = isGroup
+      const rows = isGroupTopic(get())
         ? await messageService.getGroupMessages(activeId, id)
         : await messageService.getMessages(activeId, id);
       if (!isAccountMutationCurrent(useUserStore.getState(), account)) return;
 
-      const messages = rows.map((row) => ({
-        id: row.id,
-        role: row.role,
-        content: row.content,
-        createdAt: row.createdAt,
-        parentId: row.parentId,
-        threadId: row.threadId,
-        agentId: row.agentId,
-        model: row.extra?.fromModel,
-        provider: row.extra?.fromProvider,
-        toolCallId: row.tool_call_id,
-        tools: row.tools?.map(({ apiName, id, identifier }) => ({ apiName, id, identifier })),
-      }));
-      const name = title?.replaceAll(/[^\p{L}\p{N} _-]+/gu, '-').trim().slice(0, 64);
-      exportJSONFile(
-        { topic: { id: id ?? null, title }, messages },
-        `chathub-${name || 'topic'}.json`,
-      );
+      const { data, filename } = buildTopicExport(id ?? null, title, rows);
+      exportJSONFile(data, filename);
     } catch {
       if (isAccountMutationCurrent(useUserStore.getState(), account)) {
         message.error(t('actions.exportFailed', { ns: 'topic' }));

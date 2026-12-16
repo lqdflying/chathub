@@ -6,12 +6,21 @@ core relational state, not full PostgreSQL or object-storage disaster recovery.
 
 ## Single-topic JSON downloads
 
-The topic menu calls `exportTopic` with the selected row's ID and title.
-It reads the saved messages through `messageService.getMessages` or
-`getGroupMessages`, including thread rows. An omitted ID selects the temporary
-conversation in the current session or group. The browser checks account
-ownership again after the read and downloads only the transcript fields.
-The file contains `topic` and `messages` and has no backup registry or restore mode.
+Both topic menu actions use `buildTopicExport` to select transcript fields
+from chat-visible messages, including thread rows. The file contains
+`topic` and `messages` and has no backup registry or restore mode.
+
+- **Export as JSON** reads the selected conversation through
+  `messageService.getMessages` or `getGroupMessages` and saves a local file.
+- **Create JSON link** calls `topic.createExportFile`. The server checks the
+  account scope, resolves the user's saved topic by ID and reads its messages.
+  A null topic ID selects the temporary conversation in the requested session
+  or group. The server applies `sanitizeServerToolMessagesForClient` before
+  serializing the snapshot and storing it through `persistSandboxOutputFiles`.
+  The sandbox file card copies the stable open URL and downloads by file ID
+  through the [file proxy](../architecture/sandbox.md#conversation-files).
+
+Both actions discard responses if the account changes during the request.
 
 ## Contract and registry
 

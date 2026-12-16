@@ -59,6 +59,7 @@ vi.mock('@/services/topic', () => ({
   topicService: {
     batchRemoveTopics: vi.fn(),
     cloneTopic: vi.fn(),
+    createExportFile: vi.fn(),
     createTopic: vi.fn(),
     getTopics: vi.fn(),
     removeAllTopic: vi.fn(),
@@ -148,6 +149,40 @@ afterEach(() => {
 });
 
 describe('topic action', () => {
+  describe('createTopicExportFile', () => {
+    const file = { fileId: 'file-1', filename: 'chat.json', url: 'https://cdn.example/chat.json' };
+
+    it('asks for a saved topic by ID without uploading client message data', async () => {
+      useChatStore.setState({ activeId: 'inbox', activeTopicId: 'other' });
+      vi.mocked(topicService.createExportFile).mockResolvedValueOnce(file);
+      await expect(
+        useChatStore.getState().createTopicExportFile('selected', 'OCI'),
+      ).resolves.toEqual(file);
+      expect(topicService.createExportFile).toHaveBeenCalledWith({
+        accountScope: 'local',
+        topicId: 'selected',
+      });
+      expect(messageService.getMessages).not.toHaveBeenCalled();
+    });
+
+    it('scopes a temporary export to its group and drops the link after an account switch', async () => {
+      useChatStore.setState({ activeId: 'group', activeSessionType: 'group' });
+      const pending = createDeferred<typeof file>();
+      vi.mocked(topicService.createExportFile).mockReturnValueOnce(pending.promise);
+      const result = useChatStore.getState().createTopicExportFile(undefined, 'Default Topic');
+      expect(topicService.createExportFile).toHaveBeenCalledWith({
+        accountScope: 'local',
+        containerId: 'group',
+        isGroup: true,
+        title: 'Default Topic',
+        topicId: null,
+      });
+      currentUserScope = 'user:another';
+      pending.resolve(file);
+      await expect(result).resolves.toBeUndefined();
+    });
+  });
+
   describe('exportTopic', () => {
     const captureDownload = () => {
       const url = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:topic');
@@ -179,6 +214,7 @@ describe('topic action', () => {
       await useChatStore.getState().exportTopic('selected', 'OCI / Cloud');
       expect(messageService.getMessages).toHaveBeenCalledWith('inbox', 'selected');
       expect(click).toHaveBeenCalledOnce();
+      expect(topicService.createExportFile).not.toHaveBeenCalled();
       expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('chathub-OCI - Cloud.json');
       const blob = url.mock.calls[0][0] as Blob;
       expect(blob.type).toBe('application/json');

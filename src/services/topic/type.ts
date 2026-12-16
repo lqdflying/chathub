@@ -33,6 +33,11 @@ export interface InlineCompactionInput {
 }
 
 export interface ITopicService {
+  createExportFile(
+    params:
+      | { accountScope: string; topicId: string }
+      | { accountScope: string; containerId: string; isGroup: boolean; title: string; topicId: null },
+  ): Promise<{ fileId: string; filename: string; url: string }>;
   createTopic(params: CreateTopicParams, options?: ConversationWriteOptions): Promise<string>;
   batchCreateTopics(
     importTopics: ChatTopic[],

@@ -1,15 +1,21 @@
 import { INBOX_SESSION_ID } from '@lobechat/const';
 import { ChatTopicMetadataSchema } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { getServerDB } from '@/database/server';
+import { buildTopicExport } from '@/helpers/topicExport';
 import { logSkillSelectionSave } from '@/libs/logger/generationDebug';
 import { authedProcedure, publicProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { resolveAuthenticatedAccountScope } from '@/libs/trpc/lambda/middleware/verifiedAccountScope';
+import { toPersistedConversationSessionId } from '@/server/services/conversationGeneration/inboxSession';
 import { withConversationWriteLockOrThrow } from '@/server/services/conversationWriteLock';
 import { persistMemoryCompactionIfCurrent } from '@/server/services/memoryCompactionPersist';
+import { persistSandboxOutputFiles } from '@/server/services/sandbox/conversationFiles';
+import { sanitizeServerToolMessagesForClient } from '@/server/services/serverToolMessage';
 import { loadTopicReferenceBlock } from '@/server/services/topicReference/load';
 import { mergeReportedInputTokenFloorWatermark } from '@/server/services/topicReportedInputTokenFloor';
 import { BatchTaskResult } from '@/types/service';
@@ -117,6 +123,61 @@ export const topicRouter = router({
     )
     .query(async ({ ctx, input }) => {
       return ctx.topicModel.count(input);
+    }),
+
+  createExportFile: topicProcedure
+    .input(
+      z.union([
+        z.object({ accountScope: z.string(), topicId: z.string().min(1) }),
+        z.object({
+          accountScope: z.string(),
+          containerId: z.string().min(1),
+          isGroup: z.boolean(),
+          title: z.string().max(255),
+          topicId: z.null(),
+        }),
+      ]),
+    )
+    .mutation(async ({ ctx, input }) => {
+      if (input.accountScope !== resolveAuthenticatedAccountScope(ctx)) {
+        throw new TRPCError({ code: 'FORBIDDEN' });
+      }
+
+      const model = new MessageModel(ctx.serverDB, ctx.userId);
+      let title: string;
+      let rows;
+      if (input.topicId === null) {
+        title = input.title;
+        rows = await model.query(
+          input.isGroup
+            ? { groupId: input.containerId }
+            : { sessionId: toPersistedConversationSessionId(input.containerId) },
+        );
+      } else {
+        const topic = await ctx.topicModel.findById(input.topicId);
+        if (!topic) throw new TRPCError({ code: 'NOT_FOUND' });
+        title = topic.title || 'Topic';
+        rows = await model.query({
+          groupId: topic.groupId,
+          sessionId: topic.sessionId,
+          topicId: topic.id,
+        });
+      }
+
+      const { data, filename } = buildTopicExport(
+        input.topicId,
+        title,
+        sanitizeServerToolMessagesForClient(rows),
+      );
+      const [file] = await persistSandboxOutputFiles({
+        db: ctx.serverDB,
+        files: [{ content: Buffer.from(JSON.stringify(data)), filename }],
+        userId: ctx.userId,
+      });
+      if (!file?.url || !file.fileId) {
+        throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Topic export failed.' });
+      }
+      return { fileId: file.fileId, filename, url: file.url };
     }),
 
   createTopic: topicProcedure
