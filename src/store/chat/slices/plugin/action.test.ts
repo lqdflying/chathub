@@ -17,9 +17,12 @@ import { chatSelectors } from '@/store/chat/selectors';
 import { useChatStore } from '@/store/chat/store';
 import { deferredBrowserGenerationLaneKey } from '@/store/chat/utils/deferredBrowserGeneration';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { getSkillStoreState } from '@/store/skill';
 import { useToolStore } from '@/store/tool';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
+
+import { decideSkillProposal } from './action';
 
 const invokeStandaloneTypePlugin = useChatStore.getState().invokeStandaloneTypePlugin;
 const initialChatState = useChatStore.getInitialState();
@@ -318,6 +321,130 @@ describe('ChatPluginAction', () => {
     });
   });
 
+  describe('decideSkillProposal', () => {
+    const origin = messageMapKey('session', 'topic');
+    const rows = () =>
+      [
+        { content: 'Edit the skill', id: 'user', role: 'user', threadId: 'thread' },
+        { content: '', id: 'assistant', role: 'assistant', threadId: 'thread' },
+        {
+          content: '{"status":"pending"}',
+          id: 'proposal',
+          parentId: 'assistant',
+          plugin: { apiName: 'update_skill', identifier: 'lobe-skill-loader' },
+          role: 'tool',
+          threadId: 'thread',
+        },
+      ] as UIChatMessage[];
+
+    beforeEach(() => {
+      vi.spyOn(getSkillStoreState(), 'refreshSkills').mockResolvedValue();
+      useChatStore.setState({
+        activeId: 'session',
+        activeTopicId: 'topic',
+        internal_coreProcessMessage: vi.fn().mockResolvedValue(undefined),
+        messagesMap: { [origin]: rows() },
+      });
+    });
+
+    it.each(['approved', 'rejected'])(
+      'continues the original thread once with the %s decision after navigation',
+      async (status) => {
+        const decision = createDeferred<{
+          identifier: string;
+          shouldContinue: boolean;
+          status: string;
+        }>();
+        vi.spyOn(skillService, 'decideSkillProposal').mockReturnValue(decision.promise);
+        const update = decideSkillProposal(
+          useChatStore.getState,
+          'proposal',
+          'hash',
+          status === 'approved',
+        );
+        useChatStore.setState({ activeId: 'other', activeTopicId: 'elsewhere' });
+        decision.resolve({ identifier: 'reviewer', shouldContinue: true, status });
+        await update;
+
+        const { internal_coreProcessMessage, messagesMap } = useChatStore.getState();
+        expect(internal_coreProcessMessage).toHaveBeenCalledTimes(1);
+        expect(internal_coreProcessMessage).toHaveBeenCalledWith(
+          expect.arrayContaining([
+            expect.objectContaining({
+              content: JSON.stringify({ identifier: 'reviewer', status }),
+              id: 'proposal',
+            }),
+          ]),
+          'proposal',
+          expect.objectContaining({
+            conversationContext: expect.objectContaining({
+              sessionId: 'session',
+              threadId: 'thread',
+              topicId: 'topic',
+            }),
+            isToolContinuation: true,
+          }),
+        );
+        expect(messagesMap[messageMapKey('other', 'elsewhere')]).toBeUndefined();
+        expect(getSkillStoreState().refreshSkills).toHaveBeenCalledTimes(
+          status === 'approved' ? 1 : 0,
+        );
+      },
+    );
+
+    it.each(['sibling', 'stop', 'newer', 'account'])(
+      'does not start a follow-up for %s',
+      async (blocker) => {
+        vi.spyOn(skillService, 'decideSkillProposal').mockResolvedValue({
+          identifier: 'reviewer',
+          shouldContinue: blocker !== 'sibling',
+          status: 'approved',
+        });
+        const update = decideSkillProposal(useChatStore.getState, 'proposal', 'hash', true);
+        if (blocker === 'account')
+          useUserStore.setState({
+            ownershipInvalidationGeneration:
+              useUserStore.getState().ownershipInvalidationGeneration + 1,
+          });
+        if (blocker === 'stop') useChatStore.setState({ conversationClearGeneration: 2 });
+        if (blocker === 'newer')
+          useChatStore.setState({
+            messagesMap: { [origin]: [...rows(), { ...rows()[0], id: 'other' }] },
+          });
+        await update;
+        expect(useChatStore.getState().internal_coreProcessMessage).not.toHaveBeenCalled();
+        if (blocker === 'account')
+          expect(getSkillStoreState().refreshSkills).not.toHaveBeenCalled();
+      },
+    );
+
+    it('continues a group decision as the member who proposed it', async () => {
+      const groupRows = rows().map((row) => ({ ...row, groupId: 'session', threadId: null }));
+      groupRows[1].agentId = 'member';
+      const processMember = vi.fn().mockResolvedValue(undefined);
+      useChatStore.setState({
+        internal_processAgentMessage: processMember,
+        messagesMap: { [origin]: groupRows },
+      });
+      vi.spyOn(skillService, 'decideSkillProposal').mockResolvedValue({
+        identifier: 'reviewer',
+        shouldContinue: true,
+        status: 'rejected',
+      });
+      await decideSkillProposal(useChatStore.getState, 'proposal', 'hash', false);
+      expect(processMember).toHaveBeenCalledWith(
+        'session',
+        'member',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+      );
+      expect(useChatStore.getState().internal_coreProcessMessage).not.toHaveBeenCalled();
+    });
+  });
+
   describe('triggerToolCalls', () => {
     it.each([true, false])(
       'resumes loaded skills only without a pending sibling (proposal %s)',
@@ -342,6 +469,7 @@ describe('ChatPluginAction', () => {
           status: 'loaded' as const,
         };
         const pending = {
+          baseHash: undefined,
           identifier: 'notes',
           proposalHash: 'a'.repeat(64),
           status: 'pending' as const,
@@ -358,7 +486,15 @@ describe('ChatPluginAction', () => {
         } as UIChatMessage;
         const mapKey = messageMapKey('session-id', 'topic-id');
         const triggerAIMessage = vi.fn();
+        const laneKey = deferredBrowserGenerationLaneKey('session-id', 'topic-id', null);
         useChatStore.setState({
+          deferredBrowserGenerationLanes: {
+            [laneKey]: {
+              assistantMessageId: assistant.id,
+              reason: 'unsupported_tool',
+              threadId: null,
+            },
+          },
           activeId: 'session-id',
           activeTopicId: 'topic-id',
           internal_createMessage: async (message) => {
@@ -392,6 +528,7 @@ describe('ChatPluginAction', () => {
             content: JSON.stringify(pending),
           });
           expect(triggerAIMessage).not.toHaveBeenCalled();
+          expect(useChatStore.getState().deferredBrowserGenerationLanes[laneKey]).toBeUndefined();
         } else {
           expect(triggerAIMessage).toHaveBeenCalledWith(
             expect.objectContaining({ parentId: 'row-read' }),
@@ -1105,8 +1242,9 @@ describe('ChatPluginAction', () => {
 
     it('keeps a pending skill proposal on the original topic after navigation', async () => {
       const pending = {
+        baseHash: 'v1',
         identifier: 'reviewer',
-        proposalHash: 'proposal',
+        proposalHash: 'a'.repeat(64),
         status: 'pending' as const,
       };
       const response = createDeferred<typeof pending>();

@@ -2,6 +2,8 @@ import { isSkillName } from '@lobechat/types';
 import { sha256 } from 'js-sha256';
 import { z } from 'zod';
 
+import { SkillLoaderManifest } from '@/tools/skills';
+
 import { MAX_SKILL_BYTES } from './parser';
 
 export const skillArguments = z
@@ -30,7 +32,10 @@ const skillToolResult = z.union([
     status: z.literal('loaded'),
   }),
   z.object({
+    contentHash: z.string().optional(),
+    descriptionChanged: z.boolean().optional(),
     identifier: z.string().refine(isSkillName),
+    instructionsChanged: z.boolean().optional(),
     status: z.enum(['approved', 'rejected']),
   }),
   z.object({ error: z.string().max(256) }),
@@ -43,6 +48,26 @@ export const readSkillToolResult = (content: string) => {
     return undefined;
   }
 };
+
+export const hasPendingSkillProposal = (
+  messages: Array<{
+    content?: string;
+    parentId?: string | null;
+    plugin?: { identifier?: string };
+    role?: string;
+  }>,
+  assistantId: string,
+) =>
+  messages.some((message) => {
+    if (
+      message.role !== 'tool' ||
+      message.parentId !== assistantId ||
+      message.plugin?.identifier !== SkillLoaderManifest.identifier
+    )
+      return false;
+    const result = readSkillToolResult(message.content ?? '');
+    return !!result && 'status' in result && result.status === 'pending';
+  });
 
 // Bind the decision to the exact arguments displayed, even if the tool was retried.
 export const skillProposalHash = (args: z.infer<typeof skillArguments>, baseHash?: string) =>

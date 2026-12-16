@@ -75,7 +75,8 @@ The browser and worker expand each matching `load_skill` result in the outgoing
 tool message before counting the history window. Loading a skill preserves
 the initial prompt prefix, including the leading Codex developer message on
 GPT-6.3 Astra. Changing the selection or a description changes the prefix.
-The next user message starts with metadata only.
+An approved update reloads the checked skill into its outgoing tool result.
+Later turns keep the decision and checked metadata without the saved body or draft.
 See [Agent Skills](../integrations/skills.md) for the storage, source validation,
 and activation contract.
 

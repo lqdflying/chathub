@@ -21,6 +21,7 @@ import { t } from 'i18next';
 import { nanoid } from 'nanoid';
 import { StateCreator } from 'zustand/vanilla';
 
+import { message as notify } from '@/components/AntdStaticMethods';
 import { logDeferredGenerationLane } from '@/libs/logger/generationDebugClient';
 import { findRPCResponseError } from '@/libs/trpc/client/toolsResponse';
 import { chatService } from '@/services/chat';
@@ -37,6 +38,7 @@ import type { ConversationContext } from '@/store/chat/types';
 import { resolveConversationClearGeneration } from '@/store/chat/utils/conversationClearGeneration';
 import { findDeferredBrowserGenerationLaneByAssistantId } from '@/store/chat/utils/deferredBrowserGeneration';
 import { messageMapKey, parseMessageMapKey } from '@/store/chat/utils/messageMapKey';
+import { getSkillStoreState } from '@/store/skill';
 import { useToolStore } from '@/store/tool';
 import { pluginSelectors } from '@/store/tool/selectors';
 import { useUserStore } from '@/store/user';
@@ -422,6 +424,91 @@ export interface ChatPluginAction {
   internal_updatePluginError: (id: string, error: ChatMessageError) => Promise<void>;
   internal_constructToolsCallingContext: (id: string) => ToolsCallingContext | undefined;
 }
+
+// Keep the approval action outside the store methods that builtin tool names can invoke.
+export const decideSkillProposal = async (
+  get: () => ChatStore,
+  messageId: string,
+  proposalHash: string,
+  approve: boolean,
+) => {
+  const snapshot = captureAccountMutationSnapshot(useUserStore.getState());
+  const resource = resolvePluginMessageResource(get(), messageId);
+  if (
+    !snapshot ||
+    !resource?.sessionId ||
+    resource.message.plugin?.identifier !== SkillLoaderManifest.identifier
+  )
+    throw new Error('Skill proposal is unavailable');
+
+  const { sessionId, topicId, mapKey } = resource;
+  const { parentId, threadId } = resource.message;
+  const context: ConversationContext = {
+    clearGeneration: resolveConversationClearGeneration(get(), sessionId, topicId, threadId),
+    generation: get().conversationNavigationGeneration,
+    sessionId,
+    threadId,
+    topicId,
+  };
+  const { shouldContinue, ...decision } = await skillService.decideSkillProposal(
+    messageId,
+    proposalHash,
+    approve,
+  );
+  if (!isPluginMutationCurrent(get(), snapshot, resource)) return;
+  dispatchPluginMessage(get(), resource, {
+    id: messageId,
+    type: 'updateMessage',
+    value: { content: JSON.stringify(decision) },
+  });
+  if (approve) void getSkillStoreState().refreshSkills();
+  if (!shouldContinue || !parentId) return;
+
+  // A decision can finish after navigation, Stop, or another send.
+  const latest = get().messagesMap[mapKey]?.findLast(
+    (row) =>
+      (row.threadId ?? null) === (threadId ?? null) &&
+      (row.role === 'user' || row.role === 'assistant'),
+  );
+  if (
+    latest?.id !== parentId ||
+    resolveConversationClearGeneration(get(), sessionId, topicId, threadId) !==
+      context.clearGeneration
+  )
+    return;
+
+  const resume = async () => {
+    if (latest.groupId) {
+      if (!latest.agentId || !isPluginMessageResourceActive(get(), resource)) return;
+      await get().internal_processAgentMessage(
+        latest.groupId,
+        latest.agentId,
+        latest.targetId ?? undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+      );
+      return;
+    }
+    await get().triggerAIMessage({
+      conversationContext: context,
+      parentId: messageId,
+      threadId: threadId ?? undefined,
+      traceId: latest.traceId,
+    });
+  };
+  logToolLoopContinue('tool_loop_continue', parentId, get(), { reason: 'skill_decision' });
+  // A failed follow-up must never make a committed decision look like a failed save.
+  void resume().catch(() => {
+    if (!isPluginMutationCurrent(get(), snapshot, resource)) return;
+    logToolLoopContinue('tool_loop_continue_skipped', parentId, get(), {
+      reason: 'skill_followup_failed',
+    });
+    if (isPluginMessageResourceActive(get(), resource))
+      notify.error(t('skillLoader.replyFailed', { ns: 'tool' }));
+  });
+};
 
 export const chatPlugin: StateCreator<
   ChatStore,
@@ -1093,6 +1180,7 @@ export const chatPlugin: StateCreator<
         reason: 'skill_approval_pending',
         ...outcomeCounts,
       });
+      if (deferredLane) get().internal_clearDurableLaneDeferred(deferredLane.key);
       return;
     }
 

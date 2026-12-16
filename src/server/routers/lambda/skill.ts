@@ -200,6 +200,7 @@ export const skillRouter = router({
         logGenerationDebugSafe('skill_approval', {
           ...fields,
           outcome: result.status,
+          shouldContinue: result.shouldContinue,
           skillHash: hashGenerationDebugValue(result.identifier),
         });
         return result;

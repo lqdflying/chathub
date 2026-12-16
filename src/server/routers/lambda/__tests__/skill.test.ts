@@ -128,15 +128,24 @@ describe('skillRouter', () => {
           name: selection.identifier,
         },
       });
-      if (!('proposalHash' in draft)) throw new Error('Expected a proposal');
+      const proposalHash = 'proposalHash' in draft ? draft.proposalHash : undefined;
+      if (!proposalHash) throw new Error('Expected a proposal');
       const decision = {
         approve: true,
         messageId: 'private-message',
-        proposalHash: draft.proposalHash,
+        proposalHash,
       };
       vi.spyOn(skillTools, 'decideSkillProposal')
-        .mockResolvedValueOnce({ identifier: selection.identifier, status: 'approved' })
-        .mockResolvedValueOnce({ identifier: selection.identifier, status: 'rejected' })
+        .mockResolvedValueOnce({
+          identifier: selection.identifier,
+          shouldContinue: true,
+          status: 'approved',
+        })
+        .mockResolvedValueOnce({
+          identifier: selection.identifier,
+          shouldContinue: true,
+          status: 'rejected',
+        })
         .mockRejectedValueOnce(new TRPCError({ code: 'CONFLICT', message: 'private-error' }));
       await caller.decideSkillProposal(decision);
       await caller.decideSkillProposal({
@@ -157,12 +166,12 @@ describe('skillRouter', () => {
         'conflict',
       ]);
       for (const record of records)
-        expect(record.proposalHash).toBe(hashGenerationDebugValue(draft.proposalHash));
+        expect(record.proposalHash).toBe(hashGenerationDebugValue(proposalHash));
       expect(records[0].skillHash).toBe(hashGenerationDebugValue(selection.identifier));
       expect(records[1].skillHash).toBe(records[0].skillHash);
       expect(records[2].operation).toBe('reject');
       expect(JSON.stringify(records)).not.toContain('private-');
-      expect(JSON.stringify(records)).not.toContain(draft.proposalHash);
+      expect(JSON.stringify(records)).not.toContain(proposalHash);
     });
   });
 

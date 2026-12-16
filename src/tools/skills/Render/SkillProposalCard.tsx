@@ -8,7 +8,7 @@ import { Flexbox } from 'react-layout-kit';
 import { skillService } from '@/services/skill';
 import { SkillProposal, skillArguments, skillProposalHash } from '@/services/skill/proposal';
 import { useChatStore } from '@/store/chat';
-import { useSkillStore } from '@/store/skill';
+import { decideSkillProposal } from '@/store/chat/slices/plugin/action';
 
 const Changes = ({ before, after }: { after: string; before?: string }) => {
   const { token } = theme.useToken();
@@ -93,21 +93,11 @@ export const SkillProposalCard = ({
   }, [baseHash, identifier]);
 
   const decide = async (approve: boolean) => {
-    const { activeId: sessionId, activeTopicId: topicId } = useChatStore.getState();
     setSaving(true);
     setFailed(false);
     try {
-      const result = await skillService.decideSkillProposal(messageId, proposalHash, approve);
+      await decideSkillProposal(useChatStore.getState, messageId, proposalHash, approve);
       setStatus(approve ? 'approved' : 'rejected');
-      useChatStore.getState().internal_dispatchMessage(
-        {
-          id: messageId,
-          type: 'updateMessage',
-          value: { content: JSON.stringify(result) },
-        },
-        { sessionId, topicId },
-      );
-      if (approve) void useSkillStore.getState().refreshSkills();
     } catch {
       setFailed(true);
     } finally {

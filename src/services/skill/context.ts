@@ -1,7 +1,12 @@
 import type { InstalledSkillItem, SkillRecord, UIChatMessage } from '@lobechat/types';
 import { MAX_ACTIVE_SKILLS } from '@lobechat/types';
 
-import { SkillLoaderApiName, SkillLoaderManifest } from '@/tools/skills';
+import {
+  SkillCreateApiName,
+  SkillLoaderApiName,
+  SkillLoaderManifest,
+  SkillUpdateApiName,
+} from '@/tools/skills';
 
 import { readSkillToolResult } from './proposal';
 
@@ -15,27 +20,46 @@ export const selectedSkillMetadata = (ids: string[], installed: InstalledSkillIt
 
 type LoadedSkill = Pick<SkillRecord, 'contentHash' | 'identifier' | 'instructions'>;
 
+const skillCallKey = (parentId?: string, callId?: string) => JSON.stringify([parentId, callId]);
+
 const isSkill = (tool: { identifier?: string }) =>
   tool.identifier === SkillLoaderManifest.identifier;
 
-// Older calls can contain drafts and previously checked names. Keep only the
-// current turn's calls and resolve the body from a matching installed version.
+// Retain decision pairs for later questions without replaying drafts or old instructions.
 export const prepareSkillContext = async (
   messages: UIChatMessage[],
   available: InstalledSkillItem[],
   resolve: (ids: string[]) => Promise<LoadedSkill[]>,
 ) => {
   const lastUser = messages.findLastIndex((item) => item.role === 'user');
-  const loads = new Map<UIChatMessage, InstalledSkillItem>();
+  const loads = new Map<
+    UIChatMessage,
+    { result: Record<string, unknown>; skill: InstalledSkillItem }
+  >();
   const loadedCallIds = new Set<string>();
   let loadCount = 0;
   const cleaned: UIChatMessage[] = [];
+  const decisions = new Set<string>();
+  for (const message of messages) {
+    if (message.role !== 'tool' || !message.plugin || !isSkill(message.plugin)) continue;
+    if (![SkillCreateApiName, SkillUpdateApiName].includes(message.plugin.apiName)) continue;
+    const result = readSkillToolResult(message.content);
+    if (
+      result &&
+      'status' in result &&
+      (result.status === 'approved' || result.status === 'rejected') &&
+      message.tool_call_id
+    ) {
+      decisions.add(skillCallKey(message.parentId, message.tool_call_id));
+    }
+  }
+
   for (const [index, message] of messages.entries()) {
     const current = lastUser >= 0 && index > lastUser;
     if (message.role === 'assistant' && message.tools?.some(isSkill)) {
       const tools = message.tools.flatMap((tool) => {
         if (!isSkill(tool)) return [tool];
-        if (!current) return [];
+        if (!current && !decisions.has(skillCallKey(message.id, tool.id))) return [];
         return [
           { ...tool, arguments: tool.apiName === SkillLoaderApiName ? tool.arguments : '{}' },
         ];
@@ -48,34 +72,50 @@ export const prepareSkillContext = async (
       cleaned.push(message);
       continue;
     }
-    if (!current) continue;
-    if (message.plugin.apiName === SkillLoaderApiName) loadCount++;
+    if (!current && !decisions.has(skillCallKey(message.parentId, message.tool_call_id))) continue;
+    const apiName = message.plugin.apiName;
     const result = readSkillToolResult(message.content);
-    const row = { ...message, content: JSON.stringify({ status: 'unavailable' }) };
+    const output: Record<string, unknown> = { status: 'unavailable' };
+    const row = { ...message, plugin: { ...message.plugin, arguments: '{}' } };
+    if (apiName === SkillLoaderApiName) loadCount++;
     if (result && 'error' in result) {
-      row.content = JSON.stringify(result);
-    } else if (result?.status === 'loaded' && message.plugin.apiName === SkillLoaderApiName) {
+      output.error = result.error;
+    } else if (result?.status === 'loaded' && apiName === SkillLoaderApiName && current) {
       const skill = available.find((item) => item.identifier === result.identifier);
-      if (skill && result.contentHash === skill.contentHash) loads.set(row, skill);
+      if (skill && result.contentHash === skill.contentHash) {
+        loads.set(row, { result: { identifier: skill.identifier, status: 'loaded' }, skill });
+      }
     } else if (result && result.status !== 'loaded') {
-      row.content = JSON.stringify({ status: result.status });
+      output.status = result.status;
+      if (result.status !== 'pending') {
+        const skill = available.find((item) => item.identifier === result.identifier);
+        if (skill) output.identifier = skill.identifier;
+        if (result.status === 'approved' && apiName === SkillUpdateApiName) {
+          output.descriptionChanged = result.descriptionChanged;
+          output.instructionsChanged = result.instructionsChanged;
+          if (current && skill && result.contentHash === skill.contentHash) {
+            loadCount++;
+            loads.set(row, { result: output, skill });
+          }
+        }
+      }
     }
+    row.content = JSON.stringify(output);
     cleaned.push(row);
   }
 
   // Expand only the outgoing copy. A changing system message would invalidate
   // the shared prompt prefix, and persisting instructions would replay old content.
   if (loads.size) {
-    const ids = [...new Set(Array.from(loads.values(), (skill) => skill.identifier))];
+    const ids = [...new Set(Array.from(loads.values(), ({ skill }) => skill.identifier))];
     const records = await resolve(ids);
-    for (const [row, skill] of loads) {
+    for (const [row, { skill, result }] of loads) {
       const record = records.find((item) => item.identifier === skill.identifier);
       if (record?.contentHash !== skill.contentHash) continue;
       if (row.tool_call_id) loadedCallIds.add(row.tool_call_id);
       row.content = JSON.stringify({
-        identifier: skill.identifier,
+        ...result,
         instructions: record.instructions,
-        status: 'loaded',
       });
     }
   }

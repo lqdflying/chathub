@@ -21,6 +21,10 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('skill approval transaction', ()
       await db.delete(users).where(inArray(users.id, [userId, 'skill-proposal-other']));
     });
     await db.insert(topics).values({ id: topicId, metadata: { model: 'model-a' }, userId });
+    const [parent] = await db
+      .insert(messages)
+      .values({ content: '', role: 'assistant', topicId, userId })
+      .returning();
     const args = { description: 'Review code', instructions: 'Check the diff', name: 'review' };
     const propose = async (apiName: string, draft: Partial<typeof args>) => {
       const result = await prepareSkillTool(model, {
@@ -29,11 +33,13 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('skill approval transaction', ()
         selectedIds: [],
         topicId,
       });
-      if (!('proposalHash' in result)) throw new Error(JSON.stringify(result));
+      const proposalHash = 'proposalHash' in result ? result.proposalHash : undefined;
+      if (!proposalHash) throw new Error('Expected a skill proposal');
       const [row] = await db
         .insert(messages)
         .values({
           content: JSON.stringify(result),
+          parentId: parent.id,
           role: 'tool',
           topicId,
           userId,
@@ -50,13 +56,16 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('skill approval transaction', ()
         decideSkillProposal(db, owner, {
           approve,
           messageId: row.id,
-          proposalHash: result.proposalHash,
+          proposalHash,
         });
     };
 
     const reject = await propose('create_skill', args);
     expect(await model.findById('review')).toBeUndefined();
-    await expect(reject(false)).resolves.toMatchObject({ status: 'rejected' });
+    await expect(reject(false)).resolves.toMatchObject({
+      shouldContinue: true,
+      status: 'rejected',
+    });
     await expect(reject(true)).rejects.toMatchObject({ code: 'CONFLICT' });
     expect(await model.findById('review')).toBeUndefined();
 
@@ -66,6 +75,7 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('skill approval transaction', ()
     await expect(create(true)).rejects.toMatchObject({ code: 'CONFLICT' });
     const duplicate = await propose('create_skill', { ...args, instructions: 'Overwrite' });
     await expect(duplicate(true)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await duplicate(false);
     expect(await model.queryTopicSkills(topicId)).toEqual([]);
     expect(await model.toggleTopicSkill(topicId, 'review', true)).toEqual(['review']);
     expect((await topicModel.findById(topicId))?.metadata).toMatchObject({ model: 'model-a' });
@@ -75,16 +85,42 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('skill approval transaction', ()
     const stale = await propose('update_skill', { ...args, instructions: 'Stale' });
     const edit = await propose('update_skill', { description: 'Review diffs', name: 'review' });
     expect((await fresh.findById('review'))?.description).toBe(args.description);
-    await edit(true);
+    const saved = await edit(true);
+    expect(saved).toMatchObject({
+      descriptionChanged: true,
+      instructionsChanged: false,
+      shouldContinue: false,
+      status: 'approved',
+    });
+    expect(saved.contentHash).toBe((await fresh.findById('review'))?.contentHash);
     await expect(stale(true)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(stale(false)).resolves.toMatchObject({ shouldContinue: true, status: 'rejected' });
     expect(await fresh.findById('review')).toMatchObject({
       description: 'Review diffs',
       instructions: args.instructions,
       sourceType: 'chat',
     });
+    const changeBody = await propose('update_skill', {
+      instructions: 'Review the saved body',
+      name: 'review',
+    });
+    const changed = await changeBody(true);
+    expect(changed).toMatchObject({
+      descriptionChanged: false,
+      instructionsChanged: true,
+      shouldContinue: true,
+      status: 'approved',
+    });
+    expect(changed.contentHash).not.toBe(saved.contentHash);
+    expect(changed.contentHash).toBe((await fresh.findById('review'))?.contentHash);
     const unchecked = await propose('update_skill', { instructions: 'Unchecked', name: 'review' });
     await model.toggleTopicSkill(topicId, 'review', false);
     await expect(unchecked(true)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await db.insert(messages).values({ content: 'Newer question', role: 'user', topicId, userId });
+    await expect(unchecked(false)).resolves.toMatchObject({
+      shouldContinue: false,
+      status: 'rejected',
+    });
     await model.toggleTopicSkill(topicId, 'review', true);
     await model.delete('review');
     expect((await topicModel.findById(topicId))?.metadata).toMatchObject({

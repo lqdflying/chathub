@@ -36,6 +36,9 @@ const Tool = memo<InspectorProps>(
     const [showDetail, setShowDetail] = useState(type !== 'mcp');
     const [showPluginRender, setShowPluginRender] = useState(type === 'builtin');
     const isLoading = useChatStore(chatSelectors.isInToolsCalling(messageId, index));
+    const isGenerating = useChatStore(
+      (s) => identifier === SkillLoaderManifest.identifier && s.chatLoadingIds.includes(messageId),
+    );
     const toolMessage = useChatStore(chatSelectors.getMessageByToolCallId(id), isEqual);
 
     useEffect(() => {
@@ -54,6 +57,7 @@ const Tool = memo<InspectorProps>(
         toolMessage.plugin?.identifier === SkillLoaderManifest.identifier &&
         toolMessage.content
       ) {
+        if (isLoading || isGenerating) return <ServerToolStatus loading />;
         return (
           <Flexbox style={style}>
             <BuiltinType

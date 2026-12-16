@@ -1,3 +1,5 @@
+import { hasPendingSkillProposal } from '@/services/skill/proposal';
+
 import type { ChatAIChatState } from '../slices/aiChat/initialState';
 import { laneScopedClearKey } from './conversationClearGeneration';
 import { messageMapKey } from './messageMapKey';
@@ -137,6 +139,7 @@ export const hasPendingModelContinue = (
   messages: Array<{ id: string; parentId?: string | null; role?: string }>,
   assistantMessageId: string,
 ): boolean => {
+  if (hasPendingSkillProposal(messages, assistantMessageId)) return false;
   const toolIds = messages
     .filter((message) => message.role === 'tool' && message.parentId === assistantMessageId)
     .map((message) => message.id);

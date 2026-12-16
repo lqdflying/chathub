@@ -48,6 +48,25 @@ describe('deferredBrowserGeneration helpers', () => {
     ).toBe(false);
   });
 
+  it('does not resume a mixed tool batch waiting on skill approval during return sync', () => {
+    const messages = [
+      { id: 'assistant', role: 'assistant' },
+      { id: 'search', parentId: 'assistant', role: 'tool' },
+      {
+        content: JSON.stringify({
+          identifier: 'reviewer',
+          proposalHash: 'a'.repeat(64),
+          status: 'pending',
+        }),
+        id: 'proposal',
+        parentId: 'assistant',
+        plugin: { identifier: 'lobe-skill-loader' },
+        role: 'tool',
+      },
+    ];
+    expect(hasPendingModelContinue(messages, 'assistant')).toBe(false);
+  });
+
   it('protects every message in a deferred conversation, including RAG user rows', () => {
     const key = deferredBrowserGenerationLaneKey('session', 'topic', null);
     const mapKey = messageMapKey('session', 'topic');

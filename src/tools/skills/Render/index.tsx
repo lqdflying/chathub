@@ -12,6 +12,7 @@ import type { SkillProposal } from '@/services/skill/proposal';
 import { SkillProposalCard } from './SkillProposalCard';
 
 interface SkillLoaderContent {
+  baseHash?: unknown;
   contentHash?: unknown;
   error?: unknown;
   identifier?: unknown;

@@ -38,6 +38,7 @@ import {
   waitForConversationGeneration,
 } from '@/services/conversationGeneration';
 import { messageService } from '@/services/message';
+import { hasPendingSkillProposal } from '@/services/skill/proposal';
 import { captureAccountMutationSnapshot, isAccountMutationCurrent } from '@/store/accountMutation';
 import { ChatStore } from '@/store/chat/store';
 import {
@@ -53,6 +54,7 @@ import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 import { userGeneralSettingsSelectors, userProfileSelectors } from '@/store/user/selectors';
 import { getUserStoreState } from '@/store/user/store';
+import { SkillLoaderManifest } from '@/tools/skills';
 import { merge } from '@/utils/merge';
 import { setNamespace } from '@/utils/storeDebug';
 
@@ -1121,8 +1123,8 @@ export const chatAiGroupChat: StateCreator<
           const authorName = authorInfo?.title || (msg.role === 'user' ? realUserName : 'Unknown');
           const authorId = msg.role === 'user' ? 'user' : msg.agentId || 'unknown';
 
-          // Keep user message as-is
-          if (msg.role === 'user') {
+          // Skill results must remain parseable JSON for the next model request.
+          if (msg.role === 'user' || msg.plugin?.identifier === SkillLoaderManifest.identifier) {
             return {
               ...msg,
               content: msg.content,
@@ -1179,6 +1181,8 @@ export const chatAiGroupChat: StateCreator<
               inPortalThread: false,
             });
             if (!isCurrentConversation()) return;
+            const rows = get().messagesMap[messageMapKey(groupId, activeTopicId)] ?? [];
+            if (hasPendingSkillProposal(rows, assistantId)) return;
 
             // Change: if an agent message is a tool call, make the same agent speak again
             // instead of asking supervisor for a decision.

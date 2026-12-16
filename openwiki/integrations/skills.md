@@ -121,8 +121,9 @@ Storage keeps a compact load result with the skill identifier and content
 hash. For a checked skill loaded since the latest user message, the browser
 and worker verify that hash against the catalog and the resolved record.
 They insert the instructions into the outgoing tool result for that call ID.
-The system message stays stable across the tool call. The next user turn
-drops earlier skill tool calls and results, including proposed edits.
+The system message stays stable across a load. Later user turns retain
+compact approval and rejection results alongside their calls. They omit
+draft arguments, prior instruction bodies, and unchecked identifiers.
 
 ## Skill proposals
 
@@ -132,9 +133,9 @@ selection and accepts a description, instructions, or both. Each tool validates
 the proposed document and leaves the installed skill unchanged. A pending
 proposal pauses model continuation for the whole batch after all sibling
 tools finish. Tool arguments hold the draft. The tool message stores the
-pending status, identifier,
-proposal hash and, for updates, the installed content hash. The client history
-sanitizer retains these fields so a pending card survives a reload.
+pending status, identifier, proposal hash and, for updates, the installed
+content hash. The client history sanitizer retains these fields so a pending
+card survives a reload.
 
 Only the authenticated `decideSkillProposal` mutation can apply a chat draft.
 It locks the account's tool message, checks the decision against the preview,
@@ -142,6 +143,19 @@ and commits the decision and skill write together. Creation uses an insert
 that cannot replace a name. Updates preserve provenance and check the content
 hash at write time. Rejection closes the proposal. No model tool can approve,
 reject, enable, or uninstall a skill.
+
+The decision transaction checks the latest user or assistant message and
+the other proposals in the same batch. Only the last decision for the latest
+turn requests a follow-up. The chat store updates the originating tool row
+before requesting a continuation through the normal worker or browser path.
+The client skips a late reply after an account switch, Stop or a newer
+turn. A decision remains saved even if the follow-up fails.
+
+An approved update stores the new content hash and which fields changed.
+For the current turn, the outgoing `update_skill` result includes freshly
+resolved instructions only if the skill is still selected and both the
+catalog and resolved hashes match the approved version. Creation never
+checks a new skill automatically.
 
 ## Skill diagnostics
 
@@ -152,7 +166,7 @@ selection mutation. Compare `skill_selection_save` on the server with
 after dispatch, so an off-screen save can report `applied` with
 `visible=false`. Draft selections have no server write until topic creation.
 
-`skill_context` counts current-turn load results, matching resolved bodies,
+`skill_context` counts loads and approved reloads, matching resolved bodies,
 and matching tool calls retained after context processing. Both browser and
 worker builders emit counts outside the provider payload. `skill_approval`
 correlates a validated proposal with the decision using a fingerprint of its

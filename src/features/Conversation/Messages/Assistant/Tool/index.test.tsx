@@ -11,7 +11,7 @@ const storeMocks = vi.hoisted(() => ({ message: undefined as any }));
 vi.stubGlobal('React', React);
 
 vi.mock('@/store/chat', () => ({
-  useChatStore: (selector: (state: unknown) => unknown) => selector({}),
+  useChatStore: (selector: (state: unknown) => unknown) => selector({ chatLoadingIds: [] }),
 }));
 
 vi.mock('@/store/chat/selectors', () => ({

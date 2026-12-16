@@ -1,7 +1,7 @@
-import type { LobeChatDatabase } from '@lobechat/database';
+import type { LobeChatDatabase, Transaction } from '@lobechat/database';
 import { MAX_ACTIVE_SKILLS } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 
 import { SkillModel } from '@/database/models/skill';
 import { messagePlugins, messages, userInstalledSkills } from '@/database/schemas';
@@ -105,6 +105,55 @@ export const prepareSkillTool = async (
 const conflict = () =>
   new TRPCError({ code: 'CONFLICT', message: 'Skill or proposal has changed.' });
 
+// The conversation write lock serializes decisions, including those from other tabs.
+// Only the last decision in the latest batch may start a reply.
+const canResumeSkillTurn = async (
+  tx: Transaction,
+  userId: string,
+  row: Pick<
+    typeof messages.$inferSelect,
+    'groupId' | 'parentId' | 'sessionId' | 'threadId' | 'topicId'
+  >,
+) => {
+  if (!row.parentId) return false;
+  const [latest] = await tx
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.userId, userId),
+        row.topicId ? eq(messages.topicId, row.topicId) : isNull(messages.topicId),
+        row.groupId ? eq(messages.groupId, row.groupId) : isNull(messages.groupId),
+        row.groupId || row.topicId
+          ? undefined
+          : row.sessionId
+            ? eq(messages.sessionId, row.sessionId)
+            : isNull(messages.sessionId),
+        row.threadId ? eq(messages.threadId, row.threadId) : isNull(messages.threadId),
+        inArray(messages.role, ['user', 'assistant']),
+      ),
+    )
+    .orderBy(desc(messages.createdAt), desc(messages.messageOrder))
+    .limit(1);
+  if (latest?.id !== row.parentId) return false;
+  const siblings = await tx
+    .select({ content: messages.content })
+    .from(messages)
+    .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
+    .where(
+      and(
+        eq(messages.userId, userId),
+        eq(messages.parentId, row.parentId),
+        eq(messagePlugins.identifier, SkillLoaderManifest.identifier),
+        inArray(messagePlugins.apiName, [SkillCreateApiName, SkillUpdateApiName]),
+      ),
+    );
+  return !siblings.some(({ content }) => {
+    const result = readSkillToolResult(content ?? '');
+    return result && 'status' in result && result.status === 'pending';
+  });
+};
+
 // Only the authenticated card action can apply a proposal. The model-facing
 // tools never receive a write operation or an approval parameter.
 export const decideSkillProposal = async (
@@ -123,6 +172,10 @@ export const decideSkillProposal = async (
         apiName: messagePlugins.apiName,
         args: messagePlugins.arguments,
         content: messages.content,
+        groupId: messages.groupId,
+        parentId: messages.parentId,
+        sessionId: messages.sessionId,
+        threadId: messages.threadId,
         topicId: messages.topicId,
       })
       .from(messages)
@@ -146,6 +199,9 @@ export const decideSkillProposal = async (
     )
       throw conflict();
     const identifier = pending.identifier;
+    let appliedUpdate:
+      | { contentHash: string; descriptionChanged: boolean; instructionsChanged: boolean }
+      | undefined;
     if (input.approve) {
       const args = skillArguments.parse(JSON.parse(row.args));
       if (
@@ -187,12 +243,21 @@ export const decideSkillProposal = async (
           )
           .returning({ identifier: userInstalledSkills.identifier });
         if (!updated) throw conflict();
+        appliedUpdate = {
+          contentHash,
+          descriptionChanged: description !== previous.description,
+          instructionsChanged: instructions !== previous.instructions,
+        };
       } else throw conflict();
     }
-    const result = { identifier, status: input.approve ? 'approved' : 'rejected' };
+    const result = {
+      ...appliedUpdate,
+      identifier,
+      status: input.approve ? 'approved' : 'rejected',
+    };
     await tx
       .update(messages)
       .set({ content: JSON.stringify(result), updatedAt: new Date() })
       .where(owned);
-    return result;
+    return { ...result, shouldContinue: await canResumeSkillTurn(tx, userId, row) };
   });

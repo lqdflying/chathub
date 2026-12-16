@@ -418,6 +418,47 @@ describe('ChatService', () => {
       });
     });
 
+    it.each(['approved', 'rejected'])(
+      'answers a later status question from the %s decision without disclosing an unchecked skill',
+      async (status) => {
+        const request = vi.spyOn(chatService, 'getChatCompletion');
+        vi.spyOn(skillService, 'getTopicSkills').mockResolvedValue([]);
+        const resolve = vi.spyOn(skillService, 'resolveSkills').mockResolvedValue([]);
+        const tool = {
+          apiName: 'update_skill',
+          arguments: '{"name":"private-skill","description":"private draft"}',
+          id: 'call',
+          identifier: 'lobe-skill-loader',
+          type: 'builtin',
+        };
+        await chatService.createAssistantMessage({
+          messages: [
+            { id: 'u', content: 'Update the skill', role: 'user', topicId: 'topic' },
+            { id: 'a', content: '', role: 'assistant', tools: [tool] },
+            {
+              id: 't',
+              parentId: 'a',
+              role: 'tool',
+              tool_call_id: tool.id,
+              plugin: tool,
+              content: JSON.stringify({ identifier: 'private-skill', contentHash: 'hash', status }),
+            },
+            { id: 'u2', role: 'user', content: 'done?' },
+          ] as UIChatMessage[],
+          model: 'gpt-4',
+          provider: 'openai',
+        });
+        const messages = request.mock.calls[0][0].messages!;
+        expect(messages.find((row) => row.role === 'tool')).toMatchObject({
+          content: JSON.stringify({ status }),
+          tool_call_id: 'call',
+        });
+        expect(messages.at(-1)?.content).toBe('done?');
+        expect(JSON.stringify(messages)).not.toMatch(/private-skill|private draft/);
+        expect(resolve).not.toHaveBeenCalled();
+      },
+    );
+
     it('keeps topic descriptions without advertising tools to a model without function calling', async () => {
       const request = vi.spyOn(chatService, 'getChatCompletion');
       const topicSkills = vi.spyOn(skillService, 'getTopicSkills').mockResolvedValue([

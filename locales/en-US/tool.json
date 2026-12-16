@@ -139,6 +139,7 @@
     "loaded": "Loaded skill: {{name}}",
     "reject": "Reject",
     "rejected": "Rejected skill change for {{name}}",
+    "replyFailed": "Your decision was saved. The follow-up could not start. Send a message to continue.",
     "update": "Update skill · {{name}}",
     "updateScope": "This changes the installed skill for every topic that uses it."
   },

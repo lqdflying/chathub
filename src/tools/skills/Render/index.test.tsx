@@ -9,15 +9,16 @@ import SkillLoaderRender from './index';
 
 vi.stubGlobal('React', React);
 
+const decideSkillProposal = vi.hoisted(() => vi.fn());
+
 vi.mock('@/services/skill', () => ({
-  skillService: { decideSkillProposal: vi.fn(), getSkill: vi.fn() },
+  skillService: { getSkill: vi.fn() },
 }));
 vi.mock('@/store/chat', () => ({
-  useChatStore: { getState: () => ({ activeId: 'assistant', internal_dispatchMessage: vi.fn() }) },
+  useChatStore: { getState: () => ({}) },
 }));
-vi.mock('@/store/skill', () => ({
-  useSkillStore: { getState: () => ({ refreshSkills: vi.fn() }) },
-}));
+
+vi.mock('@/store/chat/slices/plugin/action', () => ({ decideSkillProposal }));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -49,10 +50,7 @@ describe('SkillLoaderRender', () => {
       description: 'Review code',
       instructions: 'Read code',
     } as any);
-    vi.mocked(skillService.decideSkillProposal).mockResolvedValue({
-      identifier: 'reviewer',
-      status: 'approved',
-    });
+    decideSkillProposal.mockResolvedValue(undefined);
     render(
       <SkillLoaderRender
         args={args}
@@ -62,10 +60,11 @@ describe('SkillLoaderRender', () => {
     );
     expect(await screen.findByText('- Review code')).toBeTruthy();
     expect(screen.getByText('+ Read tests')).toBeTruthy();
-    expect(skillService.decideSkillProposal).not.toHaveBeenCalled();
+    expect(decideSkillProposal).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole('button', { name: 'skillLoader.approveUpdate' }));
     await waitFor(() =>
-      expect(skillService.decideSkillProposal).toHaveBeenCalledWith(
+      expect(decideSkillProposal).toHaveBeenCalledWith(
+        expect.any(Function),
         'message-1',
         proposalHash,
         true,
@@ -77,10 +76,7 @@ describe('SkillLoaderRender', () => {
   it('allows rejecting a new skill without installing it', async () => {
     const args = { description: 'Review diffs', instructions: 'Read tests', name: 'reviewer' };
     const proposalHash = skillProposalHash(args);
-    vi.mocked(skillService.decideSkillProposal).mockResolvedValue({
-      identifier: args.name,
-      status: 'rejected',
-    });
+    decideSkillProposal.mockResolvedValue(undefined);
     render(
       <SkillLoaderRender
         args={args}
@@ -91,7 +87,12 @@ describe('SkillLoaderRender', () => {
     expect(screen.getByText('Read tests')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'skillLoader.reject' }));
     expect(await screen.findByText('skillLoader.rejected')).toBeTruthy();
-    expect(skillService.decideSkillProposal).toHaveBeenCalledWith('message-2', proposalHash, false);
+    expect(decideSkillProposal).toHaveBeenCalledWith(
+      expect.any(Function),
+      'message-2',
+      proposalHash,
+      false,
+    );
   });
 
   it('renders nothing for malformed content', () => {

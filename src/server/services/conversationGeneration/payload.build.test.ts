@@ -208,6 +208,68 @@ describe('buildConversationChatPayload', () => {
     }
   });
 
+  it('reloads an approved update in its tool result and keeps only the decision for a later status question', async () => {
+    const tool = {
+      apiName: 'update_skill',
+      arguments: '{"name":"reviewer","instructions":"private draft"}',
+      id: 'update-call',
+      identifier: 'lobe-skill-loader',
+      type: 'builtin',
+    };
+    const receipt = {
+      contentHash: 'version',
+      descriptionChanged: true,
+      identifier: 'reviewer',
+      instructionsChanged: false,
+      status: 'approved',
+    };
+    const rows = [
+      { content: 'Update the description', id: 'u', role: 'user' },
+      { content: '', id: 'a', role: 'assistant', tools: [tool] },
+      {
+        content: JSON.stringify(receipt),
+        id: 't',
+        parentId: 'a',
+        plugin: tool,
+        role: 'tool',
+        tool_call_id: tool.id,
+      },
+    ];
+    const build = async () => {
+      const { payload } = await buildConversationChatPayload({
+        config: baseConfig,
+        db: {} as any,
+        excludeTopicId: 'topic',
+        messages: rows as any,
+        runtimeState,
+        userId: 'user-1',
+      });
+      return buildCodexResponsesPayload(payload, 'stable-key');
+    };
+    const followup = await build();
+    expect(JSON.stringify(followup)).not.toContain('private draft');
+    expect(followup.instructions).not.toContain('Review diffs carefully.');
+    const output = (input: unknown[]) =>
+      JSON.parse((input.find((item: any) => item.type === 'function_call_output') as any).output);
+    expect(output(followup.input)).toEqual({
+      descriptionChanged: true,
+      identifier: 'reviewer',
+      instructions: 'Review diffs carefully.',
+      instructionsChanged: false,
+      status: 'approved',
+    });
+    rows.push({ content: 'done?', id: 'u2', role: 'user' });
+    const next = await build();
+    expect(next.instructions).toEqual(followup.instructions);
+    expect(output(next.input)).toEqual({
+      descriptionChanged: true,
+      identifier: 'reviewer',
+      instructionsChanged: false,
+      status: 'approved',
+    });
+    expect(JSON.stringify(next.input)).not.toMatch(/Review diffs carefully|private draft/);
+  });
+
   it('counts memory, wrapped summary, skill XML, and per-user templates in the next-request window', async () => {
     const spy = vi.spyOn(usage, 'estimateFixedContextOverheadTokens');
     const skillBody = 'Review diffs carefully.';

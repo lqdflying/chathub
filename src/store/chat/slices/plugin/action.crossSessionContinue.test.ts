@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { chatService } from '@/services/chat';
 import * as conversationGeneration from '@/services/conversationGeneration';
 import { messageService } from '@/services/message';
+import { skillService } from '@/services/skill';
 import { useAgentStore } from '@/store/agent';
 import { chatSelectors } from '@/store/chat/selectors';
 import { useChatStore } from '@/store/chat/store';
@@ -11,6 +12,8 @@ import { deferredBrowserGenerationLaneKey } from '@/store/chat/utils/deferredBro
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { useSessionStore } from '@/store/session';
 import { useUserStore } from '@/store/user';
+
+import { decideSkillProposal } from './action';
 
 vi.mock('@/components/AntdStaticMethods', () => ({
   notification: { warning: vi.fn() },
@@ -81,6 +84,58 @@ describe('cross-session deferred tool continuation agent binding', () => {
       reason: 'unsupported_tool',
       toolName: 'kagi',
     } as any);
+  });
+
+  it('enqueues exactly one durable continuation for a decision made before leaving the topic', async () => {
+    const enqueue = vi.mocked(conversationGeneration.tryEnqueueConversationGeneration);
+    enqueue.mockClear().mockResolvedValueOnce({
+      assistantMessageId: 'follow-up',
+      id: 'operation',
+      kind: 'continue',
+      lane: 'lane',
+      laneGeneration: 2,
+      revision: 1,
+    } as any);
+    const attach = vi.fn();
+    vi.spyOn(skillService, 'decideSkillProposal').mockResolvedValue({
+      identifier: 'reviewer',
+      shouldContinue: true,
+      status: 'rejected',
+    });
+    useChatStore.setState({
+      activeId: 'session-a',
+      activeTopicId: 'topic-a',
+      attachConversationGeneration: attach,
+      messagesMap: {
+        [messageMapKey('session-a', 'topic-a')]: [
+          { id: 'request', role: 'user', content: 'Change my skill' },
+          { id: 'parent', role: 'assistant', content: '' },
+          {
+            id: 'proposal',
+            parentId: 'parent',
+            role: 'tool',
+            content: '{"status":"pending"}',
+            plugin: { apiName: 'update_skill', identifier: 'lobe-skill-loader' },
+          },
+        ] as UIChatMessage[],
+      },
+    });
+    const decision = decideSkillProposal(useChatStore.getState, 'proposal', 'hash', false);
+    useChatStore.setState({ activeId: 'session-b', activeTopicId: 'topic-b' });
+    await decision;
+    await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(1));
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({ model: 'kimi-k2.7-code', provider: 'moonshot' }),
+        idempotencyKey: 'continue:proposal',
+        kind: 'continue',
+        parentMessageId: 'proposal',
+        sessionId: 'session-a',
+        topicId: 'topic-a',
+      }),
+    );
+    enqueue.mockClear();
   });
 
   it('pairs session A messages with session A model/provider after leave to session B', async () => {

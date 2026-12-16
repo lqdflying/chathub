@@ -140,6 +140,7 @@ export default {
     loaded: '已加载技能：{{name}}',
     reject: '拒绝',
     rejected: '已拒绝技能变更：{{name}}',
+    replyFailed: '决定已保存，但无法启动后续回复。请发送消息继续。',
     update: '更新技能 · {{name}}',
     updateScope: '此更新将影响使用该技能的所有话题。',
   },

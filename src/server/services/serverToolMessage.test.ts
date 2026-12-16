@@ -28,10 +28,22 @@ describe('sanitizeServerToolMessageForClient', () => {
       { identifier: 'reviewer', proposalHash: 'a'.repeat(64), status: 'pending' },
       { contentHash: 'hash', identifier: 'reviewer', name: 'reviewer', status: 'loaded' },
       { identifier: 'reviewer', status: 'approved' },
+      {
+        contentHash: 'v2',
+        descriptionChanged: true,
+        identifier: 'reviewer',
+        instructionsChanged: false,
+        status: 'approved',
+      },
     ]) {
       const row = toolMessage({
         content: JSON.stringify({ ...content, instructions: 'legacy body' }),
-        plugin: { identifier: 'lobe-skill-loader' },
+        plugin: {
+          apiName: content.status === 'loaded' ? 'load_skill' : 'update_skill',
+          arguments: '{}',
+          identifier: 'lobe-skill-loader',
+          type: 'builtin',
+        },
       });
       expect(JSON.parse(sanitizeServerToolMessageForClient(row).content)).toEqual(content);
     }
