@@ -1,8 +1,10 @@
 import { LOADING_FLAT } from '@lobechat/const';
 import { UIChatMessage } from '@lobechat/types';
-import { describe, expect, it } from 'vitest';
+import { createHash, createHmac } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCompactionFingerprint } from '@/helpers/contextCompaction';
+import { createStoredCompactionFingerprint } from '@/server/services/compactionFingerprint';
 import { DalleManifest } from '@/tools/dalle';
 import { SandboxIdentifier } from '@/tools/sandbox/const';
 import { WebBrowsingManifest } from '@/tools/web-browsing';
@@ -24,6 +26,42 @@ const toolMessage = (overrides: Partial<UIChatMessage> = {}) =>
   }) as UIChatMessage;
 
 describe('sanitizeServerToolMessageForClient', () => {
+  const key = 'test-only-compaction-key';
+  beforeEach(() => {
+    vi.stubEnv('KEY_VAULTS_SECRET', key);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('binds predictable hidden results to the server key and message ID', () => {
+    const row = toolMessage({ content: '{"tier":"silver"}' });
+    const client = sanitizeServerToolMessageForClient(row);
+    const input = JSON.stringify([row.id, row.content]);
+    const expected = createHmac('sha256', key)
+      .update('chathub:compaction-tool\0')
+      .update(input)
+      .digest('hex');
+    expect(client.compactionToolDigest).toBe(expected);
+    expect(client.compactionToolDigest).not.toBe(createHash('sha256').update(input).digest('hex'));
+    const edited = sanitizeServerToolMessageForClient({ ...row, content: '{"tier":"bronze"}' });
+    expect(edited.compactionToolDigest).not.toBe(expected);
+    const original = createCompactionFingerprint({ messages: [client] });
+    expect(createStoredCompactionFingerprint({ messages: [row] })).toBe(original);
+    vi.stubEnv('KEY_VAULTS_SECRET', 'rotated-test-key');
+    expect(createStoredCompactionFingerprint({ messages: [row] })).not.toBe(original);
+  });
+
+  it('keeps the row readable and redacted when the server key is unavailable', () => {
+    vi.stubEnv('KEY_VAULTS_SECRET', '');
+    expect(sanitizeServerToolMessageForClient(toolMessage())).toMatchObject({
+      compactionToolDigest: null,
+      content: '',
+      pluginState: { success: true },
+    });
+    expect(createStoredCompactionFingerprint({ messages: [toolMessage()] })).toBeUndefined();
+  });
+
   it('restores pending skill cards and load markers without legacy instructions', () => {
     for (const content of [
       { identifier: 'reviewer', proposalHash: 'a'.repeat(64), status: 'pending' },
@@ -49,7 +87,7 @@ describe('sanitizeServerToolMessageForClient', () => {
       const sanitized = sanitizeServerToolMessageForClient(row);
       expect(JSON.parse(sanitized.content)).toEqual(content);
       expect(createCompactionFingerprint({ messages: [sanitized] })).toBe(
-        createCompactionFingerprint({ messages: [row] }),
+        createStoredCompactionFingerprint({ messages: [row] }),
       );
     }
   });

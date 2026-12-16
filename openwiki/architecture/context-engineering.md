@@ -183,14 +183,22 @@ Both recheck the current store before starting compaction. When the reply finish
 checks the threshold again, even if the estimate stayed the same. Pre-send compaction and
 overflow recovery run inside the send and keep their own eligibility checks.
 
-Before hiding a server tool result, `sanitizeServerToolMessageForClient` puts the SHA-256
-digest of `[id, content]` on the UI row as `compactionToolDigest`. This includes image results
-and skill cards whose visible JSON differs from the stored result. The browser uses the digest
-in `createCompactionFingerprint`. Browser-run tools use their local content to compute the same
-digest. The worker reads full rows for summarization and recomputes each digest from storage.
-Both inline and background saves repeat this check on the locked rows, preserving SQL null
-content. An edited result invalidates the plan even when its length and visible status stay the
-same. The digest lives only on the UI copy and is regenerated on fetch, including for old topics.
+Before hiding a server tool result, `sanitizeServerToolMessageForClient` adds
+`compactionToolDigest` to the UI copy. The server computes HMAC-SHA-256 over the
+`chathub:compaction-tool` domain, a null byte and the JSON pair `[id, content]` using
+`KEY_VAULTS_SECRET`. This also covers image results and skill cards. A missing key leaves
+the body hidden and prevents compaction of that prefix. Browser-run tools use an unkeyed
+SHA-256 digest of their visible data. The worker, overflow recovery and locked save each
+derive the fingerprint from stored rows, preserving SQL nulls. The save also looks up plugin
+data to recognize legacy server tools. Even a same-length edit invalidates a stale summary.
+
+When an inline plan includes hidden results, the browser sends the topic ID, prefix length,
+fingerprint, Assist preset and pre-send flag to `topic.summarizeMemoryCompaction`. The server
+checks the authenticated topic and ordered prefix, resolves the account's History Compress
+model and sizes batches using the full results. It returns only the summary and covered row
+count. The browser advances the cursor through that count after the normal locked save.
+Stop cancels the isolated request. A missing or changed result leaves the cursor in place.
+Inline plans with only visible content use the browser summarizer.
 
 Topic compaction is incremental. Raw messages remain in storage; the topic metadata field
 `historySummaryLastMessageId` records the last complete turn represented by `historySummary`.

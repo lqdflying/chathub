@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getServerDB } from '@/database/core/db-adaptor';
 import { MessageModel } from '@/database/models/message';
@@ -92,10 +92,15 @@ describe('aiChatRouter', () => {
   vi.mocked(getServerDB).mockResolvedValue(mockCtx.serverDB as any);
 
   beforeEach(() => {
+    vi.stubEnv('KEY_VAULTS_SECRET', 'test-compaction-key');
     vi.clearAllMocks();
     durableMocks.findByIdempotencyKey.mockResolvedValue(undefined);
     durableMocks.findUnsupportedConversationTool.mockResolvedValue(undefined);
     vi.mocked(isDurableConversationGenerationEnabled).mockResolvedValue(false);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it('should create a topic and user message while reserving the assistant id', async () => {

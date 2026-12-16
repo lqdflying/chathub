@@ -2,11 +2,11 @@ import type { ChatTopicMetadata } from '@lobechat/types';
 
 import type { MessageModel } from '@/database/models/message';
 import type { TopicModel } from '@/database/models/topic';
-import { createCompactionFingerprint } from '@/helpers/contextCompaction';
 import {
   remainingMessagesAfterCursor,
   withReportedInputTokenFloorMetadata,
 } from '@/helpers/reportedContextTokens';
+import { createStoredCompactionFingerprint } from '@/server/services/compactionFingerprint';
 
 export type PersistMemoryCompactionResult =
   | { accepted: false }
@@ -64,7 +64,7 @@ export const persistMemoryCompactionIfCurrent = async ({
   const latestCandidates = candidateMessageIds
     .map((id) => lockedById.get(id))
     .filter((row): row is NonNullable<typeof row> => row !== undefined);
-  const latestFingerprint = createCompactionFingerprint({
+  const latestFingerprint = createStoredCompactionFingerprint({
     cursorId: latestMetadata.historySummaryLastMessageId,
     messages: latestCandidates,
     summary: latestTopic.historySummary || undefined,

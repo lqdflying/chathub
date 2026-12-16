@@ -1,7 +1,7 @@
 import { LOADING_FLAT } from '@lobechat/const';
 import { UIChatMessage } from '@lobechat/types';
 
-import { createCompactionToolDigest } from '@/helpers/compactionToolDigest';
+import { createHiddenToolDigest } from '@/server/services/compactionFingerprint';
 import { readSkillToolResult } from '@/services/skill/proposal';
 import {
   getServerToolSuccess,
@@ -21,7 +21,7 @@ export const sanitizeServerToolMessageForClient = (message: UIChatMessage): UICh
 
   const sanitized = {
     ...message,
-    compactionToolDigest: createCompactionToolDigest(message.id, message.content),
+    compactionToolDigest: createHiddenToolDigest(message),
     content: '',
     error: undefined,
     pluginError: undefined,

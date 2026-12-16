@@ -14,9 +14,13 @@ const LEGACY_SERVER_TOOL_IDENTIFIERS = new Set([
   WebBrowsingManifest.identifier,
 ]);
 
-export const isServerExecutedToolMessage = (message: UIChatMessage) => {
+export const isServerExecutedToolMessage = (message: {
+  metadata?: unknown;
+  plugin?: { identifier?: string | null } | null;
+  pluginState?: unknown;
+}) => {
   const identifier = message.plugin?.identifier;
-  if (message.metadata?.serverExecuted === true) return true;
+  if ((message.metadata as { serverExecuted?: boolean } | null)?.serverExecuted === true) return true;
   if (identifier === DalleManifest.identifier) return false;
   if (!identifier) return false;
 

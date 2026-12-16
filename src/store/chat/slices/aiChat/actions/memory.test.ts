@@ -1,11 +1,11 @@
 import type { UIChatMessage } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createCompactionFingerprint } from '@/helpers/contextCompaction';
 import { estimateContextUsageAsync } from '@/helpers/estimateContextUsageAsync';
 import { getModelContextWindowTokens } from '@/helpers/modelContextWindowTokens';
 import { getLatestReportedInputTokens, nextReportedInputTokenFloorAfterMessageId } from '@/helpers/reportedContextTokens';
 import * as compactionDebugClient from '@/libs/logger/compactionDebugClient';
+import { createStoredCompactionFingerprint } from '@/server/services/compactionFingerprint';
 import { sanitizeServerToolMessagesForClient } from '@/server/services/serverToolMessage';
 import { chatService } from '@/services/chat';
 import {
@@ -60,6 +60,7 @@ vi.mock('@/services/topic', () => ({
     mergeReportedInputTokenFloorWatermark: vi.fn(),
     persistMemoryCompaction: vi.fn(),
     removeTopic: vi.fn(),
+    summarizeMemoryCompaction: vi.fn(),
     updateTopic: vi.fn(),
   },
 }));
@@ -224,30 +225,59 @@ describe('chat memory actions', () => {
     );
   });
 
-  it('sends the stored tool fingerprint for pre-send compaction without exposing the result', async () => {
-    const stored = [
-      message('u1', 'user'),
-      message('a1', 'assistant'),
-      { ...message('t1', 'tool', 'private MCP output'), metadata: { serverExecuted: true } },
-      message('a2', 'assistant'),
-      message('u2', 'user'),
-    ];
-    const client = sanitizeServerToolMessagesForClient(stored);
-    setConversation({ messagesMap: { [messageMapKey(SESSION_ID, TOPIC_ID)]: client } });
-    const result = await useChatStore
-      .getState()
-      .triggerTokenThresholdMemoryCompaction(new AbortController());
+  it.each(['success', 'failed', 'aborted'] as const)(
+    'handles a %s server summary for a hidden result before send',
+    async (outcome) => {
+      const stored = [
+        message('u1', 'user'),
+        message('a1', 'assistant'),
+        { ...message('t1', 'tool', 'private MCP output'), metadata: { serverExecuted: true } },
+        message('a2', 'assistant'),
+        message('u2', 'user'),
+      ];
+      vi.stubEnv('KEY_VAULTS_SECRET', 'test-compaction-key');
+      const client = sanitizeServerToolMessagesForClient(stored);
+      const expectedFingerprint = createStoredCompactionFingerprint({ messages: stored.slice(0, 4) });
+      vi.unstubAllEnvs();
+      const controller = new AbortController();
+      vi.mocked(topicService.summarizeMemoryCompaction).mockImplementationOnce(async () => {
+        if (outcome === 'aborted') controller.abort();
+        if (outcome === 'failed') return null;
+        return { historySummary: 'server summary', messageCountIncluded: 4 };
+      });
+      setConversation({ messagesMap: { [messageMapKey(SESSION_ID, TOPIC_ID)]: client } });
+      const result = await useChatStore
+        .getState()
+        .triggerTokenThresholdMemoryCompaction(controller);
 
-    expect(result.status).toBe('compacted');
-    expect(topicService.persistMemoryCompaction).toHaveBeenCalledWith(
-      TOPIC_ID,
-      expect.objectContaining({
-        candidateMessageIds: ['u1', 'a1', 't1', 'a2'],
-        expectedFingerprint: createCompactionFingerprint({ messages: stored.slice(0, 4) }),
-      }),
-    );
-    expect(JSON.stringify(client)).not.toContain('private MCP output');
-  });
+      expect(chatService.fetchPresetTaskResult).not.toHaveBeenCalled();
+      expect(topicService.summarizeMemoryCompaction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          expectedFingerprint,
+          messageCount: 4,
+          preSend: true,
+          topicId: TOPIC_ID,
+        }),
+        controller.signal,
+      );
+      expect(JSON.stringify(client)).not.toContain('private MCP output');
+      if (outcome !== 'success') {
+        expect(result.status).toBe(outcome === 'aborted' ? 'ineligible' : 'failed');
+        expect(topicService.persistMemoryCompaction).not.toHaveBeenCalled();
+        return;
+      }
+      expect(result.status).toBe('compacted');
+      expect(topicService.persistMemoryCompaction).toHaveBeenCalledWith(
+        TOPIC_ID,
+        expect.objectContaining({
+          candidateMessageIds: ['u1', 'a1', 't1', 'a2'],
+          compactedThroughMessageId: 'a2',
+          expectedFingerprint,
+          historySummary: 'server summary',
+        }),
+      );
+    },
+  );
 
   it.each(['manual', 'token_threshold'])('allows %s compaction with unlimited history', async (trigger) => {
     vi.mocked(agentChatConfigSelectors.currentChatConfig).mockReturnValue({

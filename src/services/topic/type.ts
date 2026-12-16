@@ -24,6 +24,14 @@ export interface QueryTopicParams {
   pageSize?: number;
 }
 
+export interface InlineCompactionInput {
+  assistanceLevel?: 'minimal' | 'balanced' | 'rich';
+  expectedFingerprint: string;
+  messageCount: number;
+  preSend: boolean;
+  topicId: string;
+}
+
 export interface ITopicService {
   createTopic(params: CreateTopicParams, options?: ConversationWriteOptions): Promise<string>;
   batchCreateTopics(
@@ -62,6 +70,10 @@ export interface ITopicService {
       }
     | undefined
   >;
+  summarizeMemoryCompaction(
+    input: InlineCompactionInput,
+    signal?: AbortSignal,
+  ): Promise<{ historySummary: string; messageCountIncluded: number } | null>;
   persistMemoryCompaction(
     id: string,
     params: {

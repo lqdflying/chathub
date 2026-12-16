@@ -350,8 +350,9 @@ which runs inside a chat request.
 - **Client payloads**: `sanitizeServerToolMessageForClient` in
   `src/server/services/serverToolMessage.ts` replaces completed server-executed
   tool content and detailed state with an empty body and `{ success }` before
-  message reads return to the browser. Full content remains in the database for
-  model context. The generic tool renderer shows only a success or failure line;
+  message reads return to the browser. The browser gets an opaque
+  [compaction digest](../architecture/context-engineering.md#topic-compaction-and-watermarks).
+  The server reads full results from storage for model context and summarization. The generic tool renderer shows only a success or failure line;
   browser-fallback tools such as DALL·E keep their artifact UI. HTTP MCP rows are
   marked when the server creates them; older MCP rows are recognized by their
   `chathubMcpResultRecovery` state. Finished rows also persist

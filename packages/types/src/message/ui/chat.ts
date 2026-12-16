@@ -43,8 +43,8 @@ export interface UIChatMessage {
    */
   children?: AssistantContentBlock[];
   chunksList?: ChatFileChunk[];
-  /** Server-computed before hiding tool output. Only present on the UI copy. */
-  compactionToolDigest?: string;
+  /** Opaque server digest for hidden tool output. Null means compaction is unavailable. */
+  compactionToolDigest?: string | null;
   content: string;
   createdAt: number;
   error?: ChatMessageError | null;

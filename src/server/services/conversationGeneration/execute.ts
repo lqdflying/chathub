@@ -38,16 +38,17 @@ import { UserModel } from '@/database/models/user';
 import { idGenerator } from '@/database/utils/idGenerator';
 import {
   CONTEXT_COMPACTION_MAX_BATCH_MESSAGES,
+  MAX_PRE_SEND_BATCHES,
   buildOversizedCompactionTurnStub,
   buildSimpleCompletionSampling,
   countCompactionPromptTokens,
-  createCompactionFingerprint,
   getCompactionSummarizerContextWindow,
   getCompactionSummarizerInputBudget,
   getListedModelContextWindowTokens,
   getMessagesAfterHistorySummaryCursor,
   getSettledCompactionPrefixes,
   parseCompactionSummarizerContextWindow,
+  resolvePendingCompactionHistory,
   splitCompactionBatches,
 } from '@/helpers/contextCompaction';
 import { getContextCompactionMaxSummaryTokens } from '@/helpers/contextUsageEstimate';
@@ -78,6 +79,7 @@ import {
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { initModelRuntimeWithUserPayload } from '@/server/modules/ModelRuntime';
 import { AiChatService } from '@/server/services/aiChat';
+import { createStoredCompactionFingerprint } from '@/server/services/compactionFingerprint';
 import { TokenEstimationService } from '@/server/services/tokenEstimation';
 import {
   ConversationWriteRejectedError,
@@ -96,6 +98,7 @@ import {
 import { composeSystemRole } from '@/services/chat/composeSystemRole';
 import { resolveOpenAICompatibleChatRoute } from '@/services/chat/openAICompatibleRoute';
 import { latestUserSkillIds } from '@/services/skill/context';
+import type { InlineCompactionInput } from '@/services/topic/type';
 import { DalleManifest } from '@/tools/dalle';
 import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
 import { SkillLoaderManifest } from '@/tools/skills';
@@ -1300,6 +1303,12 @@ const executeChat = async (
     const summarizerCard = runtimeState.enabledAiModels?.find(
       (item) => item.id === summarizerModel && item.providerId === summarizerProvider,
     );
+    const expectedFingerprint = createStoredCompactionFingerprint({
+      cursorId: currentCursor ?? undefined,
+      messages: candidates,
+      summary: currentSummary,
+    });
+    if (!expectedFingerprint) return undefined;
     const recoveryOperation: ConversationGenerationOperation = {
       ...operation,
       config: {
@@ -1307,11 +1316,7 @@ const executeChat = async (
         compaction: {
           candidateMessageIds: candidates.map(({ id }) => id),
           expectedCursorId: currentCursor ?? undefined,
-          expectedFingerprint: createCompactionFingerprint({
-            cursorId: currentCursor ?? undefined,
-            messages: candidates,
-            summary: currentSummary,
-          }),
+          expectedFingerprint,
           expectedHistorySummary: currentSummary,
           summarizerContextWindow: summarizerCard?.contextWindowTokens ?? undefined,
           trigger: 'token_threshold',
@@ -2205,9 +2210,14 @@ const injectRag = async (
   );
 };
 
+type CompletionContext = Pick<
+  ConversationGenerationOperation,
+  'config' | 'sessionId' | 'topicId' | 'userId'
+>;
+
 const runSimpleCompletion = async (
   db: LobeChatDatabase,
-  operation: ConversationGenerationOperation,
+  operation: CompletionContext,
   payload: Record<string, unknown>,
   signal?: AbortSignal,
 ) => {
@@ -2404,6 +2414,144 @@ const executeTts = async (
   await finalizeUnlessStopped(db, model, operation, options?.runSignal);
 };
 
+const summarizeCompactionBatches = async (
+  db: LobeChatDatabase,
+  operation: CompletionContext,
+  candidateMessages: UIChatMessage[],
+  options: { preSend?: boolean; runSignal?: AbortSignal; summarizerContextWindow?: number },
+) => {
+  options.runSignal?.throwIfAborted();
+  let historySummary = operation.config.historySummary || '';
+  const summaryMaxTokens = getContextCompactionMaxSummaryTokens(
+    operation.config.chatConfig?.assistanceLevel,
+  );
+  const summarizerWindow =
+    parseCompactionSummarizerContextWindow(options.summarizerContextWindow) ??
+    getCompactionSummarizerContextWindow(operation.config.model, operation.config.provider);
+  const summarizerBudget = getCompactionSummarizerInputBudget(summarizerWindow, summaryMaxTokens);
+  const batches = await splitCompactionBatches(
+    candidateMessages,
+    CONTEXT_COMPACTION_MAX_BATCH_MESSAGES,
+    {
+      previousSummary: historySummary || undefined,
+      summarizerContextWindow: summarizerWindow,
+      summaryMaxTokens,
+    },
+  );
+  const selected = options.preSend ? batches.slice(0, MAX_PRE_SEND_BATCHES) : batches;
+  let messageCountIncluded = 0;
+  for (const batch of selected) {
+    options.runSignal?.throwIfAborted();
+    messageCountIncluded += batch.length;
+    const estimatedTokens = await countCompactionPromptTokens(
+      batch,
+      historySummary || undefined,
+      summaryMaxTokens,
+    );
+    options.runSignal?.throwIfAborted();
+    if (estimatedTokens > summarizerBudget) {
+      // Soft-skip oversized complete turns so the cursor can advance past
+      // tool/code dumps that will never fit History Compress.
+      historySummary = buildOversizedCompactionTurnStub(batch, historySummary || undefined);
+      continue;
+    }
+    // C4: bound each summarizer completion; a deadline maps to a fail-once
+    // error (no Graphile retry), while a worker-fence abort stays an abort.
+    const summarizerTimeout = createCompactionSummarizerTimeoutSignal(options.runSignal);
+    let completion: Awaited<ReturnType<typeof runSimpleCompletion>>;
+    try {
+      completion = await runSimpleCompletion(
+        db,
+        operation,
+        {
+          ...chainSummaryHistory(batch, historySummary || undefined, { summaryMaxTokens }),
+          max_tokens: summaryMaxTokens,
+          stream: false,
+        },
+        summarizerTimeout.signal,
+      );
+      summarizerTimeout.signal.throwIfAborted();
+    } catch (error) {
+      if (summarizerTimeout.isSummarizerTimeout()) {
+        throw new CompactionSummarizerTimeoutError(resolveCompactionSummarizerTimeoutMs());
+      }
+      throw error;
+    }
+    const { content, reasoningChars } = completion;
+    if (!content) {
+      throw new EmptyCompactionSummaryError({
+        contentChars: 0,
+        reasoningChars,
+      });
+    }
+    historySummary = content;
+  }
+
+  return { historySummary, messageCountIncluded };
+};
+
+/** A pre-send user row can still be optimistic, so the last stored turn may be eligible. */
+export const summarizeInlineCompaction = async (
+  db: LobeChatDatabase,
+  userId: string,
+  input: InlineCompactionInput,
+  signal?: AbortSignal,
+) => {
+  signal?.throwIfAborted();
+  const { topicId, messageCount, preSend } = input;
+  const { messages, topics } = await new AiChatService(db, userId).getMessagesAndTopics({
+    includeTopic: true,
+    omitSessionFilter: true,
+    topicId,
+  });
+  const topic = topics && topics[0];
+  if (!topic || topic.id !== topicId || topic.groupId) return null;
+
+  const cursorId = (topic.metadata as ChatTopicMetadata | null)?.historySummaryLastMessageId;
+  const { pendingMessages, previousSummary } = resolvePendingCompactionHistory({
+    cursorId,
+    historySummary: topic.historySummary ?? undefined,
+    messages: messages.filter((row) => !row.threadId && !row.groupId && row.topicId === topicId),
+  });
+  const candidates = pendingMessages.slice(0, messageCount);
+  const next = pendingMessages[messageCount];
+  if (
+    candidates.length !== messageCount ||
+    (next ? next.role !== 'user' : !preSend) ||
+    candidates.at(-1)?.role === 'user' ||
+    createStoredCompactionFingerprint({
+      cursorId,
+      messages: candidates,
+      summary: topic.historySummary ?? undefined,
+    }) !== input.expectedFingerprint
+  ) {
+    return null;
+  }
+
+  // Resolve the destination from the authenticated account before sending private results.
+  const { model, provider } = await loadHistoryCompressModel(db, userId);
+  const runtime = await loadConversationRuntimeState(db, userId);
+  const card = runtime.enabledAiModels?.find(
+    (item) => item.id === model && item.providerId === provider,
+  );
+  return summarizeCompactionBatches(
+    db,
+    {
+      config: {
+        chatConfig: { assistanceLevel: input.assistanceLevel },
+        historySummary: previousSummary,
+        model,
+        provider,
+      },
+      sessionId: topic.sessionId,
+      topicId,
+      userId,
+    },
+    candidates,
+    { preSend, runSignal: signal, summarizerContextWindow: card?.contextWindowTokens ?? undefined },
+  );
+};
+
 type CompactionPlanResult =
   | { message: string; status: 'invalidated' }
   | {
@@ -2437,7 +2585,7 @@ const runCompactionPlan = async (
   const candidateMessages = compaction.candidateMessageIds
     .map((id) => messagesById.get(id))
     .filter(Boolean) as UIChatMessage[];
-  const initialFingerprint = createCompactionFingerprint({
+  const initialFingerprint = createStoredCompactionFingerprint({
     cursorId: compaction.expectedCursorId,
     messages: candidateMessages,
     summary: compaction.expectedHistorySummary,
@@ -2452,63 +2600,14 @@ const runCompactionPlan = async (
     };
   }
 
-  let historySummary = operation.config.historySummary || '';
-  const summaryMaxTokens = getContextCompactionMaxSummaryTokens(
-    operation.config.chatConfig?.assistanceLevel,
-  );
-  const summarizerWindow =
-    parseCompactionSummarizerContextWindow(compaction.summarizerContextWindow) ??
-    getCompactionSummarizerContextWindow(operation.config.model, operation.config.provider);
-  const summarizerBudget = getCompactionSummarizerInputBudget(summarizerWindow, summaryMaxTokens);
-  for (const batch of await splitCompactionBatches(
+  const { historySummary, messageCountIncluded } = await summarizeCompactionBatches(
+    db,
+    operation,
     candidateMessages,
-    CONTEXT_COMPACTION_MAX_BATCH_MESSAGES,
-    {
-      previousSummary: historySummary || undefined,
-      summarizerContextWindow: summarizerWindow,
-      summaryMaxTokens,
-    },
-  )) {
-    const estimatedTokens = await countCompactionPromptTokens(
-      batch,
-      historySummary || undefined,
-      summaryMaxTokens,
-    );
-    if (estimatedTokens > summarizerBudget) {
-      // Soft-skip oversized complete turns so the cursor can advance past
-      // tool/code dumps that will never fit History Compress.
-      historySummary = buildOversizedCompactionTurnStub(batch, historySummary || undefined);
-      continue;
-    }
-    // C4: bound each summarizer completion; a deadline maps to a fail-once
-    // error (no Graphile retry), while a worker-fence abort stays an abort.
-    const summarizerTimeout = createCompactionSummarizerTimeoutSignal(options?.runSignal);
-    let completion: Awaited<ReturnType<typeof runSimpleCompletion>>;
-    try {
-      completion = await runSimpleCompletion(
-        db,
-        operation,
-        {
-          ...chainSummaryHistory(batch, historySummary || undefined, { summaryMaxTokens }),
-          max_tokens: summaryMaxTokens,
-          stream: false,
-        },
-        summarizerTimeout.signal,
-      );
-    } catch (error) {
-      if (summarizerTimeout.isSummarizerTimeout()) {
-        throw new CompactionSummarizerTimeoutError(resolveCompactionSummarizerTimeoutMs());
-      }
-      throw error;
-    }
-    const { content, reasoningChars } = completion;
-    if (!content) {
-      throw new EmptyCompactionSummaryError({
-        contentChars: 0,
-        reasoningChars,
-      });
-    }
-    historySummary = content;
+    { runSignal: options?.runSignal, summarizerContextWindow: compaction.summarizerContextWindow },
+  );
+  if (messageCountIncluded !== candidateMessages.length) {
+    return { message: 'Incomplete compaction input.', status: 'invalidated' };
   }
 
   const compactedThroughMessageId = candidateMessages.at(-1)!.id;

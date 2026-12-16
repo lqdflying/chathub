@@ -26,6 +26,24 @@ vi.mock('@/components/Error/fetchErrorNotification', () => ({
 const trpcResult = (value: unknown) => ({ result: { data: { json: value } } });
 
 describe('lambda tRPC client links', () => {
+  it('isolates inline compaction so Stop reaches the request signal', async () => {
+    const controller = new AbortController();
+    const client = createLambdaClient({
+      fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        expect(input.toString()).toContain('/trpc/lambda/topic.summarizeMemoryCompaction');
+        expect(input.toString()).not.toContain('batch=1');
+        controller.abort();
+        expect(init?.signal?.aborted).toBe(true);
+        return new Response(JSON.stringify(trpcResult(null)));
+      }) as typeof fetch,
+      getAuthHeaders: async () => ({}),
+    });
+    await expect(client.topic.summarizeMemoryCompaction.mutate(
+      { expectedFingerprint: 'a'.repeat(64), messageCount: 3, preSend: true, topicId: 't' },
+      { signal: controller.signal },
+    )).resolves.toBeNull();
+  });
+
   it('blocks account-sensitive RPCs before fetch when ownership is unverified', async () => {
     const ownershipError = new DOMException(
       'user state ownership is not initialized',

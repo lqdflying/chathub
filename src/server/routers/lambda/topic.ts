@@ -294,6 +294,24 @@ export const topicRouter = router({
       });
     }),
 
+  summarizeMemoryCompaction: topicProcedure
+    .input(
+      z.object({
+        assistanceLevel: z.enum(['minimal', 'balanced', 'rich']).optional(),
+        expectedFingerprint: z.string().regex(/^[\da-f]{64}$/),
+        messageCount: z.number().int().positive(),
+        preSend: z.boolean(),
+        topicId: z.string().min(1),
+      }),
+    )
+    .mutation(async ({ ctx, input, signal }) => {
+      const { summarizeInlineCompaction } = await import(
+        '@/server/services/conversationGeneration/execute'
+      );
+      // Provider errors may include the private prompt. Expose only a failed summary.
+      return summarizeInlineCompaction(ctx.serverDB, ctx.userId, input, signal).catch(() => null);
+    }),
+
   updateTopic: topicProcedure
     .input(
       z.object({

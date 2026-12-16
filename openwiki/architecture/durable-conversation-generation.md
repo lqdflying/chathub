@@ -455,9 +455,9 @@ reports completion (including thrown failures) to tool diagnostics with
 `runtimePayload.runtimeProvider` (not the raw gateway id) so `DEBUG_*_CACHE`
 diagnostics match the SDK family the worker actually calls.
 
-The worker currently supports builtin web browsing, the Sandbox (`lobe-sandbox`, formerly Code Interpreter, on OpenSandbox), fixed Memory, [skill loading and proposals](../integrations/skills.md), HTTP MCP, the chat Image tool (`lobe-image-designer`), and prompt-only builtins with an empty `api` (Artifacts / `lobe-artifacts`). Enabling the Sandbox does not block enqueue. If the model calls any Sandbox API, the worker runs `invokeSandboxTool` and continues (`shouldContinue: true`) even when OpenSandbox is unset (`not configured`) or the command fails. A stop or lost heartbeat aborts the call and interrupts the running command. Image generation uses write-first `async_tasks` with deterministic ids; the worker owns provider execution, file persistence, cancellation, and model continuation. Non-HTTP MCP and unknown plugin runtimes remain capability-gated before durable enqueue, so the existing browser runtime handles the whole conversation rather than receiving a fake server success. Pre-send compaction stays on the client and runs
-**before durable enqueue**, so the worker chat payload reads the refreshed
-summary/cursor. Auto-create-topic sends create the topic and compact **that topic** first even
+The worker currently supports builtin web browsing, the Sandbox (`lobe-sandbox`, formerly Code Interpreter, on OpenSandbox), fixed Memory, [skill loading and proposals](../integrations/skills.md), HTTP MCP, the chat Image tool (`lobe-image-designer`), and prompt-only builtins with an empty `api` (Artifacts / `lobe-artifacts`). Enabling the Sandbox does not block enqueue. If the model calls any Sandbox API, the worker runs `invokeSandboxTool` and continues (`shouldContinue: true`) even when OpenSandbox is unset (`not configured`) or the command fails. A stop or lost heartbeat aborts the call and interrupts the running command. Image generation uses write-first `async_tasks` with deterministic ids; the worker owns provider execution, file persistence, cancellation, and model continuation. Non-HTTP MCP and unknown plugin runtimes remain capability-gated before durable enqueue, so the existing browser runtime handles the whole conversation rather than receiving a fake server success. The browser plans pre-send compaction **before durable enqueue**. For a prefix with hidden
+tool results, the [server summarizes the stored rows](context-engineering.md#topic-compaction-and-watermarks).
+The worker chat payload reads the refreshed summary and cursor. Auto-create-topic sends create the topic and compact **that topic** first even
 if the user has already opened another topic or switched to another assistant session; the RPC
 then uses that topic id and a force-title config so the placeholder Default Topic is replaced.
 Creation is idempotent via a stable client topic id scoped to the source account, session/group, and clear fence so a committed create can be retried after a lost response without crossing containers. Pre-create failures restore the editor when no topic id exists, and continue/retry
@@ -474,8 +474,8 @@ IDs, prior summary/cursor, fingerprint, watermarks, and expected conversation
 version. The worker batches that exact prefix and atomically verifies/persists
 the summary, cursor, archives, and bounded debug log. An edit, delete, clear, or
 other invalidation makes the operation `interrupted` instead of committing a
-stale summary. Compaction (`memory_compaction` and the client pre-send
-summarizer) sets the prompt and summary cap from the Assist preset (minimal 400 /
+stale summary. Compaction (`memory_compaction` and both pre-send
+summarizers) sets the prompt and summary cap from the Assist preset (minimal 400 /
 balanced 600 / rich 800 tokens) but, for thinking
 models, raises the API `max_tokens` by 2048 and sends documented thinking-off /
 lowest-effort fields. Title, language-detect, and translation share

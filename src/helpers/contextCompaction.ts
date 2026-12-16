@@ -178,6 +178,7 @@ export const CONTEXT_COMPACTION_WATERMARK_GAP = 0.2;
 export const CONTEXT_COMPACTION_MAX_SUMMARY_TOKENS = 400;
 export const CONTEXT_COMPACTION_REASONING_HEADROOM_TOKENS = 2048;
 export const CONTEXT_COMPACTION_MAX_BATCH_MESSAGES = 40;
+export const MAX_PRE_SEND_BATCHES = 3;
 /**
  * History Compress prompt size uses the shared tokenizer. The ASCII / non-ASCII
  * fallback is the failure path when that counter is unavailable.
@@ -717,7 +718,7 @@ export const createCompactionFingerprint = ({
 }: {
   cursorId?: string;
   messages: Array<{
-    compactionToolDigest?: string;
+    compactionToolDigest?: string | null;
     content: string | null;
     id: string;
     role: string;
@@ -729,13 +730,13 @@ export const createCompactionFingerprint = ({
       cursorId || null,
       summary || null,
       messages.map(({ compactionToolDigest, content, id, role }) => {
-        // Only sanitized UI rows carry a digest. Worker and locked database rows
-        // independently derive it from the current, unredacted tool output.
-        const value =
-          role === 'tool'
-            ? (compactionToolDigest ?? createCompactionToolDigest(id, content))
-            : (content ?? null);
-        return [id, role, value];
+        if (role !== 'tool') return [id, role, content ?? null];
+        // Only browser-visible tool bodies can be hashed without a server key.
+        const digest =
+          compactionToolDigest === undefined
+            ? createCompactionToolDigest(id, content)
+            : compactionToolDigest;
+        return [id, role, digest];
       }),
     ]),
   );

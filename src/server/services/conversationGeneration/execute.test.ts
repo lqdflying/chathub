@@ -2,7 +2,7 @@
 import { LOADING_FLAT } from '@lobechat/const';
 import type { UIChatMessage } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { UserModel } from '@/database/models/user';
 import { SandboxIdentifier } from '@/tools/sandbox/const';
@@ -12,6 +12,7 @@ import {
   getConversationVersion,
   withConversationWriteLockOrThrow,
 } from '@/server/services/conversationWriteLock';
+import { persistMemoryCompactionIfCurrent } from '@/server/services/memoryCompactionPersist';
 import { sanitizeServerToolMessagesForClient } from '@/server/services/serverToolMessage';
 
 import {
@@ -33,6 +34,7 @@ import {
   resolveToolLoopStopReason,
   shouldCreateToolContinuation,
   shouldGenerateConversationTitle,
+  summarizeInlineCompaction,
   UpstreamCompletionError,
 } from './execute';
 import { loadConversationRuntimeState } from './credentials';
@@ -3429,6 +3431,7 @@ describe('executeConversationGeneration dangling assistant pointer', () => {
 
 describe('executeConversationGeneration memory compaction', () => {
   beforeEach(() => {
+    vi.stubEnv('KEY_VAULTS_SECRET', 'test-compaction-key');
     vi.clearAllMocks();
     modelMocks.insertEvent.mockResolvedValue({ id: 1 });
     modelMocks.isSupersededByLaneGeneration.mockResolvedValue(false);
@@ -3441,6 +3444,114 @@ describe('executeConversationGeneration memory compaction', () => {
     runtimeMocks.chat.mockResolvedValue(new Response());
   });
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('summarizes the stored tool body before an optimistic send and rejects a stale plan', async () => {
+    const rows = [
+      { content: 'look up my tier', id: 'u1', role: 'user', topicId: 'topic-1' },
+      {
+        content: '{"tier":"silver"}',
+        id: 't1',
+        metadata: { serverExecuted: true, serverToolSuccess: true },
+        role: 'tool',
+        topicId: 'topic-1',
+      },
+      { content: 'done', id: 'a1', role: 'assistant', topicId: 'topic-1' },
+    ] as UIChatMessage[];
+    const client = sanitizeServerToolMessagesForClient(rows);
+    const input = {
+      expectedFingerprint: compactionHelpers.createCompactionFingerprint({ messages: client }),
+      messageCount: rows.length,
+      preSend: true,
+      topicId: 'topic-1',
+    };
+    const topics = [{ id: input.topicId, sessionId: 'session-1' }];
+    aiChatMocks.getMessagesAndTopics.mockResolvedValue({ messages: rows, topics });
+    userMocks.getUserState.mockResolvedValueOnce({
+      settings: { systemAgent: { historyCompress: { model: 'gpt-5-mini', provider: 'openai' } } },
+    });
+    vi.mocked(loadConversationRuntimeState).mockResolvedValueOnce({} as any);
+    vi.mocked(consumeProtocolResponse).mockResolvedValueOnce({ content: 'tier is silver' });
+    const result = await summarizeInlineCompaction({} as any, 'user-1', input);
+    expect(result).toEqual({ historySummary: 'tier is silver', messageCountIncluded: 3 });
+    expect(client[1].content).toBe('');
+    expect(runtimeMocks.chat.mock.calls[0][0].model).toBe('gpt-5-mini');
+    expect(runtimeMocks.chat.mock.calls[0][0].messages[1].content).toContain(rows[1].content);
+
+    const save = () => persistMemoryCompactionIfCurrent({
+      candidateMessageIds: client.map(({ id }) => id),
+      compactedThroughMessageId: client[result!.messageCountIncluded - 1].id,
+      expectedFingerprint: input.expectedFingerprint,
+      expectedHistorySummary: '',
+      historySummary: result!.historySummary,
+      messageModel: {
+        lockCompactionCandidateRows: messageMocks.lockCompactionCandidateRows,
+        queryMainTopicBoundaryRows: messageMocks.queryMainTopicBoundaryRows,
+      },
+      metadata: {},
+      topicId: input.topicId,
+      topicModel: { findById: topicMocks.findById, update: topicMocks.update },
+    });
+    topicMocks.findById.mockResolvedValue(topics[0]);
+    messageMocks.lockCompactionCandidateRows.mockResolvedValue(rows);
+    messageMocks.queryMainTopicBoundaryRows.mockResolvedValue(rows);
+    rows[1].content = '{"tier":"bronze"}';
+    await expect(save()).resolves.toEqual({ accepted: false });
+    await expect(summarizeInlineCompaction({} as any, 'user-1', input)).resolves.toBeNull();
+    aiChatMocks.getMessagesAndTopics.mockResolvedValue({ messages: [], topics });
+    await expect(summarizeInlineCompaction({} as any, 'user-1', input)).resolves.toBeNull();
+    expect(runtimeMocks.chat).toHaveBeenCalledTimes(1);
+    expect(topicMocks.update).not.toHaveBeenCalled();
+
+    rows[1].content = '{"tier":"silver"}';
+    await expect(save()).resolves.toMatchObject({
+      accepted: true,
+      metadata: { historySummaryLastMessageId: 'a1' },
+    });
+    expect(topicMocks.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('limits the stored pre-send prefix to three complete batches and honors Stop', async () => {
+    const rows = Array.from({ length: 61 }, (_, index) => [
+      { content: 'question', id: 'u' + index, role: 'user', topicId: 't' },
+      {
+        content: 'result',
+        id: 'r' + index,
+        metadata: { serverExecuted: true },
+        role: 'tool',
+        topicId: 't',
+      },
+    ]).flat() as UIChatMessage[];
+    const input = {
+      expectedFingerprint: compactionHelpers.createCompactionFingerprint({
+        messages: sanitizeServerToolMessagesForClient(rows),
+      }),
+      messageCount: rows.length,
+      preSend: true,
+      topicId: 't',
+    };
+    aiChatMocks.getMessagesAndTopics.mockResolvedValue({ messages: rows, topics: [{ id: 't' }] });
+    vi.mocked(loadConversationRuntimeState).mockResolvedValue({} as any);
+    vi.mocked(consumeProtocolResponse).mockResolvedValue({ content: 'merged' });
+    await expect(summarizeInlineCompaction({} as any, 'user-1', input)).resolves.toEqual({
+      historySummary: 'merged',
+      messageCountIncluded: 120,
+    });
+    expect(runtimeMocks.chat).toHaveBeenCalledTimes(3);
+
+    const controller = new AbortController();
+    vi.mocked(consumeProtocolResponse).mockImplementationOnce(async () => {
+      controller.abort();
+      return { content: 'interrupted' };
+    });
+    await expect(
+      summarizeInlineCompaction({} as any, 'user-1', input, controller.signal),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(runtimeMocks.chat).toHaveBeenCalledTimes(4);
+  });
+
   it.each([
     ['token_threshold', 'unchanged'],
     ['manual', 'unchanged'],
@@ -3448,7 +3559,7 @@ describe('executeConversationGeneration memory compaction', () => {
     ['manual', 'before persist'],
   ] as const)('validates hidden tool output for %s (edit: %s)', async (trigger, edit) => {
     const tool = {
-      content: 'stored MCP result A',
+      content: '{"tier":"silver"}',
       id: 'tool-1',
       metadata: { serverExecuted: true, serverToolSuccess: true },
       role: 'tool',
@@ -3458,10 +3569,22 @@ describe('executeConversationGeneration memory compaction', () => {
       // An assistant that only calls a tool can have SQL NULL content.
       { content: null, id: 'a1', role: 'assistant' },
       tool,
+      {
+        content: 'legacy MCP result',
+        id: 'legacy',
+        plugin: { identifier: 'legacy-mcp' },
+        pluginState: { chathubMcpResultRecovery: { status: 'persisted' } },
+        role: 'tool',
+      },
+      { content: 'browser result', id: 'browser', role: 'tool' },
       { content: 'done', id: 'a2', role: 'assistant' },
     ] as UIChatMessage[];
     const client = sanitizeServerToolMessagesForClient(original);
     expect(client[2].content).toBe('');
+    expect(client[3].content).toBe('');
+    expect(client[3].compactionToolDigest).toMatch(/^[\da-f]{64}$/);
+    expect(client[4].content).toBe('browser result');
+    expect(client[4].compactionToolDigest).toBeUndefined();
     expect(JSON.stringify(client)).not.toContain(tool.content);
     const plan = {
       candidateMessageIds: client.map(({ id }) => id),
@@ -3470,17 +3593,15 @@ describe('executeConversationGeneration memory compaction', () => {
       trigger,
     };
     const edited = original.map((message) =>
-      message === tool ? { ...message, content: 'stored MCP result B' } : message,
+      message === tool ? { ...message, content: '{"tier":"bronze"}' } : message,
     );
     aiChatMocks.getMessagesAndTopics.mockResolvedValue({
       messages: edit === 'before summary' ? edited : original,
     });
     topicMocks.findById.mockResolvedValue({ id: 'topic-1', metadata: {} });
     messageMocks.lockCompactionCandidateRows.mockResolvedValue(
-      (edit === 'before persist' ? edited : original).map(({ content, id, role }) => ({
-        content,
-        id,
-        role,
+      (edit === 'before persist' ? edited : original).map((message) => ({
+        ...message,
         threadId: null,
       })),
     );

@@ -11,6 +11,7 @@ import { StateCreator } from 'zustand/vanilla';
 
 import {
   CONTEXT_COMPACTION_MAX_BATCH_MESSAGES,
+  MAX_PRE_SEND_BATCHES,
   buildOversizedCompactionTurnStub,
   buildSimpleCompletionSampling,
   countCompactionPromptTokens,
@@ -257,8 +258,6 @@ const isRegularTopicCompaction = (state: ChatStore) =>
   !state.activeThreadId &&
   !state.portalThreadId &&
   !chatSelectors.mainTopicAIChats(state).some(({ groupId }) => !!groupId);
-
-const MAX_PRE_SEND_BATCHES = 3;
 
 async function runCompactionFromStore(
   set: (partial: (state: ChatStore) => Partial<ChatStore>, replace?: false, name?: string) => void,
@@ -635,25 +634,20 @@ async function runCompactionFromStore(
   compactionCandidateIds.set(compactionKey, candidateIdList);
   try {
   let historySummary = pending.previousSummary;
-  const summaryMaxTokens = getContextCompactionMaxSummaryTokens(
-    agentChatConfigSelectors.assistanceLevel(getAgentStoreState()),
+  const assistanceLevel = agentChatConfigSelectors.assistanceLevel(agentState);
+  const summaryMaxTokens = getContextCompactionMaxSummaryTokens(assistanceLevel);
+  const hasHiddenTools = candidateMessages.some(
+    (message) => message.role === 'tool' && message.compactionToolDigest !== undefined,
   );
+  if (candidateMessages.some((message) => message.compactionToolDigest === null)) {
+    return finish('failed', {
+      estimatedTokensBefore: beforeEstimate.totalToken,
+      reason: 'compaction_exception',
+    });
+  }
   const summarizerWindow = parseCompactionSummarizerContextWindow(
     getModelContextWindowTokens(chatModel, chatProvider),
   );
-  const batches = await splitCompactionBatches(candidateMessages, CONTEXT_COMPACTION_MAX_BATCH_MESSAGES, {
-    previousSummary: pending.previousSummary,
-    summarizerContextWindow: summarizerWindow,
-    summaryMaxTokens,
-  });
-  // Any abortable (pre-send) path stays bounded so Stop / send latency remain predictable.
-  const maxBatches = abortController ? MAX_PRE_SEND_BATCHES : batches.length;
-  const processedBatches = batches.slice(0, maxBatches);
-  // pre-send runs may process fewer batches than eligible; the cursor and stats below must
-  // only cover what was actually summarized, or the skipped batches are lost forever
-  const truncatedForPreSend = processedBatches.length < batches.length;
-  debug.truncatedForPreSend = truncatedForPreSend;
-
   if (
     isClientDurableConversationGenerationEnabled() &&
     !abortController &&
@@ -768,45 +762,28 @@ async function runCompactionFromStore(
     }
   }
 
-  const summarizerBudget = getCompactionSummarizerInputBudget(
-    summarizerWindow ?? 0,
-    summaryMaxTokens,
-  );
-
-  for (const batch of processedBatches) {
-    if (abortController?.signal.aborted) {
-      return finish('ineligible', { reason: 'aborted' });
-    }
-    const estimatedTokens = await countCompactionPromptTokens(
-      batch,
-      historySummary || undefined,
-      summaryMaxTokens,
-    );
-    if (summarizerWindow && estimatedTokens > summarizerBudget) {
-      historySummary = buildOversizedCompactionTurnStub(batch, historySummary || undefined);
-      continue;
-    }
-    const nextSummary = await summarizeBatch({
-      abortController,
-      messages: batch,
-      model: chatModel,
-      previousSummary: historySummary,
-      provider: chatProvider,
-      sessionId: requestedSessionId,
-      topicId: requestedTopicId,
-    });
-    if (abortController?.signal.aborted) {
-      return finish('ineligible', { reason: 'aborted' });
-    }
-    if (!isCurrentRequest()) {
-      return finish('ineligible', { reason: 'conversation_changed' });
-    }
-    if (!nextSummary) {
-      // fetchPresetTaskResult resolves without onFinish/onError when the request is
-      // aborted — a user Stop is not a summarizer failure
-      if (abortController?.signal.aborted) {
-        return finish('ineligible', { reason: 'aborted' });
-      }
+  let processedMessages: UIChatMessage[];
+  if (hasHiddenTools) {
+    // The UI has no tool bodies. Only the server can size and summarize these turns.
+    const result = await topicService
+      .summarizeMemoryCompaction(
+        {
+          assistanceLevel,
+          expectedFingerprint,
+          messageCount: candidateMessages.length,
+          preSend: !!abortController,
+          topicId: requestedTopicId,
+        },
+        abortController?.signal,
+      )
+      .catch(() => null);
+    if (abortController?.signal.aborted) return finish('ineligible', { reason: 'aborted' });
+    if (!isCurrentRequest()) return finish('ineligible', { reason: 'conversation_changed' });
+    if (
+      !result?.historySummary.trim() ||
+      result.messageCountIncluded < 1 ||
+      result.messageCountIncluded > candidateMessages.length
+    ) {
       return finish('failed', {
         estimatedTokensBefore: beforeEstimate.totalToken,
         highWatermark: high,
@@ -814,10 +791,72 @@ async function runCompactionFromStore(
         reason: 'empty_or_failed_summary',
       });
     }
-    historySummary = nextSummary;
-  }
+    historySummary = result.historySummary;
+    processedMessages = candidateMessages.slice(0, result.messageCountIncluded);
+  } else {
+    const batches = await splitCompactionBatches(
+      candidateMessages,
+      CONTEXT_COMPACTION_MAX_BATCH_MESSAGES,
+      {
+        previousSummary: pending.previousSummary,
+        summarizerContextWindow: summarizerWindow,
+        summaryMaxTokens,
+      },
+    );
+    const processedBatches = abortController ? batches.slice(0, MAX_PRE_SEND_BATCHES) : batches;
+    const summarizerBudget = getCompactionSummarizerInputBudget(
+      summarizerWindow ?? 0,
+      summaryMaxTokens,
+    );
 
-  const processedMessages = processedBatches.flat();
+    for (const batch of processedBatches) {
+      if (abortController?.signal.aborted) {
+        return finish('ineligible', { reason: 'aborted' });
+      }
+      const estimatedTokens = await countCompactionPromptTokens(
+        batch,
+        historySummary || undefined,
+        summaryMaxTokens,
+      );
+      if (summarizerWindow && estimatedTokens > summarizerBudget) {
+        historySummary = buildOversizedCompactionTurnStub(batch, historySummary || undefined);
+        continue;
+      }
+      const nextSummary = await summarizeBatch({
+        abortController,
+        messages: batch,
+        model: chatModel,
+        previousSummary: historySummary,
+        provider: chatProvider,
+        sessionId: requestedSessionId,
+        topicId: requestedTopicId,
+      });
+      if (abortController?.signal.aborted) {
+        return finish('ineligible', { reason: 'aborted' });
+      }
+      if (!isCurrentRequest()) {
+        return finish('ineligible', { reason: 'conversation_changed' });
+      }
+      if (!nextSummary) {
+        // fetchPresetTaskResult resolves without onFinish/onError when the request is
+        // aborted — a user Stop is not a summarizer failure
+        if (abortController?.signal.aborted) {
+          return finish('ineligible', { reason: 'aborted' });
+        }
+        return finish('failed', {
+          estimatedTokensBefore: beforeEstimate.totalToken,
+          highWatermark: high,
+          lowWatermark: low,
+          reason: 'empty_or_failed_summary',
+        });
+      }
+      historySummary = nextSummary;
+    }
+
+    processedMessages = processedBatches.flat();
+  }
+  const truncatedForPreSend = processedMessages.length < candidateMessages.length;
+  debug.truncatedForPreSend = truncatedForPreSend;
   const compactedThroughMessageId = processedMessages.at(-1)!.id;
   const previousHistorySummary = topic.historySummary ?? '';
   const previousMetadata = topic.metadata ?? {};

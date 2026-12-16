@@ -80,7 +80,7 @@ export class MessageModel {
     this.db = db;
   }
 
-  private attachPluginData = async (rows: DBMessageItem[]) => {
+  private attachPluginData = async <T extends { id: string; role: string }>(rows: T[]) => {
     const toolIds = rows.filter((row) => row.role === 'tool').map((row) => row.id);
     if (toolIds.length === 0) return rows;
 
@@ -520,10 +520,11 @@ export class MessageModel {
   lockCompactionCandidateRows = async (ids: string[]) => {
     if (ids.length === 0) return [];
 
-    return this.db
+    const rows = await this.db
       .select({
         content: messages.content,
         id: messages.id,
+        metadata: messages.metadata,
         role: messages.role,
         sessionId: messages.sessionId,
         threadId: messages.threadId,
@@ -534,6 +535,9 @@ export class MessageModel {
       .where(and(eq(messages.userId, this.userId), inArray(messages.id, ids)))
       .orderBy(asc(messages.id))
       .for('update');
+
+    // Legacy server tools may only be identifiable through the plugin row.
+    return this.attachPluginData(rows);
   };
 
   count = async (params?: {

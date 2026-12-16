@@ -251,7 +251,9 @@ const createLambdaLinks = ({
     splitLink({
       condition: (op) => requiresVerifiedAccountOwnership(op.path),
       false: splitLink({
-        condition: (op) => !!diagnosticIdFromContext(op.context),
+        // Stop must cancel an inline summary independently of other batched requests.
+        condition: (op) =>
+          op.path === 'topic.summarizeMemoryCompaction' || !!diagnosticIdFromContext(op.context),
         false: batchedLink,
         true: isolatedLink,
       }),

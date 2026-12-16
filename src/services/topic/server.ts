@@ -73,6 +73,12 @@ export class ServerService implements ITopicService {
     id,
   ) => lambdaClient.topic.mergeReportedInputTokenFloorWatermark.mutate({ id });
 
+  summarizeMemoryCompaction: ITopicService['summarizeMemoryCompaction'] = (input, signal) =>
+    lambdaClient.topic.summarizeMemoryCompaction.mutate(input, {
+      context: { showNotification: false },
+      signal,
+    });
+
   persistMemoryCompaction: ITopicService['persistMemoryCompaction'] = (id, params) =>
     lambdaClient.topic.persistMemoryCompaction.mutate({ id, ...params });
 
