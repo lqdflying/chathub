@@ -14,7 +14,9 @@ interface PendingResult {
   assistantId: string;
   content: string;
   generation: number;
+  groupReplyId?: string;
   mapKey: string;
+  operationId?: string;
   sessionId: string;
   threadId?: string | null;
   topicId?: string | null;
@@ -22,7 +24,11 @@ interface PendingResult {
 
 // Keep raw bodies outside Zustand, devtools and persisted UI state.
 export const MAX_PENDING_TOPIC_HISTORY_RESULTS = 64;
-const buffers = new WeakMap<Store, { dispose: () => void; results: Map<string, PendingResult> }>();
+// The bound hook and the slice API share getState but are different objects.
+const buffers = new WeakMap<
+  Store['getState'],
+  { dispose: () => void; results: Map<string, PendingResult> }
+>();
 
 const matchesTool = (row: UIChatMessage, result: PendingResult) =>
   row.role === 'tool' &&
@@ -35,7 +41,7 @@ const watchPending = (store: Store, account: AccountMutationSnapshot) => {
   const subscriptions: (() => void)[] = [];
   const dispose = () => {
     results.clear();
-    buffers.delete(store);
+    buffers.delete(store.getState);
     for (const unsubscribe of subscriptions) unsubscribe();
   };
   subscriptions.push(
@@ -65,7 +71,7 @@ const watchPending = (store: Store, account: AccountMutationSnapshot) => {
       if (!results.size) dispose();
     }),
   );
-  buffers.set(store, { dispose, results });
+  buffers.set(store.getState, { dispose, results });
   return results;
 };
 
@@ -84,7 +90,7 @@ export const beginTopicHistoryRead = (
     topicId,
     threadId,
   );
-  const previous = buffers.get(store);
+  const previous = buffers.get(store.getState);
   if (previous?.results.delete(id) && !previous.results.size) previous.dispose();
 
   return (content: string) => {
@@ -97,12 +103,21 @@ export const beginTopicHistoryRead = (
     )
       return;
 
-    const results = buffers.get(store)?.results ?? watchPending(store, account);
+    const results = buffers.get(store.getState)?.results ?? watchPending(store, account);
     results.set(id, result);
     if (results.size > MAX_PENDING_TOPIC_HISTORY_RESULTS) {
       results.delete(results.keys().next().value!);
     }
   };
+};
+
+export const consumeCompletedTopicHistory = (store: Store, operationId: string) => {
+  const buffer = buffers.get(store.getState);
+  if (!buffer) return;
+  for (const [id, result] of buffer.results) {
+    if (result.operationId === operationId) buffer.results.delete(id);
+  }
+  if (!buffer.results.size) buffer.dispose();
 };
 
 export const prepareTopicHistoryContinuation = (
@@ -111,7 +126,7 @@ export const prepareTopicHistoryContinuation = (
   mapKey: string,
   assistantId?: string | null,
 ) => {
-  const buffer = buffers.get(store);
+  const buffer = buffers.get(store.getState);
   if (!buffer || !assistantId) return;
   const { results } = buffer;
   const used = new Map<string, PendingResult>();
@@ -120,7 +135,7 @@ export const prepareTopicHistoryContinuation = (
     if (
       !result ||
       result.mapKey !== mapKey ||
-      result.assistantId !== assistantId ||
+      (result.assistantId !== assistantId && result.groupReplyId !== assistantId) ||
       !matchesTool(row, result)
     )
       return row;
@@ -133,8 +148,15 @@ export const prepareTopicHistoryContinuation = (
       for (const [id, result] of used) {
         if (results.get(id) === result) results.delete(id);
       }
-      if (!results.size && buffers.get(store) === buffer) buffer.dispose();
+      if (!results.size && buffers.get(store.getState) === buffer) buffer.dispose();
     },
     messages,
+    trackGroupReply(id: string) {
+      // A failed or partial group reply becomes the last turn seen on retry.
+      for (const result of used.values()) result.groupReplyId = id;
+    },
+    trackOperation(id: string) {
+      for (const result of used.values()) result.operationId = id;
+    },
   };
 };

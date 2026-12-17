@@ -46,6 +46,7 @@ import { useUserStore } from '@/store/user';
 import { isPendingServerToolMessage } from '@/tools/serverToolStatus';
 import { setNamespace } from '@/utils/storeDebug';
 
+import { consumeCompletedTopicHistory } from '../../plugin/topicHistoryResults';
 import type { ServerGenerationOperation } from '../../topic/initialState';
 import type { ConversationGenerationApplyResult } from './conversationGenerationApply';
 import { logEventDropped, noteConversationGenerationAttached } from './eventDroppedDebug';
@@ -334,7 +335,7 @@ export const conversationGeneration: StateCreator<
   [['zustand/devtools', never]],
   [],
   ConversationGenerationAction
-> = (set, get) => ({
+> = (set, get, store) => ({
   applyConversationGenerationEvent: (event): ConversationGenerationApplyResult => {
     const state = get();
     let attached = findAttachedOperation(state.serverGenerationOperations, event.operationId);
@@ -479,6 +480,9 @@ export const conversationGeneration: StateCreator<
     }
 
     if (event.type === 'done' || event.type === 'error') {
+      if (event.type === 'done' && payload.status === 'succeeded') {
+        consumeCompletedTopicHistory(store, event.operationId);
+      }
       void hashGenerationDebugClientValue(event.operationId).then((operationHash) => {
         logGenerationDebugClientSafe('event_applied_terminal', {
           operationHash,
@@ -949,6 +953,7 @@ export const conversationGeneration: StateCreator<
     if (attached?.groupId) {
       get().internal_toggleSupervisorLoading(false, attached.groupId);
     }
+    if (operation.status === 'succeeded') consumeCompletedTopicHistory(store, operationId);
     get().detachConversationGeneration(operationId);
     void hashGenerationDebugClientValue(operationId).then((operationHash) => {
       logGenerationDebugClientSafe('event_applied_terminal', {

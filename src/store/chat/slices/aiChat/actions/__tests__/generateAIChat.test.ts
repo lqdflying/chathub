@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOADING_FLAT } from '@/const/message';
 import { isClientDurableConversationGenerationEnabled } from '@/helpers/durableConversationGeneration';
 import * as generationDebugClient from '@/libs/logger/generationDebugClient';
+import { sanitizeServerToolMessageForClient } from '@/server/services/serverToolMessage';
 import { aiChatService } from '@/services/aiChat';
 import { chatService } from '@/services/chat';
 import { conversationGenerationService } from '@/services/conversationGeneration';
@@ -851,6 +852,130 @@ describe('chatMessage actions', () => {
         expect(useChatStore.getState().contextExportCaptureStatus).toBe('ready');
       } finally {
         vi.useRealTimers();
+      }
+    });
+  });
+
+  describe('Topic History continuation retries', () => {
+    it.each([
+      'error',
+      'abort',
+      'no assistant',
+      'no finish',
+      'empty reply',
+      'ambiguous save',
+      'group error',
+      'group abort',
+    ])('keeps history after %s and consumes it only after a successful retry', async (failure) => {
+      const group = failure.startsWith('group');
+      const sessionId = TEST_IDS.SESSION_ID;
+      const key = messageMapKey(sessionId, TEST_IDS.TOPIC_ID);
+      const agentId = 'member';
+      const payload = {
+        apiName: 'readTopic',
+        arguments: '{"topicId":"source"}',
+        id: 'call',
+        identifier: 'lobe-topic-history',
+        type: 'builtin' as const,
+      };
+      const assistant = createMockMessage({
+        ...(group ? { agentId, groupId: sessionId } : {}),
+        content: '',
+        id: 'parent',
+        role: 'assistant',
+        tools: [payload],
+      });
+      const tool = createMockMessage({
+        content: '',
+        id: 'history',
+        parentId: assistant.id,
+        plugin: payload,
+        role: 'tool',
+        tool_call_id: payload.id,
+      });
+      const history = { messages: [{ content: 'retained history' }] };
+      const original = JSON.stringify(history);
+      const agent = {
+        chatConfig: { searchMode: 'off' },
+        id: agentId,
+        model: 'gpt-4o-mini',
+        params: {},
+        plugins: [payload.identifier],
+        provider: 'openai',
+        title: 'Member',
+      };
+      vi.spyOn(agentSelectors, 'getAgentConfigById').mockReturnValue(() => agent as any);
+      vi.spyOn(agentSelectors, 'getAgentConfigByAgentId').mockReturnValue(() => agent as any);
+      vi.spyOn(sessionSelectors, 'currentGroupAgents').mockReturnValue([agent as any]);
+      vi.mocked(topicService.runHistoryTool).mockResolvedValueOnce(history);
+      const create = vi.fn().mockResolvedValue('reply');
+      if (failure === 'no assistant') create.mockResolvedValueOnce(undefined);
+      const stream = vi
+        .spyOn(chatService, 'createAssistantMessageStream')
+        .mockImplementation(async ({ onFinish }) =>
+          onFinish?.('completed reply', { type: 'done' }),
+        );
+      if (failure !== 'no assistant' && failure !== 'ambiguous save') {
+        stream.mockImplementationOnce(async ({ onErrorHandle, onAbort, onFinish }) => {
+          if (failure === 'no finish') return;
+          if (failure === 'empty reply') return onFinish?.('', { type: 'done' });
+          const aborted = failure.endsWith('abort');
+          const error = { message: 'Network error', type: 'InvalidProviderAPIKey' } as const;
+          if (aborted) {
+            await onAbort?.('partial');
+            await onFinish?.('partial', { type: 'abort' });
+          } else {
+            await onErrorHandle?.(error);
+          }
+          const failed = createMockMessage({
+            ...assistant,
+            content: aborted ? 'partial' : '',
+            error: aborted ? undefined : error,
+            id: 'reply',
+            tools: undefined,
+          });
+          useChatStore.setState((state) => ({
+            messagesMap: { [key]: [...state.messagesMap[key], failed] },
+          }));
+        });
+      }
+      const previous = useChatStore.getState();
+      const previousSession = useSessionStore.getState().activeId;
+      const save = vi.fn().mockResolvedValue({ persistenceAmbiguous: false });
+      try {
+        useSessionStore.setState({ activeId: sessionId });
+        useChatStore.setState({
+          internal_coreProcessMessage: realCoreProcessMessage,
+          internal_createMessage: create,
+          internal_updateMessageContent: save,
+          messagesMap: { [key]: [assistant, tool] },
+        });
+        const read = await useChatStore.getState().invokeBuiltinTool(tool.id, payload);
+        expect(read.data).toBe(original);
+        const redacted = sanitizeServerToolMessageForClient({ ...tool, content: original });
+        useChatStore.setState({ messagesMap: { [key]: [assistant, redacted] } });
+        if (failure === 'ambiguous save')
+          save.mockResolvedValueOnce({ persistenceAmbiguous: true });
+        const resume = () =>
+          group
+            ? realProcessAgentMessage(sessionId, agentId, undefined, undefined, 7, undefined, true)
+            : useChatStore.getState().triggerAIMessage({ parentId: tool.id });
+        const sent = () =>
+          stream.mock.calls.map(
+            ([request]) => request.params.messages.find((row) => row.id === tool.id)?.content,
+          );
+        await resume();
+        const first = failure === 'no assistant' ? [] : [original];
+        expect(sent()).toEqual(first);
+        await resume();
+        expect(sent()).toEqual([...first, original]);
+        await resume();
+        expect(sent()).toEqual([...first, original, '']);
+        expect(useChatStore.getState().messagesMap[key][1].content).toBe('');
+        expect(topicService.runHistoryTool).toHaveBeenCalledOnce();
+      } finally {
+        useSessionStore.setState({ activeId: previousSession });
+        useChatStore.setState(previous, true);
       }
     });
   });

@@ -475,7 +475,7 @@ describe('ChatPluginAction', () => {
           messagesMap: { [key]: sanitizeServerToolMessagesForClient(stored) },
         });
       };
-      const process = vi.fn().mockResolvedValue(undefined);
+      const process = vi.fn().mockResolvedValue(true);
       vi.spyOn(agentSelectors, 'getAgentConfigById').mockReturnValue(
         () => ({ plugins: ['lobe-topic-history'] }) as any,
       );

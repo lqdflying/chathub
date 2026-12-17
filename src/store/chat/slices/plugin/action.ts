@@ -933,10 +933,12 @@ export const chatPlugin: StateCreator<
       mapKey,
       parent?.role === 'tool' ? parent.parentId : undefined,
     );
-    await internal_coreProcessMessage(history?.messages ?? chats, parentId ?? chats.at(-1)!.id, {
+    const requestChats = history?.messages ?? chats;
+    const finalized = await internal_coreProcessMessage(requestChats, parentId ?? chats.at(-1)!.id, {
       contextExportCaptureId,
       conversationContext,
       expectedConversationVersion,
+      ...(history && { onContinuationEnqueued: history.trackOperation }),
       traceId,
       threadId: threadId ?? conversationContext?.threadId ?? undefined,
       inPortalThread,
@@ -944,7 +946,7 @@ export const chatPlugin: StateCreator<
       isToolContinuation: true,
       toolCacheDebug,
     });
-    history?.consume();
+    if (finalized) history?.consume();
   },
 
   summaryPluginContent: async (id) => {

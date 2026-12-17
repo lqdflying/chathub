@@ -1019,6 +1019,7 @@ export const chatAiGroupChat: StateCreator<
           expectedConversationVersion: resolvedConversationVersion,
         });
         if (!isCurrentConversation()) return;
+        if (assistantId) history?.trackGroupReply(assistantId);
 
         if (assistantId && isClientDurableConversationGenerationEnabled()) {
           const agentIdempotencyKey = conversationGenerationIdempotencyKey(
@@ -1100,6 +1101,7 @@ export const chatAiGroupChat: StateCreator<
             });
           }
           if (operation) {
+            history?.trackOperation(operation.id);
             get().attachConversationGeneration({
               assistantMessageId: assistantId,
               clearGeneration: requestedClearFence,
@@ -1115,7 +1117,7 @@ export const chatAiGroupChat: StateCreator<
               topicId: activeTopicId,
               userScope: accountMutationSnapshot.scope,
             });
-            history?.consume();
+            if (operation.status === 'succeeded') history?.consume();
             return operation.id;
           }
         }
@@ -1159,7 +1161,7 @@ export const chatAiGroupChat: StateCreator<
         const messagesForAPI = [systemMessage, ...messagesWithAuthors];
 
         if (assistantId) {
-          const { isFunctionCall, persistenceAmbiguous, persistenceFailure } =
+          const { finalized, isFunctionCall, persistenceAmbiguous, persistenceFailure } =
             await internal_fetchAIChatMessage({
               conversationContext: {
                 clearGeneration: requestedClearFence,
@@ -1179,7 +1181,7 @@ export const chatAiGroupChat: StateCreator<
                 agentConfig: agentData,
               },
             });
-          history?.consume();
+          if (finalized) history?.consume();
           if (!isCurrentConversation()) return;
 
           // Handle tool calling in group chat like single chat

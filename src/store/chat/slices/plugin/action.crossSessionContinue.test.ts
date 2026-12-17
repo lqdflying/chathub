@@ -5,6 +5,7 @@ import { chatService } from '@/services/chat';
 import * as conversationGeneration from '@/services/conversationGeneration';
 import { messageService } from '@/services/message';
 import { skillService } from '@/services/skill';
+import { captureAccountMutationSnapshot } from '@/store/accountMutation';
 import { useAgentStore } from '@/store/agent';
 import { chatSelectors } from '@/store/chat/selectors';
 import { useChatStore } from '@/store/chat/store';
@@ -14,6 +15,7 @@ import { useSessionStore } from '@/store/session';
 import { useUserStore } from '@/store/user';
 
 import { decideSkillProposal } from './action';
+import { beginTopicHistoryRead, prepareTopicHistoryContinuation } from './topicHistoryResults';
 
 vi.mock('@/components/AntdStaticMethods', () => ({
   notification: { warning: vi.fn() },
@@ -137,6 +139,71 @@ describe('cross-session deferred tool continuation agent binding', () => {
     );
     enqueue.mockClear();
   });
+
+  it.each(['event', 'reconciliation'])(
+    'keeps queued Topic History through interruption until success by %s',
+    async (completion) => {
+      const sessionId = 'session-a';
+      const topicId = 'topic-a';
+      const key = messageMapKey(sessionId, topicId);
+      const tool = {
+        content: '',
+        id: 'history',
+        parentId: 'parent',
+        plugin: { identifier: 'lobe-topic-history' },
+        role: 'tool',
+      } as UIChatMessage;
+      useChatStore.setState({
+        activeId: sessionId,
+        activeTopicId: topicId,
+        messagesMap: { [key]: [tool] },
+        refreshMessages: vi.fn(),
+        refreshTopic: vi.fn(),
+      });
+      const account = captureAccountMutationSnapshot(useUserStore.getState())!;
+      beginTopicHistoryRead(useChatStore, account, { message: tool, sessionId, topicId })!('body');
+      const pending = () =>
+        prepareTopicHistoryContinuation(useChatStore, [tool], key, 'parent')?.messages[0].content;
+      const enqueue = async (id: string) => {
+        vi.mocked(conversationGeneration.tryEnqueueConversationGeneration).mockResolvedValueOnce({
+          assistantMessageId: 'reply',
+          id,
+          kind: 'continue',
+          lane: 'lane',
+          revision: 1,
+          status: 'queued',
+        } as any);
+        await useChatStore.getState().triggerAIMessage({ parentId: tool.id });
+        expect(pending()).toBe('body');
+      };
+      const finish = (operationId: string, status: string) =>
+        useChatStore.getState().applyConversationGenerationEvent({
+          createdAt: new Date().toISOString(),
+          id: 1,
+          operationId,
+          payload: { status },
+          revision: 2,
+          type: 'done',
+          userId: 'user-1',
+        });
+
+      await enqueue('first');
+      expect(finish('first', 'interrupted').applied).toBe(true);
+      expect(pending()).toBe('body');
+      await enqueue('retry');
+      if (completion === 'event') {
+        expect(finish('retry', 'succeeded').applied).toBe(true);
+      } else {
+        vi.spyOn(
+          conversationGeneration.conversationGenerationService,
+          'getOperation',
+        ).mockResolvedValueOnce({ id: 'retry', status: 'succeeded' } as any);
+        await useChatStore.getState().reconcileConversationGeneration('retry');
+      }
+      expect(pending()).toBeUndefined();
+      expect(tool.content).toBe('');
+    },
+  );
 
   it('pairs session A messages with session A model/provider after leave to session B', async () => {
     const parentToolId = 'tool-parent-a';

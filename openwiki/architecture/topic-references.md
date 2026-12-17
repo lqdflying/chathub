@@ -74,8 +74,13 @@ assistant turn and tool message. Immediate replies, skill decisions and
 deferred resumes restore bodies only in the next model request. A group
 decision resumes the member that proposed the skill.
 
-Consumption removes the matching entries. Account changes, Stop, clearing
-the conversation, deleting the row or invoking it again invalidate pending
-results. The oldest result expires first at capacity. Navigation keeps the
-results in the same tab, while a page reload discards them. Server workers
-read the original stored rows directly.
+A successful reply consumes the matching entries. Provider failures,
+interrupted streams, no-op continuations and uncertain saves keep the
+results available for a same-tab retry. A queued background job consumes
+them only when the matching operation succeeds.
+
+Account changes, explicit Stop, clearing the conversation, deleting the row
+or invoking it again invalidate pending results immediately. The oldest
+result expires first at capacity. Navigation keeps the results in the same
+tab, while a page reload discards them. Server workers read the original
+stored rows directly.

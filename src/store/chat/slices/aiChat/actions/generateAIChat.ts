@@ -245,6 +245,7 @@ interface ProcessMessageParams {
   inSearchWorkflow?: boolean;
   /** Automatic continuation after one or more tool results */
   isToolContinuation?: boolean;
+  onContinuationEnqueued?: (operationId: string) => void;
   toolCacheDebug?: ToolCacheDebugMetadata;
   /**
    * the RAG query content, should be embedding and used in the semantic search
@@ -281,14 +282,13 @@ export interface AIGenerateAction {
   // ========================================== //
 
   /**
-   * Executes the core processing logic for AI messages
-   * including preprocessing and postprocessing steps
+   * Returns true only after the assistant reply has been finalized successfully.
    */
   internal_coreProcessMessage: (
     messages: UIChatMessage[],
     parentId: string,
     params?: ProcessMessageParams,
-  ) => Promise<void>;
+  ) => Promise<boolean | void>;
   /**
    * Retrieves an AI-generated chat message from the backend service
    */
@@ -302,6 +302,7 @@ export interface AIGenerateAction {
   }) => Promise<{
     isFunctionCall: boolean;
     content: string;
+    finalized?: boolean;
     /** True when the stream failed with a context-overflow signature. */
     contextOverflow?: boolean;
     persistenceAmbiguous?: boolean;
@@ -689,6 +690,7 @@ export const generateAIChat: StateCreator<
               parentMessageId: userMessageId,
             });
           }
+          params?.onContinuationEnqueued?.(operation.id);
           get().attachConversationGeneration({
             assistantMessageId: operation.assistantMessageId || undefined,
             clearGeneration: conversationContext.clearGeneration,
@@ -711,13 +713,10 @@ export const generateAIChat: StateCreator<
           n('coreProcessMessage/untrackDurableEnqueue'),
         );
       }
-      if (
-        asConversationGenerationOperation(enqueueResult) &&
-        isAccountMutationCurrent(useUserStore.getState(), accountMutationSnapshot)
-      ) {
-        if (!isCurrentConversation()) return;
-        await refreshMessages();
-        return;
+      const operation = asConversationGenerationOperation(enqueueResult);
+      if (operation && isAccountMutationCurrent(useUserStore.getState(), accountMutationSnapshot)) {
+        if (isCurrentConversation()) await refreshMessages();
+        return operation.status === 'succeeded';
       }
     }
 
@@ -1106,7 +1105,7 @@ export const generateAIChat: StateCreator<
       }
     }
 
-    if (!shouldRunToolLoop(assistantId)) return;
+    if (!shouldRunToolLoop(assistantId)) return fetchResult.finalized;
 
     // 5. if it's the function call message, trigger the function method
     if (isFunctionCall) {
@@ -1121,7 +1120,7 @@ export const generateAIChat: StateCreator<
       } catch {
         // Persistence is confirmed; revalidation must not block execution.
       }
-      if (!shouldRunToolLoop(assistantId)) return;
+      if (!shouldRunToolLoop(assistantId)) return fetchResult.finalized;
       await triggerToolCalls(assistantId, {
         contextExportCaptureId: params?.contextExportCaptureId,
         expectedConversationVersion,
@@ -1133,6 +1132,7 @@ export const generateAIChat: StateCreator<
     if (!params?.isToolContinuation && !params?.threadId && !params?.inPortalThread) {
       void Promise.resolve(get().triggerMessageCountMemoryCompaction()).catch(console.error);
     }
+    return fetchResult.finalized;
   },
   internal_fetchAIChatMessage: async ({
     conversationContext: requestedConversationContext,
@@ -1247,6 +1247,7 @@ export const generateAIChat: StateCreator<
     let thinkingStartAt: number;
     let duration: number;
     let streamOutcome: 'abort' | 'error' | 'ok' = 'ok';
+    let finalized = false;
     // C1: set when the stream failed with a context-overflow signature so the
     // caller can compact once and re-dispatch instead of leaving an error bubble.
     let contextOverflow = false;
@@ -1448,7 +1449,7 @@ export const generateAIChat: StateCreator<
         },
         onFinish: async (
           content,
-          { traceId, observationId, toolCalls, reasoning, grounding, usage, speed },
+          { traceId, observationId, toolCalls, reasoning, grounding, usage, speed, type },
         ) => {
           if (!isPersistenceCurrent()) return;
           msgTraceId = traceId ?? undefined;
@@ -1563,6 +1564,11 @@ export const generateAIChat: StateCreator<
           });
           persistenceAmbiguous = finalization.persistenceAmbiguous;
           persistenceFailure = finalization.failure;
+          // fetchSSE can also call onFinish after an error or interruption.
+          finalized =
+            type === 'done' &&
+            !persistenceAmbiguous &&
+            (!!content.trim() || !!parsedToolCalls?.length || finalImages.length > 0);
         },
         onMessageHandle: async (chunk) => {
           if (!isPersistenceCurrent()) return;
@@ -1722,6 +1728,11 @@ export const generateAIChat: StateCreator<
 
     return {
       isFunctionCall,
+      finalized:
+        finalized &&
+        streamOutcome === 'ok' &&
+        !abortController?.signal.aborted &&
+        isPersistenceCurrent(),
       contextOverflow,
       persistenceAmbiguous,
       persistenceFailure,
