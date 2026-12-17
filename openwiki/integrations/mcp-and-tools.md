@@ -37,12 +37,26 @@ unless a later migration replaces every plugin and MCP consumer.
 MCP Settings installs custom servers through **Add MCP Plugin** and manages the
 installed list. It no longer presents a marketplace shortcut.
 
-## Built-in tools
+## Built-in chat tool visibility
 
-The chat composer's **Extension Tools** menu includes
-[Topic History](../architecture/topic-references.md#topic-history-tool).
-It reads earlier conversations and linked files through ChatHub's own
-server on both worker and browser-fallback turns.
+Choose where the user controls each new capability. If an existing feature
+already covers what the assistant can read or do, hide the underlying tool
+from **Extension Tools**. If it expands that scope, show it in the picker
+and leave it off until the user enables it.
+
+| Tool | Picker | What controls access |
+| --- | --- | --- |
+| [Skills](skills.md) | Hidden | The model can load selected skills. Creating or updating a skill requires user approval. |
+| [Memory](../architecture/context-engineering.md#two-tier-assistant-memory) | Hidden | The assistant's memory setting controls access to its own memory. |
+| [Topic History](../architecture/topic-references.md#topic-history-tool) | Visible, opt-in | The user grants access to other conversations and their linked files across the account. |
+
+The `hidden` flag in `src/tools/index.ts` only affects the picker. Decide
+separately when the model can call the tool. Apply the same rules in the
+worker and browser fallback, and enforce ownership and required approvals
+on the server. For example, both paths use ChatHub's server to read Topic
+History and check that the user owns the source topic.
+
+## Built-in tools
 
 Tools live under `src/app/[variants]/(main)/tools/` and share the left-side
 tools navigation in `src/app/[variants]/(main)/tools/_layout/Desktop/Nav.tsx`.

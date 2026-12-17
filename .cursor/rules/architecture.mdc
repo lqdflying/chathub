@@ -41,6 +41,14 @@ interaction, and streaming UX.
 | Chat generation | Durable Graphile job | Stream rendering; deferred lane only for unsupported tools |
 | Tool execution | HTTP MCP, Sandbox (OpenSandbox), chat Image with server-reachable credentials | Kagi, non-HTTP MCP, unknown plugins; chat Image when durable generation is disabled or credentials are browser-only |
 
+## Built-in chat tool visibility
+
+Hide a tool from **Extension Tools** when an existing feature already controls
+its scope. Show it as opt-in when it grants the assistant additional access
+or actions the user should choose separately. Decide model availability and
+enforce permissions independently of picker visibility.
+See [Skills, Memory and Topic History](../../openwiki/integrations/mcp-and-tools.md#built-in-chat-tool-visibility).
+
 ## Repo layout
 
 ```
