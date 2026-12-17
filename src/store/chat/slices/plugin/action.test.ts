@@ -449,6 +449,83 @@ describe('ChatPluginAction', () => {
   });
 
   describe('triggerToolCalls', () => {
+    it('restores the original history result after skill approval without exposing it in the chat', async () => {
+      const key = messageMapKey('session', 'topic');
+      const answer = { messages: [{ content: 'original history' }] };
+      const tools = [
+        {
+          apiName: 'readTopic',
+          arguments: '{"topicId":"earlier"}',
+          id: 'history',
+          identifier: 'lobe-topic-history',
+        },
+        {
+          apiName: 'update_skill',
+          arguments: '{"name":"reviewer"}',
+          id: 'proposal',
+          identifier: 'lobe-skill-loader',
+        },
+      ].map((tool) => ({ ...tool, type: 'builtin' as const }));
+      const stored = [
+        { content: 'Read earlier work', id: 'user', role: 'user' },
+        { content: '', id: 'assistant', role: 'assistant', tools },
+      ] as UIChatMessage[];
+      const refreshMessages = async () => {
+        useChatStore.setState({
+          messagesMap: { [key]: sanitizeServerToolMessagesForClient(stored) },
+        });
+      };
+      const process = vi.fn().mockResolvedValue(undefined);
+      vi.spyOn(agentSelectors, 'getAgentConfigById').mockReturnValue(
+        () => ({ plugins: ['lobe-topic-history'] }) as any,
+      );
+      const read = vi.spyOn(topicService, 'runHistoryTool').mockResolvedValue(answer);
+      vi.spyOn(skillService, 'prepareSkillTool').mockResolvedValue({
+        identifier: 'reviewer',
+        proposalHash: 'a'.repeat(64),
+        status: 'pending',
+      });
+      vi.spyOn(skillService, 'decideSkillProposal').mockResolvedValue({
+        identifier: 'reviewer',
+        shouldContinue: true,
+        status: 'approved',
+      });
+      vi.spyOn(getSkillStoreState(), 'refreshSkills').mockResolvedValue();
+      useChatStore.setState({
+        activeId: 'session',
+        activeTopicId: 'topic',
+        internal_coreProcessMessage: process,
+        internal_createMessage: async (message) => {
+          const id = message.tool_call_id!;
+          stored.push({ ...message, id } as UIChatMessage);
+          await refreshMessages();
+          return id;
+        },
+        refreshMessages,
+      });
+      await refreshMessages();
+      await vi.mocked(messageService.updateMessage).withImplementation(
+        async (id, update) => {
+          Object.assign(stored.find((item) => item.id === id)!, update);
+        },
+        () => useChatStore.getState().triggerToolCalls('assistant'),
+      );
+      expect(process).not.toHaveBeenCalled();
+      const historyRow = () =>
+        useChatStore.getState().messagesMap[key].find((row) => row.id === 'history');
+      expect(historyRow()).toMatchObject({ content: '', pluginState: { success: true } });
+      await decideSkillProposal(useChatStore.getState, 'proposal', 'a'.repeat(64), true);
+      await waitFor(() => expect(process).toHaveBeenCalledOnce());
+      const sent = (index: number) =>
+        (process.mock.calls[index][0] as UIChatMessage[]).find((row) => row.id === 'history')
+          ?.content;
+      expect(sent(0)).toBe(JSON.stringify(answer));
+      expect(historyRow()?.content).toBe('');
+      await useChatStore.getState().triggerAIMessage({ parentId: 'proposal' });
+      expect(sent(1)).toBe('');
+      expect(read).toHaveBeenCalledOnce();
+    });
+
     it('keeps refreshed Topic History rows redacted while continuing with each result once', async () => {
       const mapKey = messageMapKey('session-id', 'topic-id');
       const tools = ['a', 'b'].map((id) => ({

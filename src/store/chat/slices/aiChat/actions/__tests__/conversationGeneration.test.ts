@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as generationDebugClient from '@/libs/logger/generationDebugClient';
 import { conversationGenerationService } from '@/services/conversationGeneration';
+import { topicService } from '@/services/topic';
+import { agentSelectors } from '@/store/agent/selectors';
 import { chatSelectors } from '@/store/chat/selectors';
 import { deferredBrowserGenerationLaneKey } from '@/store/chat/utils/deferredBrowserGeneration';
 import { discardInFlightGenerationEvents } from '@/store/chat/utils/inFlightGenerationEventBuffer';
@@ -2291,6 +2293,52 @@ describe('conversationGeneration store actions', () => {
         toolName: 'lobe-code-interpreter',
       }),
     );
+  });
+
+  it('restores a redacted Topic History result when deferred work resumes the model', async () => {
+    const key = messageMapKey(TEST_IDS.SESSION_ID, TEST_IDS.TOPIC_ID);
+    const lane = deferredBrowserGenerationLaneKey(TEST_IDS.SESSION_ID, TEST_IDS.TOPIC_ID, null);
+    const payload = {
+      apiName: 'readTopic',
+      arguments: '{"topicId":"source"}',
+      id: 'history-call',
+      identifier: 'lobe-topic-history',
+      type: 'builtin' as const,
+    };
+    const assistant = createMockMessage({ id: 'parent', role: 'assistant', tools: [payload] });
+    const tool = createMockMessage({
+      content: '',
+      id: 'history',
+      parentId: assistant.id,
+      plugin: payload,
+      role: 'tool',
+      tool_call_id: payload.id,
+    });
+    const result = { messages: [{ content: 'deferred history' }] };
+    const process = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(agentSelectors, 'getAgentConfigById').mockReturnValue(
+      () => ({ plugins: [payload.identifier] }) as any,
+    );
+    const read = vi.spyOn(topicService, 'runHistoryTool').mockResolvedValue(result);
+    useChatStore.setState({
+      internal_coreProcessMessage: process,
+      internal_updateMessageContent: vi.fn(),
+      messagesMap: { [key]: [assistant, tool] },
+    });
+    await useChatStore.getState().invokeBuiltinTool(tool.id, payload);
+    useChatStore.setState({
+      deferredBrowserGenerationLanes: {
+        [lane]: { assistantMessageId: assistant.id, reason: 'unsupported_tool', threadId: null },
+      },
+      messagesMap: { [key]: [assistant, { ...tool, pluginState: { success: true } }] },
+    });
+    await useChatStore.getState().syncActiveConversationGenerations({ reason: 'topic_change' });
+    expect(process).toHaveBeenCalledOnce();
+    expect(process.mock.calls[0][0]).toContainEqual(
+      expect.objectContaining({ content: JSON.stringify(result), id: 'history' }),
+    );
+    expect(useChatStore.getState().messagesMap[key][1].content).toBe('');
+    expect(read).toHaveBeenCalledOnce();
   });
 
   it('emits deferred_lane_resumed with resume_model when tools already have results', async () => {

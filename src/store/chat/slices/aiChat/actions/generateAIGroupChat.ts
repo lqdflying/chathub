@@ -55,6 +55,7 @@ import { sessionSelectors } from '@/store/session/selectors';
 import { userGeneralSettingsSelectors, userProfileSelectors } from '@/store/user/selectors';
 import { getUserStoreState } from '@/store/user/store';
 import { SkillLoaderManifest } from '@/tools/skills';
+import { TopicHistoryIdentifier } from '@/tools/topicHistory';
 import { merge } from '@/utils/merge';
 import { setNamespace } from '@/utils/storeDebug';
 
@@ -66,6 +67,7 @@ import {
   SupervisorDecisionList,
   SupervisorTodoItem,
 } from '../../message/supervisor';
+import { prepareTopicHistoryContinuation } from '../../plugin/topicHistoryResults';
 import { notifyToolCallPersistenceFailure } from './persistenceNotification';
 
 const n = setNamespace('aiGroupChat');
@@ -306,7 +308,7 @@ export const chatAiGroupChat: StateCreator<
   [['zustand/devtools', never]],
   [],
   ChatGroupChatAction
-> = (set, get) => {
+> = (set, get, store) => {
   const pendingSupervisorCaptureIds = new Map<string, string>();
 
   const selectGroupConfig = (groupId: string) => {
@@ -939,6 +941,17 @@ export const chatAiGroupChat: StateCreator<
 
         // Filter messages for this specific agent based on DM targeting rules
         const messages = filterMessagesForAgent(allMessages, agentId);
+        const lastTurn = isToolContinuation
+          ? messages.findLast((row) => row.role === 'user' || row.role === 'assistant')
+          : undefined;
+        const history = lastTurn?.role === 'assistant' && lastTurn.agentId === agentId
+          ? prepareTopicHistoryContinuation(
+              store,
+              messages,
+              messageMapKey(groupId, activeTopicId),
+              lastTurn.id,
+            )
+          : undefined;
 
         // Get group agents and find the specific agent
         const agents = sessionSelectors.currentGroupAgents(useSessionStore.getState());
@@ -1102,6 +1115,7 @@ export const chatAiGroupChat: StateCreator<
               topicId: activeTopicId,
               userScope: accountMutationSnapshot.scope,
             });
+            history?.consume();
             return operation.id;
           }
         }
@@ -1116,15 +1130,19 @@ export const chatAiGroupChat: StateCreator<
         };
 
         // Add author names to messages for better context
-        const messagesWithAuthors = messages.map((msg) => {
+        const messagesWithAuthors = (history?.messages ?? messages).map((msg) => {
           const authorInfo = agentTitleMap.find((member) =>
             msg.role === 'user' ? member.id === 'user' : member.id === msg.agentId,
           );
           const authorName = authorInfo?.title || (msg.role === 'user' ? realUserName : 'Unknown');
           const authorId = msg.role === 'user' ? 'user' : msg.agentId || 'unknown';
 
-          // Skill results must remain parseable JSON for the next model request.
-          if (msg.role === 'user' || msg.plugin?.identifier === SkillLoaderManifest.identifier) {
+          // Skill and history results must remain parseable JSON for the next model request.
+          if (
+            msg.role === 'user' ||
+            msg.plugin?.identifier === SkillLoaderManifest.identifier ||
+            msg.plugin?.identifier === TopicHistoryIdentifier
+          ) {
             return {
               ...msg,
               content: msg.content,
@@ -1161,6 +1179,7 @@ export const chatAiGroupChat: StateCreator<
                 agentConfig: agentData,
               },
             });
+          history?.consume();
           if (!isCurrentConversation()) return;
 
           // Handle tool calling in group chat like single chat

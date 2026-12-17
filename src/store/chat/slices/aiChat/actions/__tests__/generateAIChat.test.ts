@@ -46,6 +46,7 @@ vi.mock('@/services/topic', () => ({
     mergeReportedInputTokenFloorWatermark: vi.fn(async () => undefined),
     persistMemoryCompaction: vi.fn(async () => ({ accepted: false })),
     removeTopic: vi.fn(),
+    runHistoryTool: vi.fn(),
     updateTopic: vi.fn(),
   },
 }));
@@ -855,6 +856,64 @@ describe('chatMessage actions', () => {
   });
 
   describe('internal_processAgentMessage', () => {
+    it('continues the proposing group member with the original sibling history JSON', async () => {
+      const groupId = TEST_IDS.SESSION_ID;
+      const agentId = 'group-agent';
+      const key = messageMapKey(groupId, TEST_IDS.TOPIC_ID);
+      const assistant = createMockMessage({ agentId, groupId, id: 'parent', role: 'assistant' });
+      const payload = {
+        apiName: 'readTopic',
+        arguments: '{"topicId":"source"}',
+        id: 'call',
+        identifier: 'lobe-topic-history',
+        type: 'builtin' as const,
+      };
+      const tool = createMockMessage({
+        content: '',
+        groupId,
+        id: 'history',
+        parentId: assistant.id,
+        plugin: payload,
+        role: 'tool',
+      });
+      const decision = createMockMessage({
+        content: '{"status":"approved"}',
+        groupId,
+        id: 'proposal',
+        parentId: assistant.id,
+        role: 'tool',
+      });
+      const fetchChat = vi.fn().mockResolvedValue({ isFunctionCall: false });
+      vi.spyOn(sessionSelectors, 'currentGroupAgents').mockReturnValue([
+        { id: agentId, model: 'gpt-4o-mini', provider: 'openai', title: 'Member' } as any,
+      ]);
+      vi.spyOn(userGeneralSettingsSelectors, 'generalInstruction').mockReturnValue('');
+      vi.spyOn(agentSelectors, 'getAgentConfigByAgentId').mockReturnValue(
+        () => ({ plugins: [payload.identifier] }) as any,
+      );
+      vi.mocked(topicService.runHistoryTool).mockResolvedValueOnce({
+        messages: ['original history'],
+      });
+      const previous = useChatStore.getState();
+      try {
+        useChatStore.setState({
+          internal_createMessage: vi.fn().mockResolvedValue('reply'),
+          internal_fetchAIChatMessage: fetchChat,
+          internal_updateMessageContent: vi.fn(),
+          messagesMap: { [key]: [assistant, tool, decision] },
+        });
+        await useChatStore.getState().invokeBuiltinTool(tool.id, payload);
+        await realProcessAgentMessage(groupId, agentId, undefined, undefined, 7, undefined, true);
+      } finally {
+        useChatStore.setState(previous, true);
+      }
+      expect(fetchChat).toHaveBeenCalledOnce();
+      expect(fetchChat.mock.calls[0][0].messages).toContainEqual(
+        expect.objectContaining({ content: '{"messages":["original history"]}', id: tool.id }),
+      );
+      expect(tool.content).toBe('');
+    });
+
     it('keeps the capture ID through group tool execution and continuation', async () => {
       const groupId = TEST_IDS.SESSION_ID;
       const agentId = 'group-agent';

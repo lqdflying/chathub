@@ -67,7 +67,15 @@ them like web results. Topic JSON exports omit the history tool's result body.
 
 Message reads identify Topic History by its plugin ID even when a browser
 created the row without worker metadata. An empty pending row stays pending.
-Completed reads expose the outcome and compaction digest. For the next
-browser model request, `triggerToolCalls` supplies this batch's results by
-tool message ID. `triggerAIMessage` uses them in the request copy only, so
-the refreshed chat stays redacted.
+Completed reads expose the outcome and compaction digest. Browser fallback
+keeps up to 64 pending tool results per chat store in memory outside the UI
+state. `topicHistoryResults.ts` matches the account, conversation, thread,
+assistant turn and tool message. Immediate replies, skill decisions and
+deferred resumes restore bodies only in the next model request. A group
+decision resumes the member that proposed the skill.
+
+Consumption removes the matching entries. Account changes, Stop, clearing
+the conversation, deleting the row or invoking it again invalidate pending
+results. The oldest result expires first at capacity. Navigation keeps the
+results in the same tab, while a page reload discards them. Server workers
+read the original stored rows directly.

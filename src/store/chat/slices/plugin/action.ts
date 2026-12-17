@@ -55,6 +55,7 @@ import { setNamespace } from '@/utils/storeDebug';
 import { preventLeavingFn, toggleBooleanList } from '../../utils';
 import { chatSelectors } from '../message/selectors';
 import { threadSelectors } from '../thread/selectors';
+import { beginTopicHistoryRead, prepareTopicHistoryContinuation } from './topicHistoryResults';
 
 const n = setNamespace('plugin');
 
@@ -384,7 +385,6 @@ export interface ChatPluginAction {
     threadId?: string;
     inPortalThread?: boolean;
     inSearchWorkflow?: boolean;
-    topicHistoryResults?: ReadonlyMap<string, string>;
     toolCacheDebug?: ToolCacheDebugMetadata;
   }) => Promise<void>;
   summaryPluginContent: (id: string) => Promise<void>;
@@ -520,7 +520,7 @@ export const chatPlugin: StateCreator<
   [['zustand/devtools', never]],
   [],
   ChatPluginAction
-> = (set, get) => ({
+> = (set, get, store) => ({
   createAssistantMessageByPlugin: async (content, parentId) => {
     const accountMutationSnapshot = captureAccountMutationSnapshot(useUserStore.getState());
     if (!accountMutationSnapshot) return;
@@ -592,6 +592,7 @@ export const chatPlugin: StateCreator<
 
     try {
       if (payload.identifier === TopicHistoryIdentifier) {
+        const retain = beginTopicHistoryRead(store, accountMutationSnapshot, messageResource);
         const parentId = messageResource?.message.parentId;
         const agentId =
           messageResource?.message.agentId ||
@@ -621,11 +622,9 @@ export const chatPlugin: StateCreator<
         await get().internal_updateMessageContent(id, data, { conversationContext });
         const outcome = 'error' in result ? 'failed' : 'completed';
         settledOutcome = outcome;
-        return {
-          data,
-          outcome,
-          shouldContinue: !isHardCancelled() && !abortController?.signal.aborted,
-        };
+        const shouldContinue = !isHardCancelled() && !abortController?.signal.aborted;
+        if (shouldContinue) retain?.(data);
+        return { data, outcome, shouldContinue };
       }
       if (payload.identifier === SkillLoaderManifest.identifier) {
         const rows = messageResource ? get().messagesMap[messageResource.mapKey] : [];
@@ -902,7 +901,6 @@ export const chatPlugin: StateCreator<
     threadId,
     inPortalThread,
     inSearchWorkflow,
-    topicHistoryResults,
     toolCacheDebug,
   }) => {
     const accountMutationSnapshot = captureAccountMutationSnapshot(useUserStore.getState());
@@ -924,15 +922,18 @@ export const chatPlugin: StateCreator<
           )(get())
         : chatSelectors.mainAIChats(get());
 
-    // Refresh strips history bodies. Only the model request for this batch needs them.
-    const requestChats = topicHistoryResults
-      ? chats.map((row) => {
-          const content = topicHistoryResults.get(row.id);
-          return row.role === 'tool' && content !== undefined ? { ...row, content } : row;
-        })
-      : chats;
-
-    await internal_coreProcessMessage(requestChats, parentId ?? chats.at(-1)!.id, {
+    // Skill decisions and deferred resumes may continue through a sibling tool.
+    const parent = parentId ? chats.find((row) => row.id === parentId) : chats.at(-1);
+    const mapKey = conversationContext
+      ? messageMapKey(conversationContext.sessionId, conversationContext.topicId)
+      : messageMapKey(get().activeId, get().activeTopicId);
+    const history = prepareTopicHistoryContinuation(
+      store,
+      chats,
+      mapKey,
+      parent?.role === 'tool' ? parent.parentId : undefined,
+    );
+    await internal_coreProcessMessage(history?.messages ?? chats, parentId ?? chats.at(-1)!.id, {
       contextExportCaptureId,
       conversationContext,
       expectedConversationVersion,
@@ -943,6 +944,7 @@ export const chatPlugin: StateCreator<
       isToolContinuation: true,
       toolCacheDebug,
     });
+    history?.consume();
   },
 
   summaryPluginContent: async (id) => {
@@ -1272,18 +1274,6 @@ export const chatPlugin: StateCreator<
 
     const continuationContext = createResourceConversationContext(assistantResource, get());
     const traceId = chatSelectors.getTraceIdByMessageId(latestCompletedTool.id)(get());
-    const topicHistoryResults = new Map<string, string>();
-    for (const { data, id, payload, shouldContinue } of completedResults) {
-      if (
-        id &&
-        shouldContinue &&
-        payload.identifier === TopicHistoryIdentifier &&
-        typeof data === 'string'
-      ) {
-        topicHistoryResults.set(id, data);
-      }
-    }
-
     await get().triggerAIMessage({
       contextExportCaptureId,
       conversationContext: continuationContext
@@ -1291,7 +1281,6 @@ export const chatPlugin: StateCreator<
         : undefined,
       expectedConversationVersion: resolvedConversationVersion,
       parentId: latestCompletedTool.id,
-      ...(topicHistoryResults.size ? { topicHistoryResults } : {}),
       traceId,
       threadId,
       inPortalThread,
