@@ -1,6 +1,7 @@
 import { LobeBuiltinTool } from '@lobechat/types';
 
 import { ArtifactsManifest } from './artifacts';
+import { conversationManifests } from './conversation';
 import { DalleManifest } from './dalle';
 import { MemoryManifest } from './memory';
 import { LEGACY_BUILTIN_TOOL_ALIASES, SandboxIdentifier, isSandboxToolIdentifier } from './sandbox';
@@ -9,6 +10,12 @@ import { TopicHistoryManifest } from './topicHistory';
 import { WebBrowsingManifest } from './web-browsing';
 
 export const builtinTools: LobeBuiltinTool[] = [
+  ...conversationManifests.map((manifest) => ({
+    hidden: true,
+    identifier: manifest.identifier,
+    manifest,
+    type: 'builtin' as const,
+  })),
   {
     identifier: ArtifactsManifest.identifier,
     manifest: ArtifactsManifest,

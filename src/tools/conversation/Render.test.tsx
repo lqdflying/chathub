@@ -1,0 +1,145 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { conversationToolsService } from '@/services/conversationTools';
+
+import ConversationRender from './Render';
+import { AskUserIdentifier, RoleIdentifier, TodoIdentifier } from './index';
+
+vi.stubGlobal('React', React);
+const save = vi.hoisted(() => vi.fn());
+const pending = { proposalHash: 'a'.repeat(64), status: 'pending' };
+const questions = [
+  { question: 'Choose a format', options: ['PDF', 'JSON'], recommended: 'JSON' },
+  { question: 'Choose sections', options: ['Summary', 'Notes'], multiple: true },
+  { question: 'Any constraints?' },
+];
+vi.mock('@/services/conversationTools', () => ({
+  conversationToolsService: { previewRole: vi.fn() },
+}));
+vi.mock('@/store/chat/slices/plugin/action', () => ({ decideConversationTool: save }));
+vi.mock('@/store/chat', () => ({
+  useChatStore: Object.assign((select: Function) => select({}), { getState: vi.fn() }),
+}));
+vi.mock('@/store/chat/selectors', () => ({
+  chatSelectors: {
+    activeRawChats: () => [
+      { id: 'parent', role: 'assistant' },
+      {
+        id: 'ask',
+        role: 'tool',
+        parentId: 'parent',
+        plugin: { identifier: AskUserIdentifier },
+        content: JSON.stringify(pending),
+      },
+    ],
+  },
+}));
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string, opts?: { name?: string }) => opts?.name ?? key }),
+}));
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+describe('conversation tool cards', () => {
+  const ask = (content: object = pending) => (
+    <ConversationRender
+      args={{ questions }}
+      content={content}
+      identifier={AskUserIdentifier}
+      messageId="ask"
+    />
+  );
+  it('opens the popup, waits for explicit choices and displays saved answers after reload', async () => {
+    const { unmount } = render(ask());
+    const dialog = within(await screen.findByRole('dialog'));
+    const submit = dialog.getByText('conversationTools.submit').closest('button')!;
+    expect(submit.disabled).toBe(true);
+    expect((dialog.getByRole('radio', { name: /JSON/ }) as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(dialog.getByText('JSON'));
+    fireEvent.click(dialog.getByText('Summary'));
+    fireEvent.click(dialog.getByText('Notes'));
+    fireEvent.change(dialog.getByLabelText('Any constraints?'), {
+      target: { value: 'Keep it brief' },
+    });
+    fireEvent.click(submit);
+    const answers = [
+      { choices: ['JSON'] },
+      { choices: ['Summary', 'Notes'] },
+      { choices: [], text: 'Keep it brief' },
+    ];
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(expect.any(Function), {
+        decision: { action: 'submit', answers },
+        messageId: 'ask',
+        proposalHash: pending.proposalHash,
+      }),
+    );
+    unmount();
+    render(ask({ answers, status: 'answered' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('Keep it brief')).toBeTruthy();
+    expect(screen.getByText('Choose a format')).toBeTruthy();
+  });
+  it('keeps a dismissed request pending and skips only on an explicit click', async () => {
+    const { container } = render(ask());
+    fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(within(container).getByRole('button', { name: 'conversationTools.answer' }));
+    fireEvent.click(await screen.findByText('conversationTools.skip'));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.any(Function),
+        expect.objectContaining({ decision: { action: 'skip' } }),
+      ),
+    );
+  });
+  it('shows the server-verified assistant and diff before allowing approval', async () => {
+    vi.mocked(conversationToolsService.previewRole).mockResolvedValue({
+      id: 'agent',
+      instructions: 'Previous',
+      proposed: 'Replacement',
+      title: 'Editor',
+    });
+    render(
+      <ConversationRender
+        args={{}}
+        content={pending}
+        identifier={RoleIdentifier}
+        messageId="role"
+      />,
+    );
+    expect(await screen.findByText('Editor')).toBeTruthy();
+    expect(screen.getByText(/- Previous/)).toBeTruthy();
+    expect(screen.getByText(/\+ Replacement/)).toBeTruthy();
+    fireEvent.click(screen.getByText('conversationTools.approve'));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(expect.any(Function), {
+        decision: { action: 'approve' },
+        messageId: 'role',
+        proposalHash: pending.proposalHash,
+      }),
+    );
+  });
+  it('renders a progress checklist without requesting user input', () => {
+    render(
+      <ConversationRender
+        args={{}}
+        content={{
+          todos: [
+            { task: 'Read', status: 'completed' },
+            { task: 'Verify', status: 'in_progress' },
+          ],
+        }}
+        identifier={TodoIdentifier}
+        messageId="todo"
+      />,
+    );
+    expect(screen.getByText('Read').closest('del')).toBeTruthy();
+    expect(screen.getByText('Verify')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});

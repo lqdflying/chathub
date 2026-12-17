@@ -12,6 +12,7 @@ import { chunkRouter } from './chunk';
 import { comfyuiRouter } from './comfyui';
 import { configRouter } from './config';
 import { conversationGenerationRouter } from './conversationGeneration';
+import { conversationToolsRouter } from './conversationTools';
 import { documentRouter } from './document';
 import { exporterRouter } from './exporter';
 import { fileRouter } from './file';
@@ -51,6 +52,7 @@ export const lambdaRouter = router({
   comfyui: comfyuiRouter,
   config: configRouter,
   conversationGeneration: conversationGenerationRouter,
+  conversationTools: conversationToolsRouter,
   document: documentRouter,
   exporter: exporterRouter,
   file: fileRouter,

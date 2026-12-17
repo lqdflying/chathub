@@ -29,6 +29,7 @@ import {
   updateFixedMemoryEntry,
 } from '@/helpers/assistantMemory';
 import { hashGenerationDebugValue, logGenerationDebugSafe } from '@/libs/logger/generationDebug';
+import { prepareConversationTool } from '@/server/services/conversationTools';
 import { mcpService } from '@/server/services/mcp';
 import { McpOAuthService } from '@/server/services/mcp/oauth';
 import { invokeSandboxTool } from '@/server/services/sandbox';
@@ -36,6 +37,7 @@ import { SearchService } from '@/server/services/search';
 import { prepareSkillTool } from '@/server/services/skillTools';
 import { runTopicHistoryTool } from '@/server/services/topicHistory';
 import { builtinTools, isBuiltinToolIdentifier } from '@/tools';
+import { conversationToolIds, isConversationTool } from '@/tools/conversation';
 import { DalleManifest } from '@/tools/dalle';
 import { MemoryApiName, MemoryManifest } from '@/tools/memory';
 import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
@@ -407,6 +409,19 @@ export const invokeConversationTool = async ({
   const messageModel = new MessageModel(db, userId);
   const identifier = payload.identifier;
   const args = parseArgs(payload.arguments);
+
+  if (isConversationTool(identifier)) {
+    signal?.throwIfAborted();
+    const result = await prepareConversationTool(db, userId, {
+      apiName: payload.apiName, args, identifier, parentId: assistantMessage.id,
+    });
+    return {
+      content: JSON.stringify(result),
+      inputHash,
+      shouldContinue: !('status' in result && result.status === 'pending'),
+      success: !('error' in result),
+    };
+  }
 
   if (identifier === TopicHistoryIdentifier) {
     signal?.throwIfAborted();
@@ -822,6 +837,7 @@ export const findUnsupportedConversationTool = async ({
   { deferReason?: 'fetch_on_client'; identifier: string; reason: string } | undefined
 > => {
   const allowedBuiltins = new Set([
+    ...conversationToolIds,
     MemoryManifest.identifier,
     SkillLoaderManifest.identifier,
     TopicHistoryIdentifier,

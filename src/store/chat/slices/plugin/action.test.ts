@@ -11,6 +11,7 @@ import { Mock, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as generationDebugClient from '@/libs/logger/generationDebugClient';
 import { sanitizeServerToolMessagesForClient } from '@/server/services/serverToolMessage';
 import { chatService } from '@/services/chat';
+import { conversationToolsService } from '@/services/conversationTools';
 import { messageService } from '@/services/message';
 import { skillService } from '@/services/skill';
 import { toolTelemetryService } from '@/services/toolTelemetry';
@@ -25,7 +26,7 @@ import { useToolStore } from '@/store/tool';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
 
-import { decideSkillProposal } from './action';
+import { decideConversationTool, decideSkillProposal } from './action';
 
 const invokeStandaloneTypePlugin = useChatStore.getState().invokeStandaloneTypePlugin;
 const initialChatState = useChatStore.getInitialState();
@@ -449,6 +450,90 @@ describe('ChatPluginAction', () => {
   });
 
   describe('triggerToolCalls', () => {
+    it('pauses a checklist and question batch until the user submits and resumes with the saved answers', async () => {
+      const key = messageMapKey('session', 'topic');
+      const todos = [{ status: 'in_progress' as const, task: 'Select format' }];
+      const questions = [{ question: 'Which format?', options: ['JSON', 'Text'] }];
+      const tools = [
+        {
+          identifier: 'lobe-todo',
+          apiName: 'update_todos',
+          arguments: JSON.stringify({ todos }),
+          id: 'todo',
+        },
+        {
+          identifier: 'lobe-ask-user',
+          apiName: 'ask_user',
+          arguments: JSON.stringify({ questions }),
+          id: 'ask',
+        },
+      ].map((tool) => ({ ...tool, type: 'builtin' as const }));
+      const stored = [
+        { content: 'Plan the export', id: 'user', role: 'user' },
+        { content: '', id: 'assistant', role: 'assistant', tools },
+      ] as UIChatMessage[];
+      const refreshMessages = async () => {
+        useChatStore.setState({
+          messagesMap: { [key]: sanitizeServerToolMessagesForClient(stored) },
+        });
+      };
+      const process = vi.fn().mockResolvedValue(true);
+      const proposalHash = 'b'.repeat(64);
+      const answers = [{ choices: ['JSON'] }];
+      const prepare = vi
+        .spyOn(conversationToolsService, 'prepare')
+        .mockImplementation(async ({ apiName }) =>
+          apiName === 'update_todos' ? { todos } : { proposalHash, status: 'pending' as const },
+        );
+      const decide = vi
+        .spyOn(conversationToolsService, 'decide')
+        .mockResolvedValue({ answers, status: 'answered', shouldContinue: true });
+      useChatStore.setState({
+        activeId: 'session',
+        activeTopicId: 'topic',
+        internal_coreProcessMessage: process,
+        internal_createMessage: async (message) => {
+          const id = message.tool_call_id!;
+          stored.push({ ...message, id } as UIChatMessage);
+          await refreshMessages();
+          return id;
+        },
+        refreshMessages,
+      });
+      await refreshMessages();
+      await vi.mocked(messageService.updateMessage).withImplementation(
+        async (id, update) => {
+          Object.assign(stored.find((item) => item.id === id)!, update);
+        },
+        () => useChatStore.getState().triggerToolCalls('assistant'),
+      );
+      expect(prepare).toHaveBeenCalledWith({
+        apiName: 'ask_user',
+        args: { questions },
+        identifier: 'lobe-ask-user',
+        parentId: 'assistant',
+      });
+      expect(process).not.toHaveBeenCalled();
+      await refreshMessages();
+      const row = (id: string) =>
+        useChatStore.getState().messagesMap[key].find((m) => m.id === id)!;
+      expect(JSON.parse(row('ask').content)).toEqual({ proposalHash, status: 'pending' });
+      expect(JSON.parse(row('todo').content)).toEqual({ todos });
+      const input = {
+        messageId: 'ask',
+        proposalHash,
+        decision: { action: 'submit' as const, answers },
+      };
+      await decideConversationTool(useChatStore.getState, input);
+      expect(decide).toHaveBeenCalledWith(input);
+      expect(process).toHaveBeenCalledOnce();
+      const sent = process.mock.calls[0][0] as UIChatMessage[];
+      expect(JSON.parse(sent.find((m) => m.id === 'ask')!.content)).toEqual({
+        answers,
+        status: 'answered',
+      });
+    });
+
     it('restores the original history result after skill approval without exposing it in the chat', async () => {
       const key = messageMapKey('session', 'topic');
       const answer = { messages: [{ content: 'original history' }] };

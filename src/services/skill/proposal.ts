@@ -2,6 +2,7 @@ import { isSkillName } from '@lobechat/types';
 import { sha256 } from 'js-sha256';
 import { z } from 'zod';
 
+import { isWaitingForUser } from '@/tools/conversation/schema';
 import { SkillLoaderManifest } from '@/tools/skills';
 
 import { MAX_SKILL_BYTES } from './parser';
@@ -49,22 +50,20 @@ export const readSkillToolResult = (content: string) => {
   }
 };
 
-export const hasPendingSkillProposal = (
+export const hasPendingToolInput = (
   messages: Array<{
     content?: string;
     parentId?: string | null;
     plugin?: { identifier?: string };
     role?: string;
   }>,
-  assistantId: string,
+  assistantId?: string,
 ) =>
   messages.some((message) => {
-    if (
-      message.role !== 'tool' ||
-      message.parentId !== assistantId ||
-      message.plugin?.identifier !== SkillLoaderManifest.identifier
-    )
-      return false;
+    if (message.role !== 'tool' || (assistantId && message.parentId !== assistantId)) return false;
+    const identifier = message.plugin?.identifier;
+    if (identifier !== SkillLoaderManifest.identifier)
+      return isWaitingForUser(identifier ?? '', message.content ?? '');
     const result = readSkillToolResult(message.content ?? '');
     return !!result && 'status' in result && result.status === 'pending';
   });

@@ -1,4 +1,4 @@
-import { hasPendingSkillProposal } from '@/services/skill/proposal';
+import { hasPendingToolInput } from '@/services/skill/proposal';
 
 import type { ChatAIChatState } from '../slices/aiChat/initialState';
 import { laneScopedClearKey } from './conversationClearGeneration';
@@ -136,10 +136,16 @@ export const isDeferredBrowserLaneAssistant = (
  * model never continued" hang.
  */
 export const hasPendingModelContinue = (
-  messages: Array<{ id: string; parentId?: string | null; role?: string }>,
+  messages: Array<{
+    content?: string;
+    id: string;
+    parentId?: string | null;
+    plugin?: { identifier?: string };
+    role?: string;
+  }>,
   assistantMessageId: string,
 ): boolean => {
-  if (hasPendingSkillProposal(messages, assistantMessageId)) return false;
+  if (hasPendingToolInput(messages, assistantMessageId)) return false;
   const toolIds = messages
     .filter((message) => message.role === 'tool' && message.parentId === assistantMessageId)
     .map((message) => message.id);

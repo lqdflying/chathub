@@ -9,6 +9,8 @@ import { hashGenerationDebugValue, logGenerationDebugSafe } from '@/libs/logger/
 import { parseSkill, serializeSkill } from '@/services/skill/parser';
 import { readSkillToolResult, skillArguments, skillProposalHash } from '@/services/skill/proposal';
 import type { SkillProposal } from '@/services/skill/proposal';
+import { AskUserIdentifier, RoleIdentifier } from '@/tools/conversation';
+import { isWaitingForUser } from '@/tools/conversation/schema';
 import {
   SkillCreateApiName,
   SkillLoaderApiName,
@@ -107,7 +109,7 @@ const conflict = () =>
 
 // The conversation write lock serializes decisions, including those from other tabs.
 // Only the last decision in the latest batch may start a reply.
-const canResumeSkillTurn = async (
+export const canResumeToolTurn = async (
   tx: Transaction,
   userId: string,
   row: Pick<
@@ -137,18 +139,24 @@ const canResumeSkillTurn = async (
     .limit(1);
   if (latest?.id !== row.parentId) return false;
   const siblings = await tx
-    .select({ content: messages.content })
+    .select({ content: messages.content, identifier: messagePlugins.identifier })
     .from(messages)
     .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
     .where(
       and(
         eq(messages.userId, userId),
         eq(messages.parentId, row.parentId),
-        eq(messagePlugins.identifier, SkillLoaderManifest.identifier),
-        inArray(messagePlugins.apiName, [SkillCreateApiName, SkillUpdateApiName]),
+        eq(messagePlugins.userId, userId),
+        inArray(messagePlugins.identifier, [
+          SkillLoaderManifest.identifier,
+          AskUserIdentifier,
+          RoleIdentifier,
+        ]),
       ),
     );
-  return !siblings.some(({ content }) => {
+  return !siblings.some(({ content, identifier }) => {
+    if (identifier !== SkillLoaderManifest.identifier)
+      return isWaitingForUser(identifier ?? '', content ?? '');
     const result = readSkillToolResult(content ?? '');
     return result && 'status' in result && result.status === 'pending';
   });
@@ -259,5 +267,5 @@ export const decideSkillProposal = async (
       .update(messages)
       .set({ content: JSON.stringify(result), updatedAt: new Date() })
       .where(owned);
-    return { ...result, shouldContinue: await canResumeSkillTurn(tx, userId, row) };
+    return { ...result, shouldContinue: await canResumeToolTurn(tx, userId, row) };
   });

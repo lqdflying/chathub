@@ -6,6 +6,7 @@ import AnimatedCollapsed from '@/components/AnimatedCollapsed';
 import BuiltinType from '@/features/PluginsUI/Render/BuiltinType';
 import { useChatStore } from '@/store/chat';
 import { chatSelectors } from '@/store/chat/selectors';
+import { isConversationTool } from '@/tools/conversation';
 import { DalleManifest } from '@/tools/dalle';
 import {
   getServerToolSuccess,
@@ -36,9 +37,9 @@ const Tool = memo<InspectorProps>(
     const [showDetail, setShowDetail] = useState(type !== 'mcp');
     const [showPluginRender, setShowPluginRender] = useState(type === 'builtin');
     const isLoading = useChatStore(chatSelectors.isInToolsCalling(messageId, index));
-    const isGenerating = useChatStore(
-      (s) => identifier === SkillLoaderManifest.identifier && s.chatLoadingIds.includes(messageId),
-    );
+    const interactive =
+      identifier === SkillLoaderManifest.identifier || isConversationTool(identifier);
+    const isGenerating = useChatStore((s) => interactive && s.chatLoadingIds.includes(messageId));
     const toolMessage = useChatStore(chatSelectors.getMessageByToolCallId(id), isEqual);
 
     useEffect(() => {
@@ -53,10 +54,7 @@ const Tool = memo<InspectorProps>(
     }, [isLoading]);
 
     if (toolMessage && isServerExecutedToolMessage(toolMessage)) {
-      if (
-        toolMessage.plugin?.identifier === SkillLoaderManifest.identifier &&
-        toolMessage.content
-      ) {
+      if (interactive && toolMessage.plugin?.identifier === identifier && toolMessage.content) {
         if (isLoading || isGenerating) return <ServerToolStatus loading />;
         return (
           <Flexbox style={style}>

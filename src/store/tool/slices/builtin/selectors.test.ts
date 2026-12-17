@@ -7,6 +7,14 @@ import { builtinToolSelectors } from './selectors';
 
 describe('builtinToolSelectors', () => {
   describe('metaList', () => {
+    it('keeps the three conversation tools out of the picker', () => {
+      const ids = builtinToolSelectors.metaList(true)(initialState).map((tool) => tool.identifier);
+      for (const id of ['lobe-ask-user', 'lobe-assistant-role', 'lobe-todo']) {
+        expect(initialState.builtinTools.some((item) => item.identifier === id)).toBe(true);
+        expect(ids).not.toContain(id);
+      }
+    });
+
     it('offers Topic History in the built-in picker without requiring image generation', () => {
       expect(builtinToolSelectors.metaList(false)(initialState)).toContainEqual(
         expect.objectContaining({ identifier: 'lobe-topic-history', type: 'builtin' }),

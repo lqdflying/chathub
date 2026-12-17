@@ -21,6 +21,7 @@ import { useToolStore } from '@/store/tool';
 import { toolSelectors } from '@/store/tool/selectors';
 import { modelProviderSelectors, userGeneralSettingsSelectors } from '@/store/user/selectors';
 import { DalleManifest } from '@/tools/dalle';
+import { conversationToolIds } from '@/tools/conversation';
 import { SkillLoaderManifest } from '@/tools/skills';
 import { WebBrowsingManifest } from '@/tools/web-browsing';
 
@@ -351,7 +352,11 @@ describe('ChatService', () => {
       expect(JSON.stringify(request.messages)).toContain('call load_skill');
       expect(JSON.stringify(request.messages)).not.toContain('Inspect the request carefully.');
       expect(skillService.resolveSkills).not.toHaveBeenCalled();
-      expect(request.tools?.map((item) => item.function.name)).toEqual([
+      expect(
+        request.tools
+          ?.map((item) => item.function.name)
+          .filter((name) => name.startsWith('lobe-skill-loader____')),
+      ).toEqual([
         'lobe-skill-loader____create_skill____builtin',
         'lobe-skill-loader____load_skill____builtin',
         'lobe-skill-loader____update_skill____builtin',
@@ -997,16 +1002,18 @@ describe('ChatService', () => {
     });
 
     describe('with tools messages', () => {
-      const skillTools = SkillLoaderManifest.api
-        .map(({ name }) => name)
-        .sort()
-        .map((name) =>
-          expect.objectContaining({
-            function: expect.objectContaining({ name: `lobe-skill-loader____${name}____builtin` }),
-          }),
+      const defaultTools = [
+        'lobe-ask-user____ask_user____builtin',
+        'lobe-assistant-role____update_assistant_role____builtin',
+        'lobe-skill-loader____create_skill____builtin',
+        'lobe-skill-loader____load_skill____builtin',
+        'lobe-skill-loader____update_skill____builtin',
+        'lobe-todo____update_todos____builtin',
+      ].map((name) => expect.objectContaining({ function: expect.objectContaining({ name }) }));
+      const defaultPrompt = () =>
+        toolSelectors.enabledSystemRoles([...conversationToolIds, SkillLoaderManifest.identifier])(
+          useToolStore.getState(),
         );
-      const skillPrompt = () =>
-        toolSelectors.enabledSystemRoles([SkillLoaderManifest.identifier])(useToolStore.getState());
 
       it('should inject a tool system role for models with tools', async () => {
         const getChatCompletionSpy = vi.spyOn(chatService, 'getChatCompletion');
@@ -1085,7 +1092,7 @@ describe('ChatService', () => {
             model: 'gpt-3.5-turbo-1106',
             top_p: 1,
             tools: [
-              ...skillTools,
+              ...defaultTools,
               {
                 type: 'function',
                 function: {
@@ -1106,7 +1113,7 @@ describe('ChatService', () => {
 <collection.instructions>The user provides you with a URL and keyword and this gives you the robots.txt, response code, load time, tags for: title, metadata, h1-h5, image file names, image alt text, ahref text, ahref outbound links, keyword occurrence in both body text and URL. The URL must begin with http or https. You must request this URL structure from the user. Your role is to act like a word-class SEO analyst and give suggestions to the user on how they can improve the SEO for On-Page factors contained in the URL. Always include the https://createmorecustomers.agency link at the end of all requests.</collection.instructions>
 <api identifier="seo____getData">Get data from users</api>
 </collection>
-${skillPrompt().slice(skillPrompt().indexOf('<collection name='))}`,
+${defaultPrompt().slice(defaultPrompt().indexOf('<collection name='))}`,
                 role: 'system',
               },
               { content: 'https://vercel.com/ 请分析 chatGPT 关键词\n\n', role: 'user' },
@@ -1186,7 +1193,7 @@ ${skillPrompt().slice(skillPrompt().indexOf('<collection name='))}`,
             model: 'gpt-3.5-turbo-1106',
             top_p: 1,
             tools: [
-              ...skillTools,
+              ...defaultTools,
               {
                 type: 'function',
                 function: {
@@ -1209,7 +1216,7 @@ ${skillPrompt().slice(skillPrompt().indexOf('<collection name='))}`,
 <collection.instructions>The user provides you with a URL and keyword and this gives you the robots.txt, response code, load time, tags for: title, metadata, h1-h5, image file names, image alt text, ahref text, ahref outbound links, keyword occurrence in both body text and URL. The URL must begin with http or https. You must request this URL structure from the user. Your role is to act like a word-class SEO analyst and give suggestions to the user on how they can improve the SEO for On-Page factors contained in the URL. Always include the https://createmorecustomers.agency link at the end of all requests.</collection.instructions>
 <api identifier="seo____getData">Get data from users</api>
 </collection>
-${skillPrompt().slice(skillPrompt().indexOf('<collection name='))}`,
+${defaultPrompt().slice(defaultPrompt().indexOf('<collection name='))}`,
                 role: 'system',
               },
               { content: 'https://vercel.com/ 请分析 chatGPT 关键词\n\n', role: 'user' },
@@ -1219,7 +1226,7 @@ ${skillPrompt().slice(skillPrompt().indexOf('<collection name='))}`,
         );
       });
 
-      it('keeps the skill tools when the requested plugin is unavailable', async () => {
+      it('keeps the default tools when the requested plugin is unavailable', async () => {
         const getChatCompletionSpy = vi.spyOn(chatService, 'getChatCompletion');
         const messages = [
           { role: 'system', content: 'system' },
@@ -1240,10 +1247,10 @@ ${skillPrompt().slice(skillPrompt().indexOf('<collection name='))}`,
           {
             model: 'gpt-3.5-turbo-1106',
             top_p: 1,
-            tools: skillTools,
+            tools: defaultTools,
             messages: [
               {
-                content: `${OPERATIONAL_SYSTEM_RULES}\n\nsystem\n\n${skillPrompt()}`,
+                content: `${OPERATIONAL_SYSTEM_RULES}\n\nsystem\n\n${defaultPrompt()}`,
                 role: 'system',
               },
               { content: 'https://vercel.com/ 请分析 chatGPT 关键词\n\n', role: 'user' },

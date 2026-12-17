@@ -856,6 +856,50 @@ describe('chatMessage actions', () => {
     });
   });
 
+  it('pauses sequential group responses and the supervisor while a member awaits input', async () => {
+    const groupId = TEST_IDS.SESSION_ID;
+    const key = messageMapKey(groupId, TEST_IDS.TOPIC_ID);
+    const previous = useChatStore.getState();
+    const member = vi.fn(async () => {
+      useChatStore.setState({
+        messagesMap: {
+          [key]: [
+            createMockMessage({ groupId, id: 'parent', role: 'assistant' }),
+            createMockMessage({
+              content: JSON.stringify({ status: 'pending', proposalHash: 'a'.repeat(64) }),
+              groupId,
+              id: 'ask',
+              parentId: 'parent',
+              plugin: {
+                apiName: 'ask_user',
+                arguments: '{}',
+                identifier: 'lobe-ask-user',
+                type: 'builtin',
+              },
+              role: 'tool',
+            }),
+          ],
+        },
+      });
+      return undefined;
+    });
+    const supervisor = vi.fn();
+    try {
+      useChatStore.setState({
+        groupMaps: { [groupId]: { config: { responseOrder: 'sequential' } } as any },
+        internal_processAgentMessage: member,
+        internal_triggerSupervisorDecisionDebounced: supervisor,
+      });
+      await useChatStore
+        .getState()
+        .internal_executeAgentResponses(groupId, [{ id: 'first' }, { id: 'second' }]);
+      expect(member).toHaveBeenCalledOnce();
+      expect(supervisor).not.toHaveBeenCalled();
+    } finally {
+      useChatStore.setState(previous, true);
+    }
+  });
+
   describe('Topic History continuation retries', () => {
     it.each([
       'error',

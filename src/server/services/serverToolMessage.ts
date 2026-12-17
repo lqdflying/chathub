@@ -3,6 +3,8 @@ import { UIChatMessage } from '@lobechat/types';
 
 import { createHiddenToolDigest } from '@/server/services/compactionFingerprint';
 import { readSkillToolResult } from '@/services/skill/proposal';
+import { isConversationTool } from '@/tools/conversation';
+import { readConversationResult } from '@/tools/conversation/schema';
 import {
   getServerToolSuccess,
   isPendingServerToolMessage,
@@ -33,14 +35,17 @@ export const sanitizeServerToolMessageForClient = (message: UIChatMessage): UICh
   }
 
   const success = getServerToolSuccess(message);
-  const skillResult =
-    message.plugin?.identifier === SkillLoaderManifest.identifier
-      ? readSkillToolResult(message.content)
-      : undefined;
+  const identifier = message.plugin?.identifier;
+  const visibleResult =
+    identifier && isConversationTool(identifier)
+      ? readConversationResult(identifier, message.content)
+      : identifier === SkillLoaderManifest.identifier
+        ? readSkillToolResult(message.content)
+        : undefined;
 
   return {
     ...sanitized,
-    content: skillResult ? JSON.stringify(skillResult) : '',
+    content: visibleResult ? JSON.stringify(visibleResult) : '',
     pluginState: { success },
   };
 };

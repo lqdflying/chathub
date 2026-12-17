@@ -6,6 +6,7 @@ import type {
 } from '@lobechat/types';
 import { MAX_ACTIVE_SKILLS } from '@lobechat/types';
 
+import { RoleIdentifier } from '@/tools/conversation';
 import {
   SkillCreateApiName,
   SkillLoaderApiName,
@@ -63,7 +64,21 @@ export const prepareSkillContext = async (
     }
   }
 
-  for (const [index, message] of messages.entries()) {
+  for (const [index, original] of messages.entries()) {
+    // Role drafts can contain instructions the user rejected. Only replay the decision.
+    let message = original;
+    if (
+      original.role === 'assistant' &&
+      original.tools?.some((t) => t.identifier === RoleIdentifier)
+    )
+      message = {
+        ...original,
+        tools: original.tools.map((t) =>
+          t.identifier === RoleIdentifier ? { ...t, arguments: '{}' } : t,
+        ),
+      };
+    if (original.role === 'tool' && original.plugin?.identifier === RoleIdentifier)
+      message = { ...original, plugin: { ...original.plugin, arguments: '{}' } };
     const current = lastUser >= 0 && index > lastUser;
     if (message.role === 'assistant' && message.tools?.some(isSkill)) {
       const tools = message.tools.flatMap((tool) => {

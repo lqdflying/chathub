@@ -38,7 +38,7 @@ import {
   waitForConversationGeneration,
 } from '@/services/conversationGeneration';
 import { messageService } from '@/services/message';
-import { hasPendingSkillProposal } from '@/services/skill/proposal';
+import { hasPendingToolInput } from '@/services/skill/proposal';
 import { captureAccountMutationSnapshot, isAccountMutationCurrent } from '@/store/accountMutation';
 import { ChatStore } from '@/store/chat/store';
 import {
@@ -54,6 +54,7 @@ import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 import { userGeneralSettingsSelectors, userProfileSelectors } from '@/store/user/selectors';
 import { getUserStoreState } from '@/store/user/store';
+import { isConversationTool } from '@/tools/conversation';
 import { SkillLoaderManifest } from '@/tools/skills';
 import { TopicHistoryIdentifier } from '@/tools/topicHistory';
 import { merge } from '@/utils/merge';
@@ -789,6 +790,12 @@ export const chatAiGroupChat: StateCreator<
       log('Executing agent responses with decisions:', decisions);
       const { internal_processAgentMessage, internal_triggerSupervisorDecisionDebounced } = get();
 
+      const waitingForInput = () => {
+        const rows = get().messagesMap[messageMapKey(groupId, requestedTopicId)] ?? [];
+        const lastUser = rows.findLastIndex((row) => row.role === 'user');
+        return hasPendingToolInput(rows.slice(lastUser + 1));
+      };
+
       // Read the target group's config to respect per-group settings
       const groupConfig = selectGroupConfig(groupId);
       const agents = sessionSelectors.currentGroupAgents(useSessionStore.getState());
@@ -832,6 +839,7 @@ export const chatAiGroupChat: StateCreator<
             );
             if (!isCurrentConversation()) return;
             if (operationId) await waitForConversationGeneration(operationId);
+            if (!isCurrentConversation() || waitingForInput()) return;
           }
         } else {
           // Process agents in parallel for natural response order
@@ -858,7 +866,7 @@ export const chatAiGroupChat: StateCreator<
 
         // Only trigger next supervisor decision after ALL agents have completed their responses
         // This prevents rapid-fire agent responses and gives time for conversation to settle
-        if (sortedDecisions.length > 0) {
+        if (sortedDecisions.length > 0 && !waitingForInput()) {
           internal_triggerSupervisorDecisionDebounced(groupId, resolvedConversationVersion);
         }
       } catch (error) {
@@ -1142,6 +1150,7 @@ export const chatAiGroupChat: StateCreator<
           // Skill and history results must remain parseable JSON for the next model request.
           if (
             msg.role === 'user' ||
+            isConversationTool(msg.plugin?.identifier) ||
             msg.plugin?.identifier === SkillLoaderManifest.identifier ||
             msg.plugin?.identifier === TopicHistoryIdentifier
           ) {
@@ -1203,7 +1212,7 @@ export const chatAiGroupChat: StateCreator<
             });
             if (!isCurrentConversation()) return;
             const rows = get().messagesMap[messageMapKey(groupId, activeTopicId)] ?? [];
-            if (hasPendingSkillProposal(rows, assistantId)) return;
+            if (hasPendingToolInput(rows, assistantId)) return;
 
             // Change: if an agent message is a tool call, make the same agent speak again
             // instead of asking supervisor for a decision.

@@ -25,6 +25,7 @@ import { message as notify } from '@/components/AntdStaticMethods';
 import { logDeferredGenerationLane } from '@/libs/logger/generationDebugClient';
 import { findRPCResponseError } from '@/libs/trpc/client/toolsResponse';
 import { chatService } from '@/services/chat';
+import { conversationToolsService } from '@/services/conversationTools';
 import { mcpService } from '@/services/mcp';
 import { createMCPChatMessageError } from '@/services/mcpError';
 import { messageService } from '@/services/message';
@@ -41,10 +42,13 @@ import type { ConversationContext } from '@/store/chat/types';
 import { resolveConversationClearGeneration } from '@/store/chat/utils/conversationClearGeneration';
 import { findDeferredBrowserGenerationLaneByAssistantId } from '@/store/chat/utils/deferredBrowserGeneration';
 import { messageMapKey, parseMessageMapKey } from '@/store/chat/utils/messageMapKey';
+import { getSessionStoreState } from '@/store/session';
 import { getSkillStoreState } from '@/store/skill';
 import { useToolStore } from '@/store/tool';
 import { pluginSelectors } from '@/store/tool/selectors';
 import { useUserStore } from '@/store/user';
+import { AskUserIdentifier, RoleIdentifier, isConversationTool } from '@/tools/conversation';
+import type { DecisionInput } from '@/tools/conversation/schema';
 import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
 import { SkillLoaderManifest } from '@/tools/skills';
 import { TopicHistoryIdentifier } from '@/tools/topicHistory';
@@ -430,21 +434,16 @@ export interface ChatPluginAction {
   internal_constructToolsCallingContext: (id: string) => ToolsCallingContext | undefined;
 }
 
-// Keep the approval action outside the store methods that builtin tool names can invoke.
-export const decideSkillProposal = async (
+const settleToolInput = async (
   get: () => ChatStore,
   messageId: string,
-  proposalHash: string,
-  approve: boolean,
+  identifier: string,
+  save: () => Promise<{ shouldContinue: boolean; status: string }>,
 ) => {
   const snapshot = captureAccountMutationSnapshot(useUserStore.getState());
   const resource = resolvePluginMessageResource(get(), messageId);
-  if (
-    !snapshot ||
-    !resource?.sessionId ||
-    resource.message.plugin?.identifier !== SkillLoaderManifest.identifier
-  )
-    throw new Error('Skill proposal is unavailable');
+  if (!snapshot || !resource?.sessionId || resource.message.plugin?.identifier !== identifier)
+    throw new Error('Tool request is unavailable');
 
   const { sessionId, topicId, mapKey } = resource;
   const { parentId, threadId } = resource.message;
@@ -455,18 +454,27 @@ export const decideSkillProposal = async (
     threadId,
     topicId,
   };
-  const { shouldContinue, ...decision } = await skillService.decideSkillProposal(
-    messageId,
-    proposalHash,
-    approve,
-  );
+  const { shouldContinue, ...decision } = await save();
   if (!isPluginMutationCurrent(get(), snapshot, resource)) return;
   dispatchPluginMessage(get(), resource, {
     id: messageId,
     type: 'updateMessage',
     value: { content: JSON.stringify(decision) },
   });
-  if (approve) void getSkillStoreState().refreshSkills();
+  if (decision.status === 'approved') {
+    if (identifier === SkillLoaderManifest.identifier) void getSkillStoreState().refreshSkills();
+    if (identifier === RoleIdentifier) {
+      const refreshed = await Promise.allSettled([
+        getAgentStoreState().internal_refreshAgentConfigIncludingSiblings(sessionId),
+        getSessionStoreState().refreshSessions(),
+      ]);
+      if (!isPluginMutationCurrent(get(), snapshot, resource)) return;
+      if (refreshed.some((item) => item.status === 'rejected')) {
+        notify.error(t('conversationTools.refreshFailed', { ns: 'tool' }));
+        return;
+      }
+    }
+  }
   if (!shouldContinue || !parentId) return;
 
   // A decision can finish after navigation, Stop, or another send.
@@ -503,17 +511,43 @@ export const decideSkillProposal = async (
       traceId: latest.traceId,
     });
   };
-  logToolLoopContinue('tool_loop_continue', parentId, get(), { reason: 'skill_decision' });
+  logToolLoopContinue('tool_loop_continue', parentId, get(), {
+    reason: identifier === SkillLoaderManifest.identifier ? 'skill_decision' : 'tool_input',
+  });
   // A failed follow-up must never make a committed decision look like a failed save.
   void resume().catch(() => {
     if (!isPluginMutationCurrent(get(), snapshot, resource)) return;
     logToolLoopContinue('tool_loop_continue_skipped', parentId, get(), {
-      reason: 'skill_followup_failed',
+      reason:
+        identifier === SkillLoaderManifest.identifier
+          ? 'skill_followup_failed'
+          : 'input_followup_failed',
     });
     if (isPluginMessageResourceActive(get(), resource))
       notify.error(t('skillLoader.replyFailed', { ns: 'tool' }));
   });
 };
+
+// Keep the approval action outside the store methods that builtin tool names can invoke.
+export const decideSkillProposal = async (
+  get: () => ChatStore,
+  messageId: string,
+  proposalHash: string,
+  approve: boolean,
+) =>
+  settleToolInput(get, messageId, SkillLoaderManifest.identifier, () =>
+    skillService.decideSkillProposal(messageId, proposalHash, approve),
+  );
+
+export const decideConversationTool = (get: () => ChatStore, input: DecisionInput) =>
+  settleToolInput(
+    get,
+    input.messageId,
+    input.decision.action === 'approve' || input.decision.action === 'reject'
+      ? RoleIdentifier
+      : AskUserIdentifier,
+    () => conversationToolsService.decide(input),
+  );
 
 export const chatPlugin: StateCreator<
   ChatStore,
@@ -577,7 +611,7 @@ export const chatPlugin: StateCreator<
     const messageResource = resolvePluginMessageResource(get(), id);
     const conversationContext = createResourceConversationContext(messageResource, get());
     const params =
-      payload.identifier === TopicHistoryIdentifier
+      payload.identifier === TopicHistoryIdentifier || isConversationTool(payload.identifier)
         ? safeParseJSON(payload.arguments)
         : JSON.parse(payload.arguments);
     const invocationGeneration = get().conversationClearGeneration;
@@ -626,14 +660,25 @@ export const chatPlugin: StateCreator<
         if (shouldContinue) retain?.(data);
         return { data, outcome, shouldContinue };
       }
-      if (payload.identifier === SkillLoaderManifest.identifier) {
+      if (
+        payload.identifier === SkillLoaderManifest.identifier ||
+        isConversationTool(payload.identifier)
+      ) {
         const rows = messageResource ? get().messagesMap[messageResource.mapKey] : [];
-        const result = await skillService.prepareSkillTool({
-          apiName: payload.apiName,
-          args: params,
-          selectedIds: latestUserSkillIds(rows ?? []),
-          topicId: messageResource?.topicId,
-        });
+        const result =
+          payload.identifier === SkillLoaderManifest.identifier
+            ? await skillService.prepareSkillTool({
+                apiName: payload.apiName,
+                args: params,
+                selectedIds: latestUserSkillIds(rows ?? []),
+                topicId: messageResource?.topicId,
+              })
+            : await conversationToolsService.prepare({
+                apiName: payload.apiName,
+                args: params,
+                identifier: payload.identifier,
+                parentId: messageResource?.message.parentId ?? '',
+              });
         if (isHardCancelled()) {
           settledOutcome = 'cancelled';
           return { data: undefined, outcome: 'cancelled', shouldContinue: false };
@@ -1224,22 +1269,29 @@ export const chatPlugin: StateCreator<
           .catch(() => undefined);
       }
     }
-    // A pending skill draft pauses the whole turn, even if a sibling tool can resume it.
+    // A sibling tool must not resume the model before the user responds.
     if (
       completedResults.some(
         ({ outcome, payload, shouldContinue }) =>
-          payload.identifier === SkillLoaderManifest.identifier &&
+          (payload.identifier === SkillLoaderManifest.identifier || isConversationTool(payload.identifier)) &&
           outcome === 'completed' &&
           shouldContinue === false,
       )
     ) {
       logToolLoopContinue('tool_loop_continue_skipped', assistantId, get(), {
-        reason: 'skill_approval_pending',
+        reason: 'tool_input_pending',
         ...outcomeCounts,
       });
       if (deferredLane) get().internal_clearDurableLaneDeferred(deferredLane.key);
       return;
     }
+
+    // Group continuations run as the proposing member in internal_processAgentMessage.
+    if (
+      message.groupId &&
+      completedResults.some(({ payload }) => isConversationTool(payload.identifier))
+    )
+      return;
 
     const latestCompletedTool = completedResults.findLast(
       ({ data, outcome, payload, shouldContinue }) => {

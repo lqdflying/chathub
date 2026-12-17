@@ -1,5 +1,6 @@
 import { UIChatMessage } from '@lobechat/types';
 
+import { conversationToolIds, isConversationTool } from '@/tools/conversation';
 import { DalleManifest } from '@/tools/dalle';
 import { MemoryManifest } from '@/tools/memory';
 import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
@@ -10,6 +11,7 @@ import { WebBrowsingManifest } from '@/tools/web-browsing';
 import { isToolResultSuccessful } from './status';
 
 const LEGACY_SERVER_TOOL_IDENTIFIERS = new Set([
+  ...conversationToolIds,
   MemoryManifest.identifier,
   SkillLoaderManifest.identifier,
   TopicHistoryIdentifier,
@@ -47,6 +49,7 @@ export const isPendingServerToolMessage = (message: UIChatMessage) => {
 };
 
 const isLegacyContentStatusTool = (identifier: string) =>
+  isConversationTool(identifier) ||
   identifier === MemoryManifest.identifier ||
   identifier === SkillLoaderManifest.identifier ||
   identifier === TopicHistoryIdentifier ||

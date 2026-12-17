@@ -8,6 +8,7 @@ import { LobeChatPluginManifest } from '@lobehub/chat-plugin-sdk';
 
 import { getToolStoreState } from '@/store/tool';
 import { pluginSelectors } from '@/store/tool/selectors';
+import { conversationToolIds } from '@/tools/conversation';
 import { MemoryManifest } from '@/tools/memory';
 import { SkillLoaderManifest } from '@/tools/skills';
 import { WebBrowsingManifest } from '@/tools/web-browsing';
@@ -72,6 +73,7 @@ export const createChatToolsEngine = (
     // Add WebBrowsingManifest as default tool
     defaultToolIds: [
       WebBrowsingManifest.identifier,
+      ...conversationToolIds,
       SkillLoaderManifest.identifier,
       ...(options?.enableMemoryTool ? [MemoryManifest.identifier] : []),
     ],

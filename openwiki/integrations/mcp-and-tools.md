@@ -48,6 +48,9 @@ and leave it off until the user enables it.
 | --- | --- | --- |
 | [Skills](skills.md) | Hidden | The model can load selected skills. Creating or updating a skill requires user approval. |
 | [Memory](../architecture/context-engineering.md#two-tier-assistant-memory) | Hidden | The assistant's memory setting controls access to its own memory. |
+| Todo | Hidden | The assistant can update a checklist in the current conversation. |
+| Ask User | Hidden | Only the user can submit answers or skip the questions. |
+| Update Assistant Role | Hidden | The user reviews and approves a change to the current assistant's instructions. |
 | [Topic History](../architecture/topic-references.md#topic-history-tool) | Visible, opt-in | The user grants access to other conversations and their linked files across the account. |
 
 The `hidden` flag in `src/tools/index.ts` only affects the picker. Decide
@@ -55,6 +58,28 @@ separately when the model can call the tool. Apply the same rules in the
 worker and browser fallback, and enforce ownership and required approvals
 on the server. For example, both paths use ChatHub's server to read Topic
 History and check that the user owns the source topic.
+
+### Checklists, questions and role changes
+
+The worker and browser include the three manifests in `src/tools/conversation`
+by default for models with tool support. Both paths call
+`prepareConversationTool` on the server. Each `update_todos` call stores
+the full checklist in a tool message, with up to 30 steps and at most one
+active step. Earlier cards show progress at that point in the conversation.
+These steps are separate from group supervisor tasks.
+
+`ask_user` and `update_assistant_role` leave a pending tool message.
+The tool arguments hold the questions or draft. The result holds the pending
+status and a hash. The browser can reconstruct the card after a reload.
+The model has no tool for submitting answers or approving changes.
+
+The authenticated `conversationTools.decide` mutation serializes decisions
+with skill approvals under the conversation write lock. It validates the
+original request and answer choices. A role approval resolves the speaker
+from the owned parent message, verifies the proposed and saved instructions,
+and updates only that assistant's `systemRole` in the same transaction.
+Model history omits the role draft. Only the last outstanding decision for
+the latest turn can request a follow-up.
 
 ## Built-in tools
 

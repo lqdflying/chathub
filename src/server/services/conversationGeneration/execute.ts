@@ -101,6 +101,7 @@ import { latestUserSkillIds } from '@/services/skill/context';
 import type { InlineCompactionInput } from '@/services/topic/type';
 import { DalleManifest } from '@/tools/dalle';
 import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
+import { isConversationTool } from '@/tools/conversation';
 import { SkillLoaderManifest } from '@/tools/skills';
 import { TopicHistoryIdentifier } from '@/tools/topicHistory';
 
@@ -796,6 +797,7 @@ export type ConversationExecutionOutcome = {
   assistantMessageId?: string;
   error?: ConversationGenerationError;
   status: 'succeeded' | 'cancelled' | 'failed' | 'interrupted' | 'retrying';
+  waitingForUser?: boolean;
 };
 
 export const getSupervisorTerminalOutcome = (outcome: ConversationExecutionOutcome) =>
@@ -1499,6 +1501,7 @@ const executeChat = async (
     let currentPayload = built.payload;
     let nextToolCache: ToolCacheDebugMetadata | undefined;
     let toolDiagnosticSequence = 0;
+    let waitingForUser = false;
     let chatStopReason: ConversationGenerationChatStopReason | undefined;
     let tokenCalibrationObserved = false;
     let identicalToolCallCount = 0;
@@ -1718,6 +1721,7 @@ const executeChat = async (
           id: item.id,
           identifier: item.function?.name?.split('____')[0] || item.function?.name,
           type:
+            isConversationTool(item.function?.name?.split('____')[0]) ||
             item.function?.name?.startsWith(SkillLoaderManifest.identifier + '____') ||
             item.function?.name?.startsWith(TopicHistoryIdentifier + '____')
               ? 'builtin'
@@ -1858,6 +1862,13 @@ const executeChat = async (
               });
             }
           }
+          if (
+            !invocation.shouldContinue &&
+            invocation.success &&
+            (isConversationTool(tool.identifier) || tool.identifier === SkillLoaderManifest.identifier)
+          ) {
+            waitingForUser = true;
+          }
           shouldContinue = shouldContinue && invocation.shouldContinue;
         }
       } finally {
@@ -1868,6 +1879,12 @@ const executeChat = async (
         };
         reportConversationToolBatch(settledBatch, 'settled');
         nextToolCache = toConversationToolCacheMetadata(settledBatch);
+      }
+
+      // A question or proposal must wait even on the last allowed tool turn.
+      if (waitingForUser) {
+        chatStopReason = 'tool_shouldContinue_false';
+        break;
       }
 
       const batchKey = canonicalToolBatchKey(tools);
@@ -2051,7 +2068,11 @@ const executeChat = async (
       await finalize(model, operation, 'succeeded', undefined, db, undefined, undefined, {
         stopReason: chatStopReason,
       });
-    return { assistantMessageId: assistantId, status: 'succeeded' };
+    return {
+      assistantMessageId: assistantId,
+      status: 'succeeded',
+      ...(waitingForUser && { waitingForUser }),
+    };
   } finally {
     clearInterval(cancelWatcher);
   }
@@ -3023,6 +3044,10 @@ const executeSupervisor = async (
   ): Promise<boolean> => {
     if (outcome.status === 'retrying') {
       throw new Error('Conversation generation attempt lost ownership');
+    }
+    if (outcome.waitingForUser) {
+      await finalize(model, operation, 'succeeded', undefined, db, undefined, childMessageIds);
+      return true;
     }
     const terminalOutcome = getSupervisorTerminalOutcome(outcome);
     if (!terminalOutcome) return false;

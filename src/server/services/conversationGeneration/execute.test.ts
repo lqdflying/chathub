@@ -2953,6 +2953,51 @@ describe('executeConversationGeneration tool continuation ids', () => {
     }
   });
 
+  it('finishes a mixed checklist and question batch without starting a reply', async () => {
+    const invoke = vi
+      .mocked(executeConversationToolStep)
+      .mockImplementation(async ({ payload }) => ({
+        content: payload.apiName === 'ask_user' ? '{"status":"pending"}' : '{"todos":[]}',
+        inputHash: payload.id,
+        messageId: payload.id,
+        shouldContinue: payload.apiName !== 'ask_user',
+        success: true,
+      }));
+    vi.mocked(consumeProtocolResponse).mockResolvedValueOnce({
+      content: '',
+      toolCalls: [
+        {
+          function: { arguments: '{}', name: 'lobe-ask-user____ask_user____builtin' },
+          id: 'ask',
+          type: 'function',
+        },
+        {
+          function: { arguments: '{}', name: 'lobe-todo____update_todos____builtin' },
+          id: 'list',
+          type: 'function',
+        },
+      ],
+    });
+    await runOperation({
+      assistantMessageId: assistant.id,
+      attempt: 0,
+      config: { model: 'test-model', provider: 'test-provider' },
+      id: 'cgo_question',
+      kind: 'chat',
+      lane: 'lane-1',
+      laneGeneration: 1,
+      revision: 0,
+      status: 'pending',
+      userId: 'user-1',
+    });
+    expect(invoke.mock.calls.map(([{ payload }]) => [payload.type, payload.apiName])).toEqual([
+      ['builtin', 'ask_user'],
+      ['builtin', 'update_todos'],
+    ]);
+    expect(messageMocks.create).not.toHaveBeenCalled();
+    expect(consumeProtocolResponse).toHaveBeenCalledOnce();
+  });
+
   it('does not write tool_cap when a tool stops the loop', async () => {
     vi.mocked(executeConversationToolStep).mockResolvedValue({
       content: 'tool result',

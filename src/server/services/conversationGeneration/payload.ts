@@ -60,6 +60,7 @@ import {
   summarizeSkillContext,
 } from '@/services/skill/context';
 import { builtinTools } from '@/tools';
+import { conversationToolIds } from '@/tools/conversation';
 import { MemoryManifest } from '@/tools/memory';
 import { isSandboxToolIdentifier, normalizeBuiltinToolIds } from '@/tools/sandbox/const';
 import { SkillLoaderManifest } from '@/tools/skills';
@@ -185,6 +186,7 @@ export const buildConversationChatPayload = async ({
     ...sandboxManifests.map((manifest) => ({ manifest })),
   ].map((tool) => tool.manifest as LobeChatPluginManifest);
   const defaultToolIds = [
+    ...conversationToolIds,
     SkillLoaderManifest.identifier,
     ...(searchConfig.useApplicationBuiltinSearchTool ? [WebBrowsingManifest.identifier] : []),
     ...(config.enableMemoryTool ? [MemoryManifest.identifier] : []),
@@ -192,7 +194,8 @@ export const buildConversationChatPayload = async ({
   const toolsEngine = new ToolsEngine({
     defaultToolIds,
     enableChecker: ({ pluginId }) => {
-      if (pluginId === SkillLoaderManifest.identifier) return true;
+      if (pluginId === SkillLoaderManifest.identifier || conversationToolIds.includes(pluginId))
+        return true;
       if (pluginId === WebBrowsingManifest.identifier) {
         return searchConfig.useApplicationBuiltinSearchTool;
       }

@@ -93,7 +93,15 @@ describe('buildConversationChatPayload', () => {
         runtimeState,
         userId: 'user-1',
       })).payload;
-    expect(JSON.stringify(await request([]))).not.toContain('lobe-topic-history');
+    const defaults = await request([]);
+    expect(JSON.stringify(defaults)).not.toContain('lobe-topic-history');
+    expect(defaults.tools?.map((tool) => tool.function.name)).toEqual(
+      expect.arrayContaining([
+        'lobe-ask-user____ask_user____builtin',
+        'lobe-assistant-role____update_assistant_role____builtin',
+        'lobe-todo____update_todos____builtin',
+      ]),
+    );
     const enabled = await request(['lobe-topic-history']);
     const names = enabled.tools?.map((tool) => tool.function.name) ?? [];
     for (const api of [

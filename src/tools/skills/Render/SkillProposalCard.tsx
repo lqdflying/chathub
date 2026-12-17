@@ -1,6 +1,5 @@
 import type { SkillRecord } from '@lobechat/types';
 import { Button, Typography, theme } from 'antd';
-import { diffLines } from 'diff';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Flexbox } from 'react-layout-kit';
@@ -10,45 +9,7 @@ import { SkillProposal, skillArguments, skillProposalHash } from '@/services/ski
 import { useChatStore } from '@/store/chat';
 import { decideSkillProposal } from '@/store/chat/slices/plugin/action';
 
-const Changes = ({ before, after }: { after: string; before?: string }) => {
-  const { token } = theme.useToken();
-  const changes =
-    before && before !== after
-      ? diffLines(before + '\n', after + '\n', { maxEditLength: 500 })
-      : undefined;
-  return (
-    <pre
-      style={{
-        margin: 0,
-        maxHeight: 320,
-        overflow: 'auto',
-        overflowWrap: 'anywhere',
-        whiteSpace: 'pre-wrap',
-      }}
-    >
-      {changes ? (
-        changes.map(({ added, removed, value }, index) => (
-          <span
-            key={index}
-            style={{
-              background: added ? token.colorSuccessBg : removed ? token.colorErrorBg : undefined,
-            }}
-          >
-            {value.replaceAll(/^(.+)$/gm, (line) => (added ? '+ ' : removed ? '- ' : '  ') + line)}
-          </span>
-        ))
-      ) : before && before !== after ? (
-        <>
-          <del>{before}</del>
-          {'\n'}
-          <ins>{after}</ins>
-        </>
-      ) : (
-        after
-      )}
-    </pre>
-  );
-};
+import { InstructionDiff } from '../../InstructionDiff';
 
 export const SkillProposalCard = ({
   args,
@@ -128,12 +89,12 @@ export const SkillProposalCard = ({
       {draft && !invalid && !waiting && (
         <>
           <Typography.Text type="secondary">{t('skillLoader.description')}</Typography.Text>
-          <Changes
+          <InstructionDiff
             after={draft.description ?? previous?.description ?? ''}
             before={previous?.description}
           />
           <Typography.Text type="secondary">{t('skillLoader.instructions')}</Typography.Text>
-          <Changes
+          <InstructionDiff
             after={draft.instructions ?? previous?.instructions ?? ''}
             before={previous?.instructions}
           />

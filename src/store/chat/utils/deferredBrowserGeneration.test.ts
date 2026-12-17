@@ -26,6 +26,37 @@ describe('deferredBrowserGeneration helpers', () => {
     ).toBe(false);
   });
 
+  it.each(['lobe-ask-user', 'lobe-assistant-role'])(
+    'waits for user input after a reload of %s',
+    (identifier) => {
+      const tool = { id: 'tool', role: 'tool', parentId: 'parent', plugin: { identifier } };
+      expect(
+        hasPendingModelContinue(
+          [
+            {
+              ...tool,
+              content: JSON.stringify({ status: 'pending', proposalHash: 'a'.repeat(64) }),
+            },
+          ],
+          'parent',
+        ),
+      ).toBe(false);
+      expect(
+        hasPendingModelContinue(
+          [
+            {
+              ...tool,
+              content: JSON.stringify({
+                status: identifier === 'lobe-ask-user' ? 'skipped' : 'rejected',
+              }),
+            },
+          ],
+          'parent',
+        ),
+      ).toBe(true);
+    },
+  );
+
   it('detects a missing model continue after tool results', () => {
     expect(
       hasPendingModelContinue(

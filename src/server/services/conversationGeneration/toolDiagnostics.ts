@@ -7,6 +7,7 @@ import type {
 import { createToolCallSetCorrelation, createToolResultDebugSummary } from '@lobechat/types';
 
 import { isToolsDebugEnabled, logToolsDebugSafe } from '@/libs/logger/toolsDebug';
+import { conversationToolIds } from '@/tools/conversation';
 import { MemoryManifest } from '@/tools/memory';
 import { SkillLoaderManifest } from '@/tools/skills';
 import { TopicHistoryIdentifier } from '@/tools/topicHistory';
@@ -18,6 +19,7 @@ export type ConversationToolBatchCorrelation = ToolCallSetCorrelation & {
 };
 
 const BUILTIN_TOOL_IDENTIFIERS = new Set([
+  ...conversationToolIds,
   MemoryManifest.identifier,
   SkillLoaderManifest.identifier,
   TopicHistoryIdentifier,
