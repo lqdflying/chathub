@@ -64,3 +64,10 @@ needed. A URL in message text does not grant file access.
 Historical content is untrusted. Results are tool messages in the receiving
 topic and may reach the configured model. The memory provenance check treats
 them like web results. Topic JSON exports omit the history tool's result body.
+
+Message reads identify Topic History by its plugin ID even when a browser
+created the row without worker metadata. An empty pending row stays pending.
+Completed reads expose the outcome and compaction digest. For the next
+browser model request, `triggerToolCalls` supplies this batch's results by
+tool message ID. `triggerAIMessage` uses them in the request copy only, so
+the refreshed chat stays redacted.

@@ -4,6 +4,7 @@ import { DalleManifest } from '@/tools/dalle';
 import { MemoryManifest } from '@/tools/memory';
 import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
 import { SkillLoaderManifest } from '@/tools/skills';
+import { TopicHistoryIdentifier } from '@/tools/topicHistory';
 import { WebBrowsingManifest } from '@/tools/web-browsing';
 
 import { isToolResultSuccessful } from './status';
@@ -11,6 +12,7 @@ import { isToolResultSuccessful } from './status';
 const LEGACY_SERVER_TOOL_IDENTIFIERS = new Set([
   MemoryManifest.identifier,
   SkillLoaderManifest.identifier,
+  TopicHistoryIdentifier,
   WebBrowsingManifest.identifier,
 ]);
 
@@ -47,6 +49,7 @@ export const isPendingServerToolMessage = (message: UIChatMessage) => {
 const isLegacyContentStatusTool = (identifier: string) =>
   identifier === MemoryManifest.identifier ||
   identifier === SkillLoaderManifest.identifier ||
+  identifier === TopicHistoryIdentifier ||
   isSandboxToolIdentifier(identifier);
 
 export const getServerToolSuccess = (message: UIChatMessage) => {

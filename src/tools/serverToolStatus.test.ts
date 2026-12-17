@@ -5,6 +5,7 @@ import { DalleManifest } from '@/tools/dalle';
 import { MemoryManifest } from '@/tools/memory';
 import { SandboxIdentifier } from '@/tools/sandbox/const';
 import { SkillLoaderManifest } from '@/tools/skills';
+import { TopicHistoryIdentifier } from '@/tools/topicHistory';
 import { WebBrowsingManifest } from '@/tools/web-browsing';
 
 import {
@@ -24,6 +25,19 @@ const message = (overrides: Partial<UIChatMessage> = {}) =>
   }) as UIChatMessage;
 
 describe('isServerExecutedToolMessage', () => {
+  it('classifies Topic History rows created without worker metadata', () => {
+    const row = message({
+      metadata: undefined,
+      plugin: { apiName: 'readTopic', arguments: '{}', identifier: TopicHistoryIdentifier, type: 'builtin' },
+    });
+    expect(isServerExecutedToolMessage(row)).toBe(true);
+    expect(isPendingServerToolMessage(row)).toBe(true);
+    const completed = { ...row, content: '{"messages":[]}' };
+    expect(isPendingServerToolMessage(completed)).toBe(false);
+    expect(getServerToolSuccess(completed)).toBe(true);
+    expect(getServerToolSuccess({ ...row, content: '{"error":"Topic not found."}' })).toBe(false);
+  });
+
   it('recognizes flagged server tools and legacy built-ins', () => {
     expect(isServerExecutedToolMessage(message())).toBe(true);
     expect(isServerExecutedToolMessage(message({ plugin: undefined }))).toBe(true);

@@ -7,6 +7,7 @@ import { createCompactionFingerprint } from '@/helpers/contextCompaction';
 import { createStoredCompactionFingerprint } from '@/server/services/compactionFingerprint';
 import { DalleManifest } from '@/tools/dalle';
 import { SandboxIdentifier } from '@/tools/sandbox/const';
+import { TopicHistoryIdentifier } from '@/tools/topicHistory';
 import { WebBrowsingManifest } from '@/tools/web-browsing';
 
 import {
@@ -50,6 +51,26 @@ describe('sanitizeServerToolMessageForClient', () => {
     expect(createStoredCompactionFingerprint({ messages: [row] })).toBe(original);
     vi.stubEnv('KEY_VAULTS_SECRET', 'rotated-test-key');
     expect(createStoredCompactionFingerprint({ messages: [row] })).not.toBe(original);
+  });
+
+  it.each([
+    ['{"messages":[{"content":"private text"}]}', true],
+    ['{"error":"Topic not found."}', false],
+  ] as const)('redacts unmarked Topic History results on single and list reads (%s)', (content, success) => {
+    const row = toolMessage({
+      content,
+      metadata: undefined,
+      plugin: { apiName: 'readTopic', arguments: '{}', identifier: TopicHistoryIdentifier, type: 'builtin' },
+      pluginState: undefined,
+    });
+    const single = sanitizeServerToolMessageForClient(row);
+    expect(single).toMatchObject({ content: '', pluginState: { success } });
+    expect(single.compactionToolDigest).toMatch(/^[\da-f]{64}$/);
+    expect(sanitizeServerToolMessagesForClient([row])).toEqual([single]);
+    expect(createCompactionFingerprint({ messages: [single] })).toBe(
+      createStoredCompactionFingerprint({ messages: [row] }),
+    );
+    expect(row.content).toBe(content);
   });
 
   it('keeps the row readable and redacted when the server key is unavailable', () => {

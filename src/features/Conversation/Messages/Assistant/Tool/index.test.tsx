@@ -3,6 +3,7 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DalleManifest } from '@/tools/dalle';
+import { TopicHistoryIdentifier } from '@/tools/topicHistory';
 
 import Tool from './index';
 
@@ -128,6 +129,24 @@ describe('AssistantTool', () => {
     render(<Tool {...base} identifier="mcp__notion" type="mcp" />);
     expect(screen.getByText('Cancelled')).toBeTruthy();
     expect(screen.queryByText('Processing...')).toBeNull();
+  });
+
+  it('shows pending, successful and failed Topic History rows without worker metadata', () => {
+    const row = { content: '', plugin: { identifier: TopicHistoryIdentifier }, role: 'tool' };
+    storeMocks.message = row;
+    const card = () => (
+      <Tool {...base} apiName="readTopic" identifier={TopicHistoryIdentifier} payload={{}} type="builtin" />
+    );
+    const { rerender } = render(card());
+    expect(screen.getByText('Processing...')).toBeTruthy();
+    expect(screen.queryByText('Completed successfully.')).toBeNull();
+    storeMocks.message = { ...row, content: '{"messages":[]}' };
+    rerender(card());
+    expect(screen.getByText('Completed successfully.')).toBeTruthy();
+    storeMocks.message = { ...row, pluginState: { success: false } };
+    rerender(card());
+    expect(screen.getByText('Failed.')).toBeTruthy();
+    expect(screen.queryByTestId('inspector-plugin-render')).toBeNull();
   });
 
   it('shows only a processing line for pending server tools', () => {

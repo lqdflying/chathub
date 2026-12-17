@@ -9,6 +9,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { Mock, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as generationDebugClient from '@/libs/logger/generationDebugClient';
+import { sanitizeServerToolMessagesForClient } from '@/server/services/serverToolMessage';
 import { chatService } from '@/services/chat';
 import { messageService } from '@/services/message';
 import { skillService } from '@/services/skill';
@@ -448,6 +449,67 @@ describe('ChatPluginAction', () => {
   });
 
   describe('triggerToolCalls', () => {
+    it('keeps refreshed Topic History rows redacted while continuing with each result once', async () => {
+      const mapKey = messageMapKey('session-id', 'topic-id');
+      const tools = ['a', 'b'].map((id) => ({
+        apiName: 'readTopic',
+        arguments: JSON.stringify({ topicId: id }),
+        id,
+        identifier: 'lobe-topic-history',
+        type: 'builtin' as const,
+      }));
+      const stored = [
+        { content: '', id: 'assistant', role: 'assistant', tools },
+      ] as UIChatMessage[];
+      const refreshMessages = vi.fn(async () => {
+        useChatStore.setState({
+          messagesMap: { [mapKey]: sanitizeServerToolMessagesForClient(stored) },
+        });
+      });
+      const continueModel = vi.fn();
+      vi.spyOn(agentSelectors, 'getAgentConfigById').mockReturnValue(
+        () => ({ plugins: ['lobe-topic-history'] }) as any,
+      );
+      vi.spyOn(topicService, 'runHistoryTool').mockImplementation(async ({ args }) =>
+        (args as { topicId: string }).topicId === 'a'
+          ? { messages: [{ content: 'original text' }] }
+          : { error: 'Topic not found.' },
+      );
+      useChatStore.setState({
+        activeId: 'session-id',
+        activeTopicId: 'topic-id',
+        internal_coreProcessMessage: continueModel,
+        internal_createMessage: async (message) => {
+          const id = 'row-' + message.tool_call_id;
+          stored.push({ ...message, id } as UIChatMessage);
+          await refreshMessages();
+          return id;
+        },
+        messagesMap: { [mapKey]: [...stored] },
+        refreshMessages,
+      });
+
+      await vi.mocked(messageService.updateMessage).withImplementation(
+        async (id, update) => {
+          const row = stored.find((item) => item.id === id);
+          if (row) Object.assign(row, update);
+        },
+        () => useChatStore.getState().triggerToolCalls('assistant'),
+      );
+
+      expect(continueModel).toHaveBeenCalledOnce();
+      const sent = continueModel.mock.calls[0][0] as UIChatMessage[];
+      expect(sent.filter((row) => row.role === 'tool').map(({ content, id }) => [id, content]))
+        .toEqual([
+          ['row-a', '{"messages":[{"content":"original text"}]}'],
+          ['row-b', '{"error":"Topic not found."}'],
+        ]);
+      expect(useChatStore.getState().messagesMap[mapKey].slice(1)).toMatchObject([
+        { content: '', id: 'row-a', pluginState: { success: true } },
+        { content: '', id: 'row-b', pluginState: { success: false } },
+      ]);
+    });
+
     it.each([true, false])(
       'resumes loaded skills only without a pending sibling (proposal %s)',
       async (withProposal) => {

@@ -384,6 +384,7 @@ export interface ChatPluginAction {
     threadId?: string;
     inPortalThread?: boolean;
     inSearchWorkflow?: boolean;
+    topicHistoryResults?: ReadonlyMap<string, string>;
     toolCacheDebug?: ToolCacheDebugMetadata;
   }) => Promise<void>;
   summaryPluginContent: (id: string) => Promise<void>;
@@ -901,6 +902,7 @@ export const chatPlugin: StateCreator<
     threadId,
     inPortalThread,
     inSearchWorkflow,
+    topicHistoryResults,
     toolCacheDebug,
   }) => {
     const accountMutationSnapshot = captureAccountMutationSnapshot(useUserStore.getState());
@@ -922,7 +924,15 @@ export const chatPlugin: StateCreator<
           )(get())
         : chatSelectors.mainAIChats(get());
 
-    await internal_coreProcessMessage(chats, parentId ?? chats.at(-1)!.id, {
+    // Refresh strips history bodies. Only the model request for this batch needs them.
+    const requestChats = topicHistoryResults
+      ? chats.map((row) => {
+          const content = topicHistoryResults.get(row.id);
+          return row.role === 'tool' && content !== undefined ? { ...row, content } : row;
+        })
+      : chats;
+
+    await internal_coreProcessMessage(requestChats, parentId ?? chats.at(-1)!.id, {
       contextExportCaptureId,
       conversationContext,
       expectedConversationVersion,
@@ -1262,6 +1272,17 @@ export const chatPlugin: StateCreator<
 
     const continuationContext = createResourceConversationContext(assistantResource, get());
     const traceId = chatSelectors.getTraceIdByMessageId(latestCompletedTool.id)(get());
+    const topicHistoryResults = new Map<string, string>();
+    for (const { data, id, payload, shouldContinue } of completedResults) {
+      if (
+        id &&
+        shouldContinue &&
+        payload.identifier === TopicHistoryIdentifier &&
+        typeof data === 'string'
+      ) {
+        topicHistoryResults.set(id, data);
+      }
+    }
 
     await get().triggerAIMessage({
       contextExportCaptureId,
@@ -1270,6 +1291,7 @@ export const chatPlugin: StateCreator<
         : undefined,
       expectedConversationVersion: resolvedConversationVersion,
       parentId: latestCompletedTool.id,
+      ...(topicHistoryResults.size ? { topicHistoryResults } : {}),
       traceId,
       threadId,
       inPortalThread,

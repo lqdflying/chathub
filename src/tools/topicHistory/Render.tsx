@@ -1,13 +1,18 @@
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Typography } from 'antd';
-import { useTranslation } from 'react-i18next';
 
-const TopicHistoryRender = ({ content }: BuiltinRenderProps<{ error?: string }>) => {
-  const { t } = useTranslation('tool');
+import ServerToolStatus from '@/features/Conversation/Messages/Assistant/Tool/Render/ServerToolStatus';
+
+const TopicHistoryRender = ({
+  content,
+  pluginError,
+  pluginState,
+}: BuiltinRenderProps<{ error?: string } | ''>) => {
+  const failed = pluginError || (content && content.error) || pluginState?.success === false;
   return (
-    <Typography.Text type="secondary">
-      {t(content?.error ? 'serverTool.failed' : 'serverTool.success')}
-    </Typography.Text>
+    <ServerToolStatus
+      loading={!content && !failed && pluginState?.success !== true}
+      success={!failed}
+    />
   );
 };
 
