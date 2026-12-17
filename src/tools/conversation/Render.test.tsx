@@ -25,8 +25,10 @@ vi.mock('@/store/chat', () => ({
 vi.mock('@/store/chat/selectors', () => ({
   chatSelectors: {
     activeRawChats: () => [
-      { id: 'parent', role: 'assistant' },
+      { agentId: 'a', groupId: 'group', id: 'parent', role: 'assistant' },
+      { agentId: 'b', groupId: 'group', id: 'peer', role: 'assistant' },
       {
+        groupId: 'group',
         id: 'ask',
         role: 'tool',
         parentId: 'parent',
@@ -112,10 +114,13 @@ describe('conversation tool cards', () => {
         messageId="role"
       />,
     );
+    const approve = screen.getByRole('button', { name: 'conversationTools.approve' });
+    expect(approve.hasAttribute('disabled')).toBe(true);
     expect(await screen.findByText('Editor')).toBeTruthy();
     expect(screen.getByText(/- Previous/)).toBeTruthy();
     expect(screen.getByText(/\+ Replacement/)).toBeTruthy();
-    fireEvent.click(screen.getByText('conversationTools.approve'));
+    expect(approve.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(approve);
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith(expect.any(Function), {
         decision: { action: 'approve' },

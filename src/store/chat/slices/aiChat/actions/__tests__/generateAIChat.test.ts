@@ -1030,6 +1030,7 @@ describe('chatMessage actions', () => {
       const agentId = 'group-agent';
       const key = messageMapKey(groupId, TEST_IDS.TOPIC_ID);
       const assistant = createMockMessage({ agentId, groupId, id: 'parent', role: 'assistant' });
+      const peer = createMockMessage({ agentId: 'other', groupId, id: 'peer', role: 'assistant' });
       const payload = {
         apiName: 'readTopic',
         arguments: '{"topicId":"source"}',
@@ -1069,7 +1070,7 @@ describe('chatMessage actions', () => {
           internal_createMessage: vi.fn().mockResolvedValue('reply'),
           internal_fetchAIChatMessage: fetchChat,
           internal_updateMessageContent: vi.fn(),
-          messagesMap: { [key]: [assistant, tool, decision] },
+          messagesMap: { [key]: [assistant, peer, tool, decision] },
         });
         await useChatStore.getState().invokeBuiltinTool(tool.id, payload);
         await realProcessAgentMessage(groupId, agentId, undefined, undefined, 7, undefined, true);

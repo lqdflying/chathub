@@ -133,6 +133,7 @@ export interface AgentChatAction {
 }
 
 const FETCH_AGENT_CONFIG_KEY = 'FETCH_AGENT_CONFIG';
+const inboxConfigKey = (scope: string) => ['fetchInboxAgentConfig', scope] as const;
 const FETCH_AGENT_KNOWLEDGE_KEY = 'FETCH_AGENT_KNOWLEDGE';
 
 export interface AssistantMemoryRollupOptions {
@@ -889,7 +890,7 @@ export const createChatSlice: StateCreator<
 
       return useOnlyFetchOnceSWR<PartialDeep<LobeAgentConfig>>(
         // Only fetch when login status is explicitly true (not null/undefined/false)
-        isLogin === true && requestedScope ? ['fetchInboxAgentConfig', requestedScope] : null,
+        isLogin === true && requestedScope ? inboxConfigKey(requestedScope) : null,
         () => sessionService.getSessionConfig(INBOX_SESSION_ID),
         {
           onSuccess: (data) => {
@@ -969,7 +970,10 @@ export const createChatSlice: StateCreator<
       const checkpoint = originatingCheckpoint ?? captureStoreMutationContext();
       if (!checkpoint || !isNestedRefreshCurrent(checkpoint, isOriginatingMutationCurrent)) return;
 
-      await mutateAccountSWR([FETCH_AGENT_CONFIG_KEY, checkpoint.accountSnapshot.scope, id]);
+      const { scope } = checkpoint.accountSnapshot;
+      await mutateAccountSWR(
+        id === INBOX_SESSION_ID ? inboxConfigKey(scope) : [FETCH_AGENT_CONFIG_KEY, scope, id],
+      );
       if (!isNestedRefreshCurrent(checkpoint, isOriginatingMutationCurrent)) return;
     },
 

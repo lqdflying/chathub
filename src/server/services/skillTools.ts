@@ -1,7 +1,7 @@
 import type { LobeChatDatabase, Transaction } from '@lobechat/database';
 import { MAX_ACTIVE_SKILLS } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 
 import { SkillModel } from '@/database/models/skill';
 import { messagePlugins, messages, userInstalledSkills } from '@/database/schemas';
@@ -118,6 +118,22 @@ export const canResumeToolTurn = async (
   >,
 ) => {
   if (!row.parentId) return false;
+  let memberId: string | undefined;
+  if (row.groupId) {
+    const [parent] = await tx
+      .select({ agentId: messages.agentId })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.id, row.parentId),
+          eq(messages.userId, userId),
+          eq(messages.groupId, row.groupId),
+          eq(messages.role, 'assistant'),
+        ),
+      );
+    if (!parent?.agentId) return false;
+    memberId = parent.agentId;
+  }
   const [latest] = await tx
     .select({ id: messages.id })
     .from(messages)
@@ -132,7 +148,13 @@ export const canResumeToolTurn = async (
             ? eq(messages.sessionId, row.sessionId)
             : isNull(messages.sessionId),
         row.threadId ? eq(messages.threadId, row.threadId) : isNull(messages.threadId),
-        inArray(messages.role, ['user', 'assistant']),
+        or(
+          eq(messages.role, 'user'),
+          and(
+            eq(messages.role, 'assistant'),
+            memberId ? eq(messages.agentId, memberId) : undefined,
+          ),
+        ),
       ),
     )
     .orderBy(desc(messages.createdAt), desc(messages.messageOrder))

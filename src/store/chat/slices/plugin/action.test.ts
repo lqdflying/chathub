@@ -449,6 +449,61 @@ describe('ChatPluginAction', () => {
     });
   });
 
+  it.each(['other member', 'same member', 'new user'])(
+    'checks the requesting group member before resuming after a reply from %s',
+    async (newer) => {
+      const groupId = 'group';
+      const rows = [
+        { agentId: 'a', content: '', groupId, id: 'first', role: 'assistant', targetId: 'user' },
+        {
+          agentId: newer === 'other member' ? 'b' : 'a',
+          content: 'Later',
+          groupId,
+          id: 'later',
+          role: newer === 'new user' ? 'user' : 'assistant',
+        },
+        {
+          content: '{"status":"pending"}',
+          groupId,
+          id: 'ask',
+          parentId: 'first',
+          plugin: { apiName: 'ask_user', identifier: 'lobe-ask-user' },
+          role: 'tool',
+        },
+      ] as UIChatMessage[];
+      const processMember = vi.fn().mockResolvedValue(undefined);
+      useChatStore.setState({
+        activeId: groupId,
+        activeTopicId: 'topic',
+        internal_processAgentMessage: processMember,
+        messagesMap: { [messageMapKey(groupId, 'topic')]: rows },
+      });
+      vi.spyOn(conversationToolsService, 'decide').mockResolvedValue({
+        shouldContinue: true,
+        status: 'skipped',
+      });
+      await decideConversationTool(useChatStore.getState, {
+        decision: { action: 'skip' },
+        messageId: 'ask',
+        proposalHash: 'b'.repeat(64),
+      });
+      if (newer !== 'other member') {
+        expect(processMember).not.toHaveBeenCalled();
+        return;
+      }
+      expect(processMember).toHaveBeenCalledOnce();
+      expect(processMember).toHaveBeenCalledWith(
+        groupId,
+        'a',
+        'user',
+        undefined,
+        undefined,
+        undefined,
+        true,
+      );
+    },
+  );
+
   describe('triggerToolCalls', () => {
     it('pauses a checklist and question batch until the user submits and resumes with the saved answers', async () => {
       const key = messageMapKey('session', 'topic');

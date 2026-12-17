@@ -1,9 +1,14 @@
 import { UIChatMessage } from '@lobechat/types';
+import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { INBOX_SESSION_ID } from '@/const/session';
+import { DEFAULT_AGENT_CONFIG } from '@/const/settings';
 import { chatService } from '@/services/chat';
 import * as conversationGeneration from '@/services/conversationGeneration';
+import { conversationToolsService } from '@/services/conversationTools';
 import { messageService } from '@/services/message';
+import { sessionService } from '@/services/session';
 import { skillService } from '@/services/skill';
 import { captureAccountMutationSnapshot } from '@/store/accountMutation';
 import { useAgentStore } from '@/store/agent';
@@ -13,8 +18,9 @@ import { deferredBrowserGenerationLaneKey } from '@/store/chat/utils/deferredBro
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { useSessionStore } from '@/store/session';
 import { useUserStore } from '@/store/user';
+import { authSelectors } from '@/store/user/selectors';
 
-import { decideSkillProposal } from './action';
+import { decideConversationTool, decideSkillProposal } from './action';
 import { beginTopicHistoryRead, prepareTopicHistoryContinuation } from './topicHistoryResults';
 
 vi.mock('@/components/AntdStaticMethods', () => ({
@@ -86,6 +92,78 @@ describe('cross-session deferred tool continuation agent binding', () => {
       reason: 'unsupported_tool',
       toolName: 'kagi',
     } as any);
+  });
+
+  it('refreshes the inbox role before enqueueing a continuation after navigation', async () => {
+    const previous = useAgentStore.getState();
+    const scope = vi.spyOn(authSelectors, 'currentUserScope').mockReturnValue('local');
+    const config = vi
+      .spyOn(sessionService, 'getSessionConfig')
+      .mockResolvedValueOnce({ ...DEFAULT_AGENT_CONFIG, systemRole: 'Old inbox role' })
+      .mockResolvedValue({ ...DEFAULT_AGENT_CONFIG, systemRole: 'Approved inbox role' });
+    const sessions = vi.spyOn(useSessionStore.getState(), 'refreshSessions').mockResolvedValue();
+    const decide = vi.spyOn(conversationToolsService, 'decide').mockResolvedValue({
+      shouldContinue: true,
+      status: 'approved',
+    });
+    const enqueue = vi.mocked(conversationGeneration.tryEnqueueConversationGeneration);
+    enqueue.mockClear().mockResolvedValueOnce({
+      id: 'op-inbox',
+      kind: 'continue',
+      lane: 'lane-inbox',
+      revision: 1,
+    } as any);
+    const { unmount } = renderHook(() =>
+      useAgentStore.getState().useInitInboxAgentStore(true, 'local'),
+    );
+    try {
+      await waitFor(() =>
+        expect(useAgentStore.getState().agentMap[INBOX_SESSION_ID]?.systemRole).toBe(
+          'Old inbox role',
+        ),
+      );
+      useChatStore.setState({
+        activeId: INBOX_SESSION_ID,
+        activeTopicId: 'topic-inbox',
+        attachConversationGeneration: vi.fn(),
+        messagesMap: {
+          [messageMapKey(INBOX_SESSION_ID, 'topic-inbox')]: [
+            { content: '', id: 'parent', role: 'assistant' },
+            {
+              content: '{"status":"pending"}',
+              id: 'role',
+              parentId: 'parent',
+              plugin: { apiName: 'update_assistant_role', identifier: 'lobe-assistant-role' },
+              role: 'tool',
+            },
+          ] as UIChatMessage[],
+        },
+      });
+      const approval = decideConversationTool(useChatStore.getState, {
+        decision: { action: 'approve' },
+        messageId: 'role',
+        proposalHash: 'a'.repeat(64),
+      });
+      useChatStore.setState({ activeId: 'session-b', activeTopicId: 'topic-b' });
+      await approval;
+      await vi.waitFor(() => expect(enqueue).toHaveBeenCalledOnce());
+      expect(enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          config: expect.objectContaining({ systemRole: 'Approved inbox role' }),
+          parentMessageId: 'role',
+          topicId: 'topic-inbox',
+        }),
+      );
+      expect(config).toHaveBeenLastCalledWith(INBOX_SESSION_ID);
+    } finally {
+      unmount();
+      scope.mockRestore();
+      config.mockRestore();
+      sessions.mockRestore();
+      decide.mockRestore();
+      enqueue.mockClear();
+      useAgentStore.setState(previous, true);
+    }
   });
 
   it('enqueues exactly one durable continuation for a decision made before leaving the topic', async () => {

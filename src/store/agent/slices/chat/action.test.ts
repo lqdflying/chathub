@@ -2180,6 +2180,16 @@ describe('AgentSlice', () => {
   });
 
   describe('internal_refreshAgentConfig', () => {
+    it('revalidates the account-scoped inbox configuration', async () => {
+      await useAgentStore.getState().internal_refreshAgentConfig(INBOX_SESSION_ID);
+
+      expect(mutate).toHaveBeenCalledWith([
+        'fetchInboxAgentConfig',
+        'user:user-id',
+        ['account-cache-epoch', 0],
+      ]);
+    });
+
     it('should call mutate with correct key', async () => {
       const { result } = renderHook(() => useAgentStore());
 

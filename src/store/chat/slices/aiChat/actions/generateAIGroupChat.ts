@@ -49,6 +49,7 @@ import {
   untrackDurableEnqueue,
 } from '@/store/chat/utils/conversationClearGeneration';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { findLatestToolTurn } from '@/store/chat/utils/toolTurn';
 import { globalHelpers } from '@/store/global/helpers';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
@@ -950,7 +951,7 @@ export const chatAiGroupChat: StateCreator<
         // Filter messages for this specific agent based on DM targeting rules
         const messages = filterMessagesForAgent(allMessages, agentId);
         const lastTurn = isToolContinuation
-          ? messages.findLast((row) => row.role === 'user' || row.role === 'assistant')
+          ? findLatestToolTurn(messages, null, agentId)
           : undefined;
         const history = lastTurn?.role === 'assistant' && lastTurn.agentId === agentId
           ? prepareTopicHistoryContinuation(

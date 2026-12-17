@@ -77,14 +77,21 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('chat tools in PostgreSQL', () =
   afterAll(async () => {
     await db.delete(users).where(inArray(users.id, [owner, other]));
   });
-  const propose = async (parentId: string, identifier: string, apiName: string, args: object) => {
+  const propose = async (
+    parentId: string,
+    identifier: string,
+    apiName: string,
+    args: object,
+    groupId?: string,
+  ) => {
     const result = await caller().prepare({ parentId, identifier, apiName, args });
     const { proposalHash } = pending.parse(result);
     const [row] = await db
       .insert(messages)
       .values({
         userId: owner,
-        sessionId,
+        groupId,
+        sessionId: groupId ? null : sessionId,
         parentId,
         role: 'tool',
         content: JSON.stringify(result),
@@ -207,13 +214,71 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('chat tools in PostgreSQL', () =
       await db
         .insert(messages)
         .values({ id, role: 'assistant', content: '', userId: owner, ...source });
-      const draft = await propose(id, RoleIdentifier, RoleApi, {
-        instructions: 'New instructions',
-      });
+      const draft = await propose(
+        id,
+        RoleIdentifier,
+        RoleApi,
+        { instructions: 'New instructions' },
+        'groupId' in source ? source.groupId : undefined,
+      );
       expect((await caller().previewRole(draft)).id).toBe(expectedId);
       await caller().decide({ ...draft, decision: { action: 'reject' } });
     }
   });
+
+  it.each(['question', 'role', 'new user', 'same member'])(
+    'checks the latest turn for the requesting group member (%s)',
+    async (scenario) => {
+      const [group] = await db.insert(chatGroups).values({ userId: owner }).returning();
+      const [peer] = await db.insert(agents).values({ userId: owner }).returning();
+      const groupId = group.id;
+      await db
+        .insert(chatGroupsAgents)
+        .values(
+          [agentId, peer.id].map((id) => ({ agentId: id, chatGroupId: groupId, userId: owner })),
+        );
+      const id = randomUUID();
+      await db.insert(messages).values({
+        agentId,
+        content: '',
+        groupId,
+        id,
+        role: 'assistant',
+        userId: owner,
+      });
+      const request =
+        scenario === 'role'
+          ? await propose(id, RoleIdentifier, RoleApi, { instructions: 'Group role' }, groupId)
+          : await propose(
+              id,
+              AskUserIdentifier,
+              AskUserApi,
+              { questions: [{ question: 'Which file?' }] },
+              groupId,
+            );
+      await db.insert(messages).values({
+        agentId: peer.id,
+        content: 'Parallel response',
+        groupId,
+        role: 'assistant',
+        userId: owner,
+      });
+      if (scenario === 'new user' || scenario === 'same member') {
+        await db.insert(messages).values({
+          agentId: scenario === 'same member' ? agentId : null,
+          content: 'New turn',
+          groupId,
+          role: scenario === 'new user' ? 'user' : 'assistant',
+          userId: owner,
+        });
+      }
+      const result = await caller().decide({
+        ...request,
+        decision: scenario === 'role' ? { action: 'approve' } : { action: 'skip' },
+      });
+      expect(result.shouldContinue).toBe(scenario === 'question' || scenario === 'role');
+    },
+  );
 
   it('records Skip without resuming an obsolete request', async () => {
     const { id } = await parent();

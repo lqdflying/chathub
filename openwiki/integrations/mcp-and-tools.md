@@ -79,7 +79,14 @@ original request and answer choices. A role approval resolves the speaker
 from the owned parent message, verifies the proposed and saved instructions,
 and updates only that assistant's `systemRole` in the same transaction.
 Model history omits the role draft. Only the last outstanding decision for
-the latest turn can request a follow-up.
+the latest turn can request a follow-up. In groups, each member can resume
+its own turn after another member replies. A newer user message or another
+reply from the requesting member supersedes that request. The popup and
+continuation use the same rule within each thread.
+
+After a role approval, refresh the saved instructions before building the
+follow-up. The inbox uses the account-scoped `fetchInboxAgentConfig` key
+even when navigation has unmounted its chat view.
 
 ## Built-in tools
 

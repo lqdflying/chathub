@@ -42,6 +42,7 @@ import type { ConversationContext } from '@/store/chat/types';
 import { resolveConversationClearGeneration } from '@/store/chat/utils/conversationClearGeneration';
 import { findDeferredBrowserGenerationLaneByAssistantId } from '@/store/chat/utils/deferredBrowserGeneration';
 import { messageMapKey, parseMessageMapKey } from '@/store/chat/utils/messageMapKey';
+import { currentToolParent } from '@/store/chat/utils/toolTurn';
 import { getSessionStoreState } from '@/store/session';
 import { getSkillStoreState } from '@/store/skill';
 import { useToolStore } from '@/store/tool';
@@ -478,25 +479,21 @@ const settleToolInput = async (
   if (!shouldContinue || !parentId) return;
 
   // A decision can finish after navigation, Stop, or another send.
-  const latest = get().messagesMap[mapKey]?.findLast(
-    (row) =>
-      (row.threadId ?? null) === (threadId ?? null) &&
-      (row.role === 'user' || row.role === 'assistant'),
-  );
+  const parent = currentToolParent(get().messagesMap[mapKey] ?? [], resource.message);
   if (
-    latest?.id !== parentId ||
+    !parent ||
     resolveConversationClearGeneration(get(), sessionId, topicId, threadId) !==
       context.clearGeneration
   )
     return;
 
   const resume = async () => {
-    if (latest.groupId) {
-      if (!latest.agentId || !isPluginMessageResourceActive(get(), resource)) return;
+    if (parent.groupId) {
+      if (!parent.agentId || !isPluginMessageResourceActive(get(), resource)) return;
       await get().internal_processAgentMessage(
-        latest.groupId,
-        latest.agentId,
-        latest.targetId ?? undefined,
+        parent.groupId,
+        parent.agentId,
+        parent.targetId ?? undefined,
         undefined,
         undefined,
         undefined,
@@ -508,7 +505,7 @@ const settleToolInput = async (
       conversationContext: context,
       parentId: messageId,
       threadId: threadId ?? undefined,
-      traceId: latest.traceId,
+      traceId: parent.traceId,
     });
   };
   logToolLoopContinue('tool_loop_continue', parentId, get(), {

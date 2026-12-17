@@ -11,6 +11,7 @@ import { conversationToolsService } from '@/services/conversationTools';
 import { useChatStore } from '@/store/chat';
 import { chatSelectors } from '@/store/chat/selectors';
 import { decideConversationTool } from '@/store/chat/slices/plugin/action';
+import { currentToolParent } from '@/store/chat/utils/toolTurn';
 
 import { InstructionDiff } from '../InstructionDiff';
 import { AskUserIdentifier, RoleIdentifier } from './index';
@@ -80,7 +81,6 @@ const RoleProposal = ({ messageId, proposalHash }: PendingProps) => {
       <Flexbox gap={8} horizontal style={{ flexWrap: 'wrap' }}>
         <Button
           disabled={!preview || saving}
-          loading={!preview && !stale}
           onClick={() => save({ action: 'approve' })}
           type="primary"
         >
@@ -105,24 +105,16 @@ const Questions = ({
   const [open, setOpen] = useState<boolean>();
   const autoOpen = useChatStore((state) => {
     const rows = chatSelectors.activeRawChats(state);
-    const row = rows.find((item) => item.id === messageId);
-    if (
-      !row?.parentId ||
-      (row.threadId ?? null) !== (state.portalThreadId ?? state.activeThreadId ?? null)
-    )
-      return false;
-    const latest = rows.findLast(
-      (item) =>
-        (item.threadId ?? null) === (row.threadId ?? null) &&
-        (item.role === 'assistant' || item.role === 'user'),
-    );
+    const threadId = state.portalThreadId ?? state.activeThreadId ?? null;
+    // Open only one pending question card, even if several members asked at once.
     return (
-      latest?.id === row.parentId &&
       rows.find(
         (item) =>
-          item.parentId === row.parentId &&
+          item.role === 'tool' &&
+          (item.threadId ?? null) === threadId &&
           item.plugin?.identifier === AskUserIdentifier &&
-          isWaitingForUser(AskUserIdentifier, item.content),
+          isWaitingForUser(AskUserIdentifier, item.content) &&
+          currentToolParent(rows, item),
       )?.id === messageId
     );
   });
