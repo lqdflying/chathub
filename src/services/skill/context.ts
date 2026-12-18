@@ -7,6 +7,7 @@ import type {
 import { MAX_ACTIVE_SKILLS } from '@lobechat/types';
 
 import { RoleIdentifier } from '@/tools/conversation';
+import { readRoleDecision } from '@/tools/conversation/schema';
 import {
   SkillCreateApiName,
   SkillLoaderApiName,
@@ -36,8 +37,12 @@ export const prepareSkillContext = async (
   messages: UIChatMessage[],
   available: InstalledSkillItem[],
   resolve: (ids: string[]) => Promise<LoadedSkill[]>,
+  groupMemberId?: string | null,
 ) => {
   const lastUser = messages.findLastIndex((item) => item.role === 'user');
+  let roleDecision:
+    | { messageId: string; parentId?: string; status: 'approved' | 'rejected' }
+    | undefined;
   const loads = new Map<
     UIChatMessage,
     { result: Record<string, unknown>; skill: InstalledSkillItem }
@@ -77,8 +82,26 @@ export const prepareSkillContext = async (
           t.identifier === RoleIdentifier ? { ...t, arguments: '{}' } : t,
         ),
       };
-    if (original.role === 'tool' && original.plugin?.identifier === RoleIdentifier)
+    if (original.role === 'tool' && original.plugin?.identifier === RoleIdentifier) {
       message = { ...original, plugin: { ...original.plugin, arguments: '{}' } };
+      const status = readRoleDecision(original.content);
+      if (status === 'approved') {
+        message.content = JSON.stringify({
+          confirmation:
+            'ChatHub saved and applied the approved role instructions. The arguments are hidden in history. This update is complete.',
+          status,
+        });
+      }
+      // Group members can make independent proposals in the same turn.
+      if (
+        status &&
+        index > lastUser &&
+        (!groupMemberId ||
+          messages.some((row) => row.id === original.parentId && row.agentId === groupMemberId))
+      ) {
+        roleDecision = { messageId: original.id, parentId: original.parentId, status };
+      }
+    }
     const current = lastUser >= 0 && index > lastUser;
     if (message.role === 'assistant' && message.tools?.some(isSkill)) {
       const tools = message.tools.flatMap((tool) => {
@@ -155,7 +178,7 @@ export const prepareSkillContext = async (
       });
     }
   }
-  return { bodyCalls, loadCount, messages: cleaned, repeated, skills: { available } };
+  return { bodyCalls, loadCount, messages: cleaned, repeated, roleDecision, skills: { available } };
 };
 
 // The history window or tool repair can drop the original call. In that case

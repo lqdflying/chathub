@@ -1320,6 +1320,7 @@ export const generateAIChat: StateCreator<
         agentMemory: agentMemoryForRequest,
         contextExportRequest,
         enableMemoryTool,
+        groupMemberId: isGroupSession ? agentConfig.id : undefined,
         activatedSkillIds: params?.activatedSkillIds,
         params: {
           messages: requestMessages,

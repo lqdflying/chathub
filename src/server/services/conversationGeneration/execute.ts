@@ -1233,6 +1233,7 @@ const executeChat = async (
     },
     db,
     generalInstruction,
+    groupMemberId: operation.groupId ? operation.agentId : undefined,
     historySummary: operation.config.historySummary,
     messages: workingMessages,
     profile: {
@@ -1243,6 +1244,7 @@ const executeChat = async (
     },
     excludeTopicId: operation.topicId,
     runtimeState,
+    savedSystemRole: agent?.systemRole,
     sessionId: operation.sessionId,
     userId: operation.userId,
   });
@@ -1429,6 +1431,7 @@ const executeChat = async (
       },
       db,
       generalInstruction,
+      groupMemberId: operation.groupId ? operation.agentId : undefined,
       messages: recoveryMessages,
       profile: {
         email: user?.email,
@@ -1438,6 +1441,7 @@ const executeChat = async (
       },
       excludeTopicId: operation.topicId,
       runtimeState,
+      savedSystemRole: recoveryAgent?.systemRole,
       sessionId: operation.sessionId,
       userId: operation.userId,
     });
@@ -2002,8 +2006,10 @@ const executeChat = async (
         db,
         generalInstruction,
         excludeTopicId: operation.topicId,
+        groupMemberId: operation.groupId ? operation.agentId : undefined,
         messages: continuedMessages,
         runtimeState,
+        savedSystemRole: continuedAgent?.systemRole,
         sessionId: operation.sessionId,
         userId: operation.userId,
       });

@@ -8,7 +8,7 @@ import { LobeChatPluginManifest } from '@lobehub/chat-plugin-sdk';
 
 import { getToolStoreState } from '@/store/tool';
 import { pluginSelectors } from '@/store/tool/selectors';
-import { conversationToolIds } from '@/tools/conversation';
+import { RoleIdentifier, conversationToolIds } from '@/tools/conversation';
 import { MemoryManifest } from '@/tools/memory';
 import { SkillLoaderManifest } from '@/tools/skills';
 import { WebBrowsingManifest } from '@/tools/web-browsing';
@@ -63,6 +63,7 @@ export interface ChatToolsEngineOptions {
    * import cycle with the chat store.
    */
   enableMemoryTool?: boolean;
+  roleDecisionMade?: boolean;
 }
 
 export const createChatToolsEngine = (
@@ -79,6 +80,7 @@ export const createChatToolsEngine = (
     ],
     // Create search-aware enableChecker for this request
     enableChecker: ({ pluginId }) => {
+      if (pluginId === RoleIdentifier && options?.roleDecisionMade) return false;
       // For WebBrowsingManifest, apply search logic
       if (pluginId === WebBrowsingManifest.identifier) {
         const searchConfig = getSearchConfig(workingModel.model, workingModel.provider);

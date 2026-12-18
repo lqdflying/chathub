@@ -92,6 +92,16 @@ export const readConversationResult = (id: string, content: unknown) => {
   }
 };
 
+export const readRoleDecision = (content: unknown) => {
+  const result = readConversationResult(RoleIdentifier, content);
+  if (
+    result &&
+    'status' in result &&
+    (result.status === 'approved' || result.status === 'rejected')
+  )
+    return result.status;
+};
+
 export const isWaitingForUser = (identifier: string, content: string) => {
   if (identifier !== AskUserIdentifier && identifier !== RoleIdentifier) return false;
   const result = readConversationResult(identifier, content);

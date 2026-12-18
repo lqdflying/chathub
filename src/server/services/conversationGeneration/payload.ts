@@ -41,10 +41,12 @@ import { resolveTokenizerHistoryWindow } from '@/helpers/contextMessageTokens';
 import { requestedCompletionCap, resolveInputBudgetTokens } from '@/helpers/inputBudget';
 import { appendTopicReferenceBlock } from '@/helpers/topicReference';
 import {
+  fingerprintAssistantRole,
   hashGenerationDebugValue,
   isGenerationDebugEnabled,
   logGenerationDebugSafe,
 } from '@/libs/logger/generationDebug';
+import { loadApprovedSpeakerRole } from '@/server/services/conversationTools';
 import { FileService } from '@/server/services/file';
 import { getUserSandboxManifests } from '@/server/services/sandbox/profiles/catalog';
 import { loadTopicReferenceBlock } from '@/server/services/topicReference/load';
@@ -60,7 +62,7 @@ import {
   summarizeSkillContext,
 } from '@/services/skill/context';
 import { builtinTools } from '@/tools';
-import { conversationToolIds } from '@/tools/conversation';
+import { RoleIdentifier, conversationToolIds } from '@/tools/conversation';
 import { MemoryManifest } from '@/tools/memory';
 import { isSandboxToolIdentifier, normalizeBuiltinToolIds } from '@/tools/sandbox/const';
 import { SkillLoaderManifest } from '@/tools/skills';
@@ -108,10 +110,12 @@ export const buildConversationChatPayload = async ({
   db,
   excludeTopicId,
   generalInstruction,
+  groupMemberId,
   historySummary,
   messages,
   profile,
   runtimeState,
+  savedSystemRole,
   sessionId,
   userId,
 }: {
@@ -124,6 +128,7 @@ export const buildConversationChatPayload = async ({
   db: LobeChatDatabase;
   excludeTopicId?: string | null;
   generalInstruction?: string;
+  groupMemberId?: string | null;
   historySummary?: string;
   messages: UIChatMessage[];
   profile?: {
@@ -133,6 +138,7 @@ export const buildConversationChatPayload = async ({
     username?: string | null;
   };
   runtimeState: ConversationRuntimeState;
+  savedSystemRole?: string | null;
   sessionId?: string | null;
   userId: string;
 }) => {
@@ -147,11 +153,16 @@ export const buildConversationChatPayload = async ({
     : requested.length
       ? selectedSkillMetadata(requested, await skillModel.query())
       : [];
-  const skillContext = await prepareSkillContext(messages, available, async (ids) => {
-    const records = await Promise.all(ids.map((id) => skillModel.findById(id)));
-    return records.filter((item) => !!item);
-  });
-  const { messages: sanitizedMessages, skills } = skillContext;
+  const skillContext = await prepareSkillContext(
+    messages,
+    available,
+    async (ids) => {
+      const records = await Promise.all(ids.map((id) => skillModel.findById(id)));
+      return records.filter((item) => !!item);
+    },
+    groupMemberId,
+  );
+  const { messages: sanitizedMessages, roleDecision, skills } = skillContext;
   const modelCard =
     runtimeState.enabledAiModels?.find(
       (item) => item.id === model && item.providerId === provider,
@@ -194,6 +205,7 @@ export const buildConversationChatPayload = async ({
   const toolsEngine = new ToolsEngine({
     defaultToolIds,
     enableChecker: ({ pluginId }) => {
+      if (pluginId === RoleIdentifier && roleDecision) return false;
       if (pluginId === SkillLoaderManifest.identifier || conversationToolIds.includes(pluginId))
         return true;
       if (pluginId === WebBrowsingManifest.identifier) {
@@ -226,8 +238,19 @@ export const buildConversationChatPayload = async ({
     messages,
     userId,
   });
+  // An approval can outlive the browser's config subscription. Group prompts already
+  // contain the member's instructions and the supervisor's routing information.
+  const approved = roleDecision?.status === 'approved';
+  let assistantRole = config.systemRole;
+  if (approved && !groupMemberId) {
+    if (savedSystemRole !== undefined) assistantRole = savedSystemRole ?? '';
+    else if (!sessionId && roleDecision.parentId) {
+      const inboxRole = await loadApprovedSpeakerRole(db, userId, roleDecision.parentId);
+      if (inboxRole !== undefined) assistantRole = inboxRole ?? '';
+    }
+  }
   const systemRole = appendTopicReferenceBlock(
-    composeSystemRole(generalInstruction, config.systemRole),
+    composeSystemRole(generalInstruction, assistantRole),
     topicReferenceBlock,
   );
   const historySummaryRaw = historySummary || config.historySummary || '';
@@ -360,6 +383,28 @@ export const buildConversationChatPayload = async ({
       ? (messages) => trimMinimaxChatContext(messages, tools, model, sentMaxTokens)
       : undefined,
   );
+
+  if (approved && isGenerationDebugEnabled()) {
+    const loadedRole =
+      groupMemberId && roleDecision.parentId
+        ? await loadApprovedSpeakerRole(db, userId, roleDecision.parentId).catch(() => undefined)
+        : assistantRole;
+    const roleIncluded =
+      !!loadedRole &&
+      oaiMessages.some(
+        (row) =>
+          row.role === 'system' &&
+          typeof row.content === 'string' &&
+          row.content.includes(loadedRole),
+      );
+    logGenerationDebugSafe('role_context', {
+      loadedRoleHash: fingerprintAssistantRole(roleDecision.messageId, loadedRole),
+      messageHash: hashGenerationDebugValue(roleDecision.messageId),
+      roleIncluded,
+      roleToolEnabled: enabledToolIds.includes(RoleIdentifier),
+      spanId: config.debugSpanId,
+    });
+  }
 
   if (
     (available.length || requested.length || skillContext.loadCount) &&

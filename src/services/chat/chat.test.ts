@@ -1002,6 +1002,54 @@ describe('ChatService', () => {
     });
 
     describe('with tools messages', () => {
+      it.each(['approved', 'rejected'])(
+        'withholds the role tool after a %s decision in the browser',
+        async (status) => {
+          const getChat = vi
+            .spyOn(chatService, 'getChatCompletion')
+            .mockResolvedValue(new Response());
+          const tool = {
+            apiName: 'update_assistant_role',
+            arguments: '{"instructions":"Private draft"}',
+            id: 'call-role',
+            identifier: 'lobe-assistant-role',
+            type: 'builtin',
+          };
+          const messages = [
+            { content: 'Change your role', id: 'u', role: 'user' },
+            { agentId: 'speaker', content: '', id: 'a', role: 'assistant', tools: [tool] },
+            {
+              content: JSON.stringify({ status }),
+              id: 't',
+              parentId: 'a',
+              plugin: tool,
+              role: 'tool',
+              tool_call_id: tool.id,
+            },
+          ] as UIChatMessage[];
+          await chatService.createAssistantMessage({
+            messages,
+            model: 'gpt-4',
+            provider: 'openai',
+          });
+          const request = getChat.mock.calls[0][0];
+          expect(JSON.stringify(request.tools)).toContain('ask_user');
+          expect(JSON.stringify(request.tools)).not.toContain('update_assistant_role');
+          const history = JSON.stringify(request.messages);
+          expect(history).not.toContain('Private draft');
+          expect(history).toContain(status);
+          if (status === 'approved') expect(history).toContain('saved and applied');
+          else expect(history).not.toContain('saved and applied');
+          const memberRequest = { messages, model: 'gpt-4', provider: 'openai' };
+          await chatService.createAssistantMessage(memberRequest, { groupMemberId: 'speaker' });
+          await chatService.createAssistantMessage(memberRequest, { groupMemberId: 'peer' });
+          expect(JSON.stringify(getChat.mock.calls[1][0].tools)).not.toContain(
+            'update_assistant_role',
+          );
+          expect(JSON.stringify(getChat.mock.calls[2][0].tools)).toContain('update_assistant_role');
+        },
+      );
+
       const defaultTools = [
         'lobe-ask-user____ask_user____builtin',
         'lobe-assistant-role____update_assistant_role____builtin',

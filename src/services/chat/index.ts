@@ -110,6 +110,7 @@ interface CreateAssistantMessageStream extends FetchSSEOptions {
   agentMemory?: FetchOptions['agentMemory'];
   contextExportRequest?: FetchOptions['contextExportRequest'];
   enableMemoryTool?: boolean;
+  groupMemberId?: string;
   historySummary?: string;
   isWelcomeQuestion?: boolean;
   onContextEngineered?: FetchOptions['onContextEngineered'];
@@ -145,7 +146,12 @@ class ChatService {
       : requested.length
         ? selectedSkillMetadata(requested, await skillService.getInstalledSkills())
         : [];
-    const skillContext = await prepareSkillContext(messages, available, skillService.resolveSkills);
+    const skillContext = await prepareSkillContext(
+      messages,
+      available,
+      skillService.resolveSkills,
+      options?.groupMemberId,
+    );
     const { messages: sanitizedMessages, skills } = skillContext;
     const pluginIds = normalizeBuiltinToolIds([...(enabledPlugins || [])]);
 
@@ -160,7 +166,10 @@ class ChatService {
         model: payload.model,
         provider: payload.provider!,
       },
-      { enableMemoryTool: options?.enableMemoryTool },
+      {
+        enableMemoryTool: options?.enableMemoryTool,
+        roleDecisionMade: !!skillContext.roleDecision,
+      },
     );
 
     const { tools, enabledToolIds } = toolsEngine.generateToolsDetailed({
@@ -297,6 +306,7 @@ class ChatService {
     isWelcomeQuestion,
     agentMemory,
     enableMemoryTool,
+    groupMemberId,
     activatedSkillIds,
     historySummary,
     toolCacheDebug,
@@ -314,6 +324,7 @@ class ChatService {
         agentMemory,
         contextExportRequest,
         enableMemoryTool,
+        groupMemberId,
         historySummary,
         isWelcomeQuestion,
         onAbort,

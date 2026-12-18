@@ -21,6 +21,7 @@ export interface FetchOptions extends FetchSSEOptions {
   contextExportRequest?: ContextExportRequestContext;
   /** Include the implicit save-memory tool for this request */
   enableMemoryTool?: boolean;
+  groupMemberId?: string;
   historySummary?: string;
   isWelcomeQuestion?: boolean;
   onContextEngineered?: (snapshot: {

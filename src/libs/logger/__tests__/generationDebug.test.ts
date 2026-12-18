@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   GENERATION_DEBUG_CLIENT_EVENTS,
   GENERATION_DEBUG_NAMESPACE,
+  fingerprintAssistantRole,
   hashGenerationDebugValue,
   isGenerationDebugEnabled,
   logGenerationDebugSafe,
@@ -21,6 +22,20 @@ describe('CHATHUB_GENERATION_DEBUG emitter', () => {
   });
 
   describe('gating', () => {
+    it('scopes role fingerprints to the decision and omits them without a key or diagnostics', () => {
+      vi.stubEnv('CHATHUB_GENERATION_DEBUG', '1');
+      vi.stubEnv('KEY_VAULTS_SECRET', '');
+      vi.stubEnv('NEXT_AUTH_SECRET', '');
+      expect(fingerprintAssistantRole('decision', 'role')).toBeUndefined();
+      vi.stubEnv('KEY_VAULTS_SECRET', 'test-key');
+      const value = fingerprintAssistantRole('decision', 'role');
+      expect(value).toMatch(/^[\da-f]{16}$/);
+      expect(fingerprintAssistantRole('other', 'role')).not.toBe(value);
+      expect(fingerprintAssistantRole('decision', 'different')).not.toBe(value);
+      vi.stubEnv('CHATHUB_GENERATION_DEBUG', '0');
+      expect(fingerprintAssistantRole('decision', 'role')).toBeUndefined();
+    });
+
     it.each(['', '0', 'false', 'off'])('is disabled for %j', (value) => {
       vi.stubEnv('CHATHUB_GENERATION_DEBUG', value);
       expect(isGenerationDebugEnabled()).toBe(false);

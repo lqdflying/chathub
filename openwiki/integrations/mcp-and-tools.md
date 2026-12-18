@@ -62,7 +62,8 @@ History and check that the user owns the source topic.
 ### Checklists, questions and role changes
 
 The worker and browser include the three manifests in `src/tools/conversation`
-by default for models with tool support. Both paths call
+by default for models with tool support. A role decision disables the role
+tool for that assistant until the next user message. Both paths call
 `prepareConversationTool` on the server. Each `update_todos` call stores
 the full checklist in a tool message, with up to 30 steps and at most one
 active step. Earlier cards show progress at that point in the conversation.
@@ -78,15 +79,30 @@ with skill approvals under the conversation write lock. It validates the
 original request and answer choices. A role approval resolves the speaker
 from the owned parent message, verifies the proposed and saved instructions,
 and updates only that assistant's `systemRole` in the same transaction.
-Model history omits the role draft. Only the last outstanding decision for
+The server also checks for a prior role decision in the same user turn,
+thread and group member when preparing or applying a proposal.
+`prepareSkillContext` hides the draft arguments as `{}` in model history.
+It adds a save confirmation to approved results in the outgoing copy only.
+Both request builders use the decision before history truncation to remove
+the tool and its instructions. Only the last outstanding decision for
 the latest turn can request a follow-up. In groups, each member can resume
 its own turn after another member replies. A newer user message or another
 reply from the requesting member supersedes that request. The popup and
 continuation use the same rule within each thread.
 
-After a role approval, refresh the saved instructions before building the
-follow-up. The inbox uses the account-scoped `fetchInboxAgentConfig` key
-even when navigation has unmounted its chat view.
+After a role approval, the browser refreshes the saved instructions before
+building the follow-up. The inbox uses the account-scoped `fetchInboxAgentConfig`
+key even when navigation has unmounted its chat view. The worker prefers
+the saved role over the browser snapshot on that turn and resolves inbox
+approvals from the stored parent. Group requests retain their composed
+member prompt and routing instructions.
+
+With `CHATHUB_GENERATION_DEBUG=1`, join the post-commit `role_approval` and
+worker `role_context` events by `messageHash`. The fingerprints cover the
+approved draft, PostgreSQL's returned value and the role loaded for the
+request. They use HMAC-SHA256 scoped to the decision and require
+`KEY_VAULTS_SECRET` or `NEXT_AUTH_SECRET`. The worker checks the final
+system messages separately for the literal role text.
 
 ## Built-in tools
 

@@ -84,6 +84,80 @@ describe('buildConversationChatPayload', () => {
     systemRole: '',
   };
 
+  it('confirms the saved role to Astra without offering another update until the next user turn', async () => {
+    const model = 'gpt-6.3-astra';
+    const name = 'lobe-assistant-role____update_assistant_role____builtin';
+    const tool = {
+      apiName: 'update_assistant_role',
+      arguments: '{"instructions":"Hidden draft"}',
+      id: 'call-role',
+      identifier: 'lobe-assistant-role',
+      type: 'builtin',
+    };
+    const rows = [
+      { content: 'Change your role', id: 'user', role: 'user' },
+      { content: '', id: 'parent', role: 'assistant', tools: [tool] },
+      {
+        content: '{"status":"approved"}',
+        id: 'decision',
+        parentId: 'parent',
+        plugin: tool,
+        role: 'tool',
+        tool_call_id: tool.id,
+      },
+      { content: 'Continuing', id: 'follow-up', role: 'assistant' },
+    ];
+    const request = async () => {
+      const { payload } = await buildConversationChatPayload({
+        config: { ...baseConfig, model, plugins: [tool.identifier], systemRole: 'Stale role' },
+        db: {} as any,
+        messages: rows as any,
+        runtimeState: {
+          ...runtimeState,
+          enabledAiModels: [{ ...runtimeState.enabledAiModels[0], id: model }],
+        },
+        savedSystemRole: 'Current saved role',
+        userId: 'user-1',
+      });
+      return buildCodexResponsesPayload(payload);
+    };
+    const debug = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.stubEnv('CHATHUB_GENERATION_DEBUG', '1');
+    vi.stubEnv('KEY_VAULTS_SECRET', 'test-only-role-key');
+    try {
+      const current = await request();
+      expect(current.tools?.map((item) => item.name)).not.toContain(name);
+      expect(JSON.stringify(current.input[0])).toContain('Current saved role');
+      expect(JSON.stringify(current.input)).not.toMatch(/Hidden draft|Stale role/);
+      expect(current.input).toContainEqual(
+        expect.objectContaining({ arguments: '{}', name, type: 'function_call' }),
+      );
+      expect(current.input).toContainEqual(
+        expect.objectContaining({
+          call_id: tool.id,
+          output: expect.stringContaining('saved and applied'),
+          type: 'function_call_output',
+        }),
+      );
+      expect(rows[2].content).toBe('{"status":"approved"}');
+      const log = debug.mock.calls.find(
+        ([event]) => event === '[chathub-generation-debug:role_context]',
+      );
+      expect(JSON.parse(log![1])).toMatchObject({
+        loadedRoleHash: expect.stringMatching(/^[\da-f]{16}$/),
+        roleToolEnabled: false,
+      });
+      expect(JSON.stringify(log)).not.toMatch(
+        /saved role|Hidden draft|Stale role|test-only-role-key/,
+      );
+      rows.push({ content: 'Another change', id: 'next', role: 'user' });
+      expect((await request()).tools?.map((item) => item.name)).toContain(name);
+    } finally {
+      debug.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('exposes the six history actions and their trust boundary only when selected', async () => {
     const request = async (plugins: string[]) =>
       (await buildConversationChatPayload({

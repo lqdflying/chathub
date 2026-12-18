@@ -1,7 +1,7 @@
 import { INBOX_SESSION_ID } from '@lobechat/const';
 import type { LobeChatDatabase, Transaction } from '@lobechat/database';
 import { TRPCError } from '@trpc/server';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lte } from 'drizzle-orm';
 
 import {
   agents,
@@ -11,6 +11,11 @@ import {
   messages,
   sessions,
 } from '@/database/schemas';
+import {
+  fingerprintAssistantRole,
+  hashGenerationDebugValue,
+  logGenerationDebugSafe,
+} from '@/libs/logger/generationDebug';
 import {
   AskUserApi,
   AskUserIdentifier,
@@ -25,6 +30,7 @@ import {
   askArgs,
   pending,
   questionHash,
+  readRoleDecision,
   roleArgs,
   roleHash,
   todoArgs,
@@ -38,18 +44,73 @@ const conflict = () =>
   new TRPCError({ code: 'CONFLICT', message: 'The request or assistant has changed.' });
 
 // Resolve the speaker from the stored parent. The model cannot select an assistant to edit.
-const findSpeaker = async (db: Database, userId: string, parentId: string) => {
+const findRoleParent = async (db: Database, userId: string, parentId: string) => {
   const [parent] = await db
     .select({
       agentId: messages.agentId,
       groupId: messages.groupId,
+      messageOrder: messages.messageOrder,
       sessionId: messages.sessionId,
+      threadId: messages.threadId,
+      topicId: messages.topicId,
     })
     .from(messages)
     .where(
       and(eq(messages.id, parentId), eq(messages.userId, userId), eq(messages.role, 'assistant')),
     );
-  if (!parent) return;
+  return parent;
+};
+
+type RoleParent = Awaited<ReturnType<typeof findRoleParent>>;
+
+// Check persisted decisions even if the provider emits a tool absent from its request.
+const hasRoleDecision = async (db: Database, userId: string, parent: RoleParent) => {
+  const scope = and(
+    eq(messages.userId, userId),
+    parent.topicId ? eq(messages.topicId, parent.topicId) : isNull(messages.topicId),
+    parent.groupId ? eq(messages.groupId, parent.groupId) : isNull(messages.groupId),
+    parent.threadId ? eq(messages.threadId, parent.threadId) : isNull(messages.threadId),
+    parent.groupId || parent.topicId
+      ? undefined
+      : parent.sessionId
+        ? eq(messages.sessionId, parent.sessionId)
+        : isNull(messages.sessionId),
+    lte(messages.messageOrder, parent.messageOrder),
+  );
+  const [lastUser] = await db
+    .select({ order: messages.messageOrder })
+    .from(messages)
+    .where(and(scope, eq(messages.role, 'user')))
+    .orderBy(desc(messages.messageOrder))
+    .limit(1);
+  const turnParents = db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(
+        scope,
+        eq(messages.role, 'assistant'),
+        lastUser ? gt(messages.messageOrder, lastUser.order) : undefined,
+        parent.groupId && parent.agentId ? eq(messages.agentId, parent.agentId) : undefined,
+      ),
+    );
+  const results = await db
+    .select({ content: messages.content })
+    .from(messages)
+    .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
+    .where(
+      and(
+        eq(messages.userId, userId),
+        eq(messages.role, 'tool'),
+        eq(messagePlugins.userId, userId),
+        eq(messagePlugins.identifier, RoleIdentifier),
+        inArray(messages.parentId, turnParents),
+      ),
+    );
+  return results.some(({ content }) => readRoleDecision(content));
+};
+
+const findSpeaker = async (db: Database, userId: string, parent: RoleParent) => {
   const fields = { id: agents.id, instructions: agents.systemRole, title: agents.title };
   const owned = eq(agents.userId, userId);
   if (parent.groupId) {
@@ -87,6 +148,14 @@ const findSpeaker = async (db: Database, userId: string, parentId: string) => {
   return speaker;
 };
 
+// Inbox and group operations have no ordinary session from which to load the agent.
+export const loadApprovedSpeakerRole = async (db: Database, userId: string, parentId: string) => {
+  const parent = await findRoleParent(db, userId, parentId);
+  if (!parent) return;
+  const speaker = await findSpeaker(db, userId, parent);
+  return speaker?.instructions;
+};
+
 export const prepareConversationTool = async (
   db: Database,
   userId: string,
@@ -119,7 +188,11 @@ export const prepareConversationTool = async (
   if (identifier === RoleIdentifier && apiName === RoleApi) {
     const parsed = roleArgs.safeParse(args);
     if (!parsed.success) return { error: 'Provide the complete replacement instructions.' };
-    const speaker = await findSpeaker(db, userId, parentId);
+    const parent = await findRoleParent(db, userId, parentId);
+    if (!parent) return { error: 'The assistant is unavailable.' };
+    if (await hasRoleDecision(db, userId, parent))
+      return { error: 'The user already decided this role change. Wait for a new user request.' };
+    const speaker = await findSpeaker(db, userId, parent);
     if (!speaker) return { error: 'The assistant is unavailable.' };
     if (speaker.instructions === parsed.data.instructions)
       return { error: 'The instructions have not changed.' };
@@ -172,7 +245,9 @@ const rolePreview = async (
   hash: string,
 ) => {
   if (row.identifier !== RoleIdentifier || row.apiName !== RoleApi) throw conflict();
-  const speaker = await findSpeaker(db, userId, row.parentId);
+  const parent = await findRoleParent(db, userId, row.parentId);
+  if (!parent || (await hasRoleDecision(db, userId, parent))) throw conflict();
+  const speaker = await findSpeaker(db, userId, parent);
   const draft = roleArgs.safeParse(row.args);
   if (
     !speaker ||
@@ -194,8 +269,9 @@ export const decideConversationTool = async (
   db: LobeChatDatabase,
   userId: string,
   input: DecisionInput,
-) =>
-  withConversationWriteLockOrThrow(db, userId, async (tx) => {
+) => {
+  let approval: { approvedRoleHash?: string; savedRoleHash?: string } | undefined;
+  const decisionResult = await withConversationWriteLockOrThrow(db, userId, async (tx) => {
     const { decision, messageId, proposalHash } = input;
     const row = await getPendingRequest(tx, userId, messageId, proposalHash);
     let result:
@@ -216,8 +292,12 @@ export const decideConversationTool = async (
                 : eq(agents.systemRole, speaker.instructions),
             ),
           )
-          .returning({ id: agents.id });
+          .returning({ systemRole: agents.systemRole });
         if (!updated) throw conflict();
+        approval = {
+          approvedRoleHash: fingerprintAssistantRole(messageId, speaker.proposed),
+          savedRoleHash: fingerprintAssistantRole(messageId, updated.systemRole),
+        };
         result = { status: 'approved' };
       } else if (decision.action === 'reject') result = { status: 'rejected' };
       else throw conflict();
@@ -253,3 +333,11 @@ export const decideConversationTool = async (
       .where(and(eq(messages.id, messageId), eq(messages.userId, userId)));
     return { ...result, shouldContinue: await canResumeToolTurn(tx, userId, row) };
   });
+  if (approval) {
+    logGenerationDebugSafe('role_approval', {
+      ...approval,
+      messageHash: hashGenerationDebugValue(input.messageId),
+    });
+  }
+  return decisionResult;
+};

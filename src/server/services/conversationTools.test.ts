@@ -4,6 +4,7 @@ import { eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { AgentModel } from '@/database/models/agent';
 import {
   agents,
   agentsToSessions,
@@ -26,9 +27,11 @@ import {
 } from '@/tools/conversation';
 import { pending } from '@/tools/conversation/schema';
 
+import { buildConversationChatPayload } from './conversationGeneration/payload';
 import { invokeConversationTool } from './conversationGeneration/tools';
 import { sanitizeServerToolMessageForClient } from './serverToolMessage';
 
+vi.mock('@/server/services/file', () => ({ FileService: class {} }));
 vi.mock('@/server/services/mcp', () => ({}));
 vi.mock('@/server/services/mcp/oauth', () => ({}));
 vi.mock('@/server/services/sandbox', () => ({}));
@@ -158,6 +161,9 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('chat tools in PostgreSQL', () =
   });
 
   it('blocks stale role writes, permits rejection and never sends a rejected draft back to the model', async () => {
+    await db
+      .insert(messages)
+      .values({ content: 'Edit role', role: 'user', sessionId, userId: owner });
     const { id } = await parent();
     const args = { instructions: 'Draft secret' };
     const update = await propose(id, RoleIdentifier, RoleApi, args);
@@ -193,6 +199,88 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('chat tools in PostgreSQL', () =
     );
     expect(JSON.stringify(context.messages)).not.toContain('Draft secret');
     expect(JSON.stringify(context.messages)).toContain('rejected');
+  });
+
+  it('commits a role once per user turn and logs matching protected fingerprints', async () => {
+    const newTurn = () =>
+      db.insert(messages).values({ content: 'Edit role', role: 'user', sessionId, userId: owner });
+    await newTurn();
+    const { id } = await parent();
+    const instructions = 'Approved private role';
+    const update = await propose(id, RoleIdentifier, RoleApi, { instructions });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.stubEnv('CHATHUB_GENERATION_DEBUG', '1');
+    vi.stubEnv('KEY_VAULTS_SECRET', 'test-only-role-key');
+    try {
+      await caller().decide({ ...update, decision: { action: 'approve' } });
+      expect(await role()).toBe(instructions);
+      const event = log.mock.calls.find(
+        ([prefix]) => prefix === '[chathub-generation-debug:role_approval]',
+      );
+      expect(event).toBeDefined();
+      expect(JSON.stringify(event)).not.toContain(instructions);
+      const data = JSON.parse(event![1]);
+      expect(data.approvedRoleHash).toMatch(/^[\da-f]{16}$/);
+      expect(data.savedRoleHash).toBe(data.approvedRoleHash);
+      expect(JSON.stringify(event)).not.toContain(update.messageId);
+      const agent = await new AgentModel(db, owner).findBySessionId(sessionId);
+      const [decision] = await db
+        .select({
+          content: messages.content,
+          id: messages.id,
+          parentId: messages.parentId,
+          role: messages.role,
+        })
+        .from(messages)
+        .where(eq(messages.id, update.messageId));
+      const tool = {
+        apiName: RoleApi,
+        arguments: JSON.stringify({ instructions }),
+        id: 'call',
+        identifier: RoleIdentifier,
+        type: 'builtin',
+      };
+      await buildConversationChatPayload({
+        config: { model: 'gpt-6.3-astra', provider: 'openai', systemRole: 'Outdated' },
+        db,
+        messages: [
+          { content: 'Edit role', id: 'request', role: 'user' },
+          { content: '', id, role: 'assistant', tools: [tool] },
+          { ...decision, plugin: tool, tool_call_id: tool.id },
+        ] as any,
+        runtimeState: {
+          enabledAiModels: [
+            { abilities: { functionCall: true }, id: 'gpt-6.3-astra', providerId: 'openai' },
+          ],
+          runtimeConfig: {},
+        } as any,
+        savedSystemRole: agent?.systemRole,
+        sessionId,
+        userId: owner,
+      });
+      const context = log.mock.calls.find(
+        ([prefix]) => prefix === '[chathub-generation-debug:role_context]',
+      );
+      expect(JSON.parse(context![1])).toMatchObject({
+        loadedRoleHash: data.savedRoleHash,
+        messageHash: data.messageHash,
+        roleIncluded: true,
+      });
+      expect(JSON.stringify(context)).not.toContain(instructions);
+    } finally {
+      log.mockRestore();
+      vi.unstubAllEnvs();
+    }
+    const repeat = async () =>
+      caller().prepare({
+        apiName: RoleApi,
+        args: { instructions: 'Another revision' },
+        identifier: RoleIdentifier,
+        parentId: (await parent()).id,
+      });
+    expect(await repeat()).toHaveProperty('error');
+    await newTurn();
+    expect(await repeat()).toMatchObject({ status: 'pending' });
   });
 
   it('resolves an inbox or group speaker from the parent without accepting a target from the model', async () => {
@@ -277,6 +365,29 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('chat tools in PostgreSQL', () =
         decision: scenario === 'role' ? { action: 'approve' } : { action: 'skip' },
       });
       expect(result.shouldContinue).toBe(scenario === 'question' || scenario === 'role');
+      if (scenario === 'role') {
+        const proposal = (parentId: string) =>
+          caller().prepare({
+            apiName: RoleApi,
+            args: { instructions: 'Follow-up role' },
+            identifier: RoleIdentifier,
+            parentId,
+          });
+        const [followUp, peerReply] = await db
+          .insert(messages)
+          .values(
+            [agentId, peer.id].map((member) => ({
+              agentId: member,
+              content: '',
+              groupId,
+              role: 'assistant',
+              userId: owner,
+            })),
+          )
+          .returning();
+        expect(await proposal(followUp.id)).toHaveProperty('error');
+        expect(await proposal(peerReply.id)).toMatchObject({ status: 'pending' });
+      }
     },
   );
 

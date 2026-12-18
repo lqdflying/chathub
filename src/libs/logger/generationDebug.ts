@@ -1,3 +1,5 @@
+import { createHmac } from 'node:crypto';
+
 import { parseToolsDebugLevel } from './bootstrap';
 import { fingerprintString, sanitizeSafeRecord } from './toolsDebug';
 
@@ -91,6 +93,8 @@ export type GenerationDebugEvent =
   | 'execute_transcript_loaded'
   | 'job_malformed'
   | 'job_received'
+  | 'role_approval'
+  | 'role_context'
   | 'sandbox_cleanup_failed'
   | 'sandbox_collect_failed'
   | 'sandbox_persist_skipped'
@@ -116,6 +120,18 @@ export const isGenerationDebugEnabled = (): boolean =>
 
 /** sha256-16 fingerprint for identifiers and message content hashes. */
 export const hashGenerationDebugValue = (value: string): string => fingerprintString(value);
+
+// Scope comparisons to one decision so identical roles cannot be linked across chats.
+export const fingerprintAssistantRole = (messageId: string, role: string | null | undefined) => {
+  if (!isGenerationDebugEnabled() || role === undefined || role === null) return;
+  const key = process.env.KEY_VAULTS_SECRET || process.env.NEXT_AUTH_SECRET;
+  if (!key?.trim()) return;
+  return createHmac('sha256', key)
+    .update('chathub:assistant-role\0')
+    .update(JSON.stringify([messageId, role]))
+    .digest('hex')
+    .slice(0, 16);
+};
 
 export const logGenerationDebugSafe = (
   event: GenerationDebugEvent,
