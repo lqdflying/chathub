@@ -21,6 +21,8 @@ import {
   AskUserIdentifier,
   RoleApi,
   RoleIdentifier,
+  RoleReadApi,
+  RoleReadIdentifier,
   TodoApi,
   TodoIdentifier,
 } from '@/tools/conversation';
@@ -33,6 +35,7 @@ import {
   readRoleDecision,
   roleArgs,
   roleHash,
+  roleReadArgs,
   todoArgs,
 } from '@/tools/conversation/schema';
 
@@ -148,12 +151,11 @@ const findSpeaker = async (db: Database, userId: string, parent: RoleParent) => 
   return speaker;
 };
 
-// Inbox and group operations have no ordinary session from which to load the agent.
-export const loadApprovedSpeakerRole = async (db: Database, userId: string, parentId: string) => {
+export const loadSavedAssistantRole = async (db: Database, userId: string, parentId: string) => {
   const parent = await findRoleParent(db, userId, parentId);
   if (!parent) return;
   const speaker = await findSpeaker(db, userId, parent);
-  return speaker?.instructions;
+  if (speaker) return speaker.instructions ?? '';
 };
 
 export const prepareConversationTool = async (
@@ -184,6 +186,13 @@ export const prepareConversationTool = async (
       proposalHash: questionHash(parentId, parsed.data.questions),
       status: 'pending' as const,
     };
+  }
+  if (identifier === RoleReadIdentifier && apiName === RoleReadApi) {
+    if (!roleReadArgs.safeParse(args).success) return { error: 'Read the role without arguments.' };
+    const role = await loadSavedAssistantRole(db, userId, parentId);
+    if (role === undefined) return { error: 'The assistant is unavailable.' };
+    // Persist only the receipt. The next model request loads the text for this speaker.
+    return { status: 'roleRead' as const };
   }
   if (identifier === RoleIdentifier && apiName === RoleApi) {
     const parsed = roleArgs.safeParse(args);

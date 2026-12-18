@@ -28,6 +28,7 @@
     "recommended": "Recommended",
     "refreshFailed": "Instructions saved. Refresh before continuing.",
     "rejected": "Role update rejected",
+    "roleRead": "Assistant instructions read",
     "roleScope": "This changes future replies in every topic using this assistant.",
     "skip": "Skip",
     "skipped": "Questions skipped",

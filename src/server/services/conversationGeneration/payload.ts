@@ -46,7 +46,7 @@ import {
   isGenerationDebugEnabled,
   logGenerationDebugSafe,
 } from '@/libs/logger/generationDebug';
-import { loadApprovedSpeakerRole } from '@/server/services/conversationTools';
+import { loadSavedAssistantRole } from '@/server/services/conversationTools';
 import { FileService } from '@/server/services/file';
 import { getUserSandboxManifests } from '@/server/services/sandbox/profiles/catalog';
 import { loadTopicReferenceBlock } from '@/server/services/topicReference/load';
@@ -161,6 +161,7 @@ export const buildConversationChatPayload = async ({
       return records.filter((item) => !!item);
     },
     groupMemberId,
+    (parentId) => loadSavedAssistantRole(db, userId, parentId),
   );
   const { messages: sanitizedMessages, roleDecision, skills } = skillContext;
   const modelCard =
@@ -245,8 +246,8 @@ export const buildConversationChatPayload = async ({
   if (approved && !groupMemberId) {
     if (savedSystemRole !== undefined) assistantRole = savedSystemRole ?? '';
     else if (!sessionId && roleDecision.parentId) {
-      const inboxRole = await loadApprovedSpeakerRole(db, userId, roleDecision.parentId);
-      if (inboxRole !== undefined) assistantRole = inboxRole ?? '';
+      const inboxRole = await loadSavedAssistantRole(db, userId, roleDecision.parentId);
+      if (inboxRole !== undefined) assistantRole = inboxRole;
     }
   }
   const systemRole = appendTopicReferenceBlock(
@@ -387,7 +388,7 @@ export const buildConversationChatPayload = async ({
   if (approved && isGenerationDebugEnabled()) {
     const loadedRole =
       groupMemberId && roleDecision.parentId
-        ? await loadApprovedSpeakerRole(db, userId, roleDecision.parentId).catch(() => undefined)
+        ? await loadSavedAssistantRole(db, userId, roleDecision.parentId).catch(() => undefined)
         : assistantRole;
     const roleIncluded =
       !!loadedRole &&

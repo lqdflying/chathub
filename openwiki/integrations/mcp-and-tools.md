@@ -50,6 +50,7 @@ and leave it off until the user enables it.
 | [Memory](../architecture/context-engineering.md#two-tier-assistant-memory) | Hidden | The assistant's memory setting controls access to its own memory. |
 | Todo | Hidden | The assistant can update a checklist in the current conversation. |
 | Ask User | Hidden | Only the user can submit answers or skip the questions. |
+| Read Assistant Role | Hidden | The assistant can inspect its own saved instructions without approval. |
 | Update Assistant Role | Hidden | The user reviews and approves a change to the current assistant's instructions. |
 | [Topic History](../architecture/topic-references.md#topic-history-tool) | Visible, opt-in | The user grants access to other conversations and their linked files across the account. |
 
@@ -61,13 +62,24 @@ History and check that the user owns the source topic.
 
 ### Checklists, questions and role changes
 
-The worker and browser include the three manifests in `src/tools/conversation`
-by default for models with tool support. A role decision disables the role
-tool for that assistant until the next user message. Both paths call
+The worker and browser include the manifests in `src/tools/conversation`
+by default for models with tool support. A role decision disables only
+`update_assistant_role` for that assistant until the next user message. Both paths call
 `prepareConversationTool` on the server. Each `update_todos` call stores
 the full checklist in a tool message, with up to 30 steps and at most one
 active step. Earlier cards show progress at that point in the conversation.
 These steps are separate from group supervisor tasks.
+
+`read_assistant_role` takes no arguments and continues without approval.
+`loadSavedAssistantRole` resolves the speaker from the owned assistant
+message and reads only `agents.systemRole`. A blank role returns an empty
+string. The tool message stores a `roleRead` receipt. For the requesting
+assistant's next model call, `prepareSkillContext` checks the parent and
+tool call ID, then loads the saved text into the outgoing copy. The worker
+reads it directly and the browser fallback uses `conversationTools.readRole`.
+The read result preserves literal placeholders and excludes general
+instructions, memory, tool prompts and pending drafts. Other group members
+and later turns see only the receipt.
 
 `ask_user` and `update_assistant_role` leave a pending tool message.
 The tool arguments hold the questions or draft. The result holds the pending
@@ -84,7 +96,7 @@ thread and group member when preparing or applying a proposal.
 `prepareSkillContext` hides the draft arguments as `{}` in model history.
 It adds a save confirmation to approved results in the outgoing copy only.
 Both request builders use the decision before history truncation to remove
-the tool and its instructions. Only the last outstanding decision for
+the update tool and its instructions. Only the last outstanding decision for
 the latest turn can request a follow-up. In groups, each member can resume
 its own turn after another member replies. A newer user message or another
 reply from the requesting member supersedes that request. The popup and

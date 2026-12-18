@@ -4,6 +4,7 @@ import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import {
   decideConversationTool,
+  loadSavedAssistantRole,
   prepareConversationTool,
   previewAssistantRole,
 } from '@/server/services/conversationTools';
@@ -30,4 +31,7 @@ export const conversationToolsRouter = router({
     .query(({ ctx, input }) =>
       previewAssistantRole(ctx.serverDB, ctx.userId, input.messageId, input.proposalHash),
     ),
+  readRole: procedure
+    .input(z.object({ parentId: z.string().min(1) }).strict())
+    .query(({ ctx, input }) => loadSavedAssistantRole(ctx.serverDB, ctx.userId, input.parentId)),
 });

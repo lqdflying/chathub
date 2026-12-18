@@ -7,4 +7,5 @@ export const conversationToolsService = {
     lambdaClient.conversationTools.prepare.mutate(input),
   previewRole: (messageId: string, proposalHash: string) =>
     lambdaClient.conversationTools.previewRole.query({ messageId, proposalHash }),
+  readRole: (parentId: string) => lambdaClient.conversationTools.readRole.query({ parentId }),
 };

@@ -28,6 +28,7 @@
     "recommended": "推荐",
     "refreshFailed": "已保存角色指令。请刷新后再继续。",
     "rejected": "已拒绝修改角色指令",
+    "roleRead": "已读取助手角色指令",
     "roleScope": "此修改将影响此助手在所有话题中的后续回复。",
     "skip": "跳过",
     "skipped": "已跳过问题",

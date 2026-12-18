@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AgentModel } from '@/database/models/agent';
+import { MessageModel } from '@/database/models/message';
 import {
   agents,
   agentsToSessions,
@@ -310,8 +311,103 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('chat tools in PostgreSQL', () =
         'groupId' in source ? source.groupId : undefined,
       );
       expect((await caller().previewRole(draft)).id).toBe(expectedId);
+      expect(await caller().readRole({ parentId: id })).toBe(
+        expectedId === agentId ? await role() : 'Group instructions',
+      );
       await caller().decide({ ...draft, decision: { action: 'reject' } });
     }
+  });
+
+  it('reads the approved role for the next model call and stores only a receipt', async () => {
+    await db
+      .insert(messages)
+      .values({ content: 'Change role', role: 'user', sessionId, userId: owner });
+    const instructions = 'Keep {{date}} literal. Use short replies.';
+    const proposing = await parent();
+    const proposal = await propose(proposing.id, RoleIdentifier, RoleApi, { instructions });
+    await caller().decide({ ...proposal, decision: { action: 'approve' } });
+    const assistant = await parent();
+    const tool = {
+      apiName: 'read_assistant_role',
+      arguments: '{}',
+      id: 'read-call',
+      identifier: 'lobe-assistant-role-read',
+      type: 'builtin' as const,
+    };
+    const input = {
+      apiName: tool.apiName,
+      args: {},
+      identifier: tool.identifier,
+      parentId: assistant.id,
+    };
+    expect(await caller(other).prepare(input)).toHaveProperty('error');
+    expect(await caller(other).readRole({ parentId: assistant.id })).toBeUndefined();
+    expect(await caller().prepare({ ...input, args: { agentId } })).toHaveProperty('error');
+    expect(await caller().readRole({ parentId: assistant.id })).toBe(instructions);
+    const result = await invokeConversationTool({
+      assistantMessage: assistant as any,
+      attempt: 1,
+      config: { model: 'gpt-6.3-astra', provider: 'openai' },
+      db,
+      inputHash: 'hash',
+      payload: tool,
+      userId: owner,
+    });
+    expect(result).toMatchObject({ shouldContinue: true, success: true });
+    expect(JSON.parse(result.content)).toEqual({ status: 'roleRead' });
+    const messageModel = new MessageModel(db, owner);
+    await messageModel.update(assistant.id, { tools: [tool] });
+    const stored = await messageModel.create({
+      content: result.content,
+      parentId: assistant.id,
+      plugin: tool,
+      role: 'tool',
+      sessionId,
+      tool_call_id: tool.id,
+    });
+    const rows = await messageModel.query({ sessionId });
+    const request = async () =>
+      buildConversationChatPayload({
+        config: { model: 'gpt-6.3-astra', provider: 'openai', systemRole: 'Injected text' },
+        db,
+        messages: rows,
+        runtimeState: {
+          enabledAiModels: [
+            { abilities: { functionCall: true }, id: 'gpt-6.3-astra', providerId: 'openai' },
+          ],
+          runtimeConfig: {},
+        } as any,
+        sessionId,
+        userId: owner,
+      });
+    const outgoing = await request();
+    const read = outgoing.messages.find((item) => item.tool_call_id === tool.id);
+    expect(JSON.parse(read!.content as string)).toEqual({ instructions, status: 'roleRead' });
+    expect(rows.find((row) => row.id === stored.id)?.content).toBe('{"status":"roleRead"}');
+    expect(await role()).toBe(instructions);
+    rows.push({ content: 'Next question', id: 'user-2', role: 'user' } as any);
+    const history = (await request()).messages.find((item) => item.tool_call_id === tool.id);
+    expect(history?.content).toBe('{"status":"roleRead"}');
+  });
+
+  it('distinguishes an empty role from an unavailable assistant', async () => {
+    const [session] = await db.insert(sessions).values({ userId: owner }).returning();
+    const [agent] = await db.insert(agents).values({ userId: owner, systemRole: null }).returning();
+    const [assistant] = await db
+      .insert(messages)
+      .values({ content: '', role: 'assistant', sessionId: session.id, userId: owner })
+      .returning();
+    const input = {
+      apiName: 'read_assistant_role',
+      identifier: 'lobe-assistant-role-read',
+      parentId: assistant.id,
+    };
+    expect(await caller().prepare(input)).toHaveProperty('error');
+    await db
+      .insert(agentsToSessions)
+      .values({ agentId: agent.id, sessionId: session.id, userId: owner });
+    expect(await caller().prepare(input)).toEqual({ status: 'roleRead' });
+    expect(await caller().readRole({ parentId: assistant.id })).toBe('');
   });
 
   it.each(['question', 'role', 'new user', 'same member'])(

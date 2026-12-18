@@ -127,6 +127,9 @@ describe('buildConversationChatPayload', () => {
     try {
       const current = await request();
       expect(current.tools?.map((item) => item.name)).not.toContain(name);
+      expect(current.tools?.map((item) => item.name)).toContain(
+        'lobe-assistant-role-read____read_assistant_role____builtin',
+      );
       expect(JSON.stringify(current.input[0])).toContain('Current saved role');
       expect(JSON.stringify(current.input)).not.toMatch(/Hidden draft|Stale role/);
       expect(current.input).toContainEqual(

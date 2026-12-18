@@ -14,6 +14,7 @@ import { DEFAULT_AGENT_CONFIG } from '@/const/settings';
 import * as isCanUseFCModule from '@/helpers/isCanUseFC';
 import * as toolEngineeringModule from '@/helpers/toolEngineering';
 import * as generationDebugClient from '@/libs/logger/generationDebugClient';
+import { conversationToolsService } from '@/services/conversationTools';
 import { skillService } from '@/services/skill';
 import { agentChatConfigSelectors, agentSelectors } from '@/store/agent/selectors';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
@@ -1002,6 +1003,63 @@ describe('ChatService', () => {
     });
 
     describe('with tools messages', () => {
+      it('sends the saved text only to the requesting member on its next browser call', async () => {
+        const getChat = vi
+          .spyOn(chatService, 'getChatCompletion')
+          .mockResolvedValue(new Response());
+        const read = vi
+          .spyOn(conversationToolsService, 'readRole')
+          .mockResolvedValue('Exact {{time}}');
+        const tool = {
+          apiName: 'read_assistant_role',
+          arguments: '{}',
+          id: 'call',
+          identifier: 'lobe-assistant-role-read',
+          type: 'builtin',
+        };
+        const messages = [
+          { content: 'Verify', id: 'u', role: 'user' },
+          {
+            agentId: 'speaker',
+            content: '',
+            groupId: 'group',
+            id: 'a',
+            role: 'assistant',
+            tools: [tool],
+          },
+          {
+            content: '{"status":"roleRead"}',
+            groupId: 'group',
+            id: 't',
+            parentId: 'a',
+            plugin: tool,
+            role: 'tool',
+            tool_call_id: tool.id,
+          },
+        ] as UIChatMessage[];
+        const request = async (groupMemberId: string) => {
+          await chatService.createAssistantMessage(
+            { messages, model: 'gpt-4', provider: 'openai' },
+            { groupMemberId },
+          );
+          return JSON.stringify(getChat.mock.lastCall![0].messages);
+        };
+        expect(await request('peer')).not.toContain('Exact {{time}}');
+        expect(read).not.toHaveBeenCalled();
+        expect(await request('speaker')).toContain('Exact {{time}}');
+        expect(read).toHaveBeenCalledWith('a');
+        expect(messages[2].content).toBe('{"status":"roleRead"}');
+        messages.push({
+          agentId: 'speaker',
+          content: 'Done',
+          groupId: 'group',
+          id: 'next',
+          role: 'assistant',
+        } as UIChatMessage);
+        expect(await request('speaker')).not.toContain('Exact {{time}}');
+        expect(read).toHaveBeenCalledOnce();
+      });
+
       it.each(['approved', 'rejected'])(
         'withholds the role tool after a %s decision in the browser',
         async (status) => {
@@ -1034,6 +1092,7 @@ describe('ChatService', () => {
           });
           const request = getChat.mock.calls[0][0];
           expect(JSON.stringify(request.tools)).toContain('ask_user');
+          expect(JSON.stringify(request.tools)).toContain('read_assistant_role');
           expect(JSON.stringify(request.tools)).not.toContain('update_assistant_role');
           const history = JSON.stringify(request.messages);
           expect(history).not.toContain('Private draft');
@@ -1052,6 +1111,7 @@ describe('ChatService', () => {
 
       const defaultTools = [
         'lobe-ask-user____ask_user____builtin',
+        'lobe-assistant-role-read____read_assistant_role____builtin',
         'lobe-assistant-role____update_assistant_role____builtin',
         'lobe-skill-loader____create_skill____builtin',
         'lobe-skill-loader____load_skill____builtin',

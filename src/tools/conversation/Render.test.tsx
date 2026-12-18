@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { conversationToolsService } from '@/services/conversationTools';
 
 import ConversationRender from './Render';
-import { AskUserIdentifier, RoleIdentifier, TodoIdentifier } from './index';
+import { AskUserIdentifier, RoleIdentifier, RoleReadIdentifier, TodoIdentifier } from './index';
 
 vi.stubGlobal('React', React);
 const save = vi.hoisted(() => vi.fn());
@@ -128,6 +128,19 @@ describe('conversation tool cards', () => {
         proposalHash: pending.proposalHash,
       }),
     );
+  });
+  it('shows a role read receipt without exposing instructions or requesting approval', () => {
+    render(
+      <ConversationRender
+        args={{}}
+        content={{ instructions: 'Secret role', status: 'roleRead' }}
+        identifier={RoleReadIdentifier}
+        messageId="read"
+      />,
+    );
+    expect(screen.getByText('conversationTools.roleRead')).toBeTruthy();
+    expect(screen.queryByText('Secret role')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
   });
   it('renders a progress checklist without requesting user input', () => {
     render(

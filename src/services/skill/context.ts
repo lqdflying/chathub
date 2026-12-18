@@ -6,8 +6,9 @@ import type {
 } from '@lobechat/types';
 import { MAX_ACTIVE_SKILLS } from '@lobechat/types';
 
-import { RoleIdentifier } from '@/tools/conversation';
-import { readRoleDecision } from '@/tools/conversation/schema';
+import { currentToolParent } from '@/store/chat/utils/toolTurn';
+import { RoleIdentifier, RoleReadApi, RoleReadIdentifier } from '@/tools/conversation';
+import { readConversationResult, readRoleDecision } from '@/tools/conversation/schema';
 import {
   SkillCreateApiName,
   SkillLoaderApiName,
@@ -32,12 +33,30 @@ const skillCallKey = (parentId?: string, callId?: string) => JSON.stringify([par
 const isSkill = (tool: { identifier?: string }) =>
   tool.identifier === SkillLoaderManifest.identifier;
 
+const isCurrentRoleRead = (
+  messages: UIChatMessage[],
+  result: UIChatMessage,
+  groupMemberId?: string | null,
+) => {
+  if (result.plugin?.apiName !== RoleReadApi || !result.tool_call_id) return false;
+  const parent = currentToolParent(messages, result);
+  if (!parent || (parent.groupId ? parent.agentId !== groupMemberId : !!groupMemberId))
+    return false;
+  return parent.tools?.some(
+    (tool) =>
+      tool.id === result.tool_call_id &&
+      tool.identifier === RoleReadIdentifier &&
+      tool.apiName === RoleReadApi,
+  );
+};
+
 // Retain decision pairs for later questions without replaying drafts or old instructions.
 export const prepareSkillContext = async (
   messages: UIChatMessage[],
   available: InstalledSkillItem[],
   resolve: (ids: string[]) => Promise<LoadedSkill[]>,
   groupMemberId?: string | null,
+  readRole?: (parentId: string) => Promise<string | undefined>,
 ) => {
   const lastUser = messages.findLastIndex((item) => item.role === 'user');
   let roleDecision:
@@ -54,6 +73,7 @@ export const prepareSkillContext = async (
   >();
   let loadCount = 0;
   const cleaned: UIChatMessage[] = [];
+  let roleRead: UIChatMessage | undefined;
   const decisions = new Set<string>();
   for (const message of messages) {
     if (message.role !== 'tool' || !message.plugin || !isSkill(message.plugin)) continue;
@@ -82,6 +102,20 @@ export const prepareSkillContext = async (
           t.identifier === RoleIdentifier ? { ...t, arguments: '{}' } : t,
         ),
       };
+    if (original.role === 'tool' && original.plugin?.identifier === RoleReadIdentifier) {
+      const result = readConversationResult(RoleReadIdentifier, original.content);
+      message = { ...original, content: JSON.stringify(result ?? { status: 'unavailable' }) };
+      if (
+        index > lastUser &&
+        result &&
+        'status' in result &&
+        result.status === 'roleRead' &&
+        isCurrentRoleRead(messages, original, groupMemberId)
+      )
+        roleRead = message;
+      cleaned.push(message);
+      continue;
+    }
     if (original.role === 'tool' && original.plugin?.identifier === RoleIdentifier) {
       message = { ...original, plugin: { ...original.plugin, arguments: '{}' } };
       const status = readRoleDecision(original.content);
@@ -149,6 +183,17 @@ export const prepareSkillContext = async (
     }
     row.content = JSON.stringify(output);
     cleaned.push(row);
+  }
+
+  // Limit the read to the requesting speaker's next model call. Never replay a
+  // previous snapshot as the current role or copy it into stored chat history.
+  if (roleRead?.parentId && readRole) {
+    const instructions = await readRole(roleRead.parentId);
+    roleRead.content = JSON.stringify(
+      instructions === undefined
+        ? { error: 'The assistant is unavailable.' }
+        : { instructions, status: 'roleRead' },
+    );
   }
 
   // Expand only the outgoing copy. A changing system message would invalidate

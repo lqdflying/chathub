@@ -1,6 +1,11 @@
 import { BuiltinRender } from '@lobechat/types';
 
-import { AskUserIdentifier, RoleIdentifier, TodoIdentifier } from './conversation';
+import {
+  AskUserIdentifier,
+  RoleIdentifier,
+  RoleReadIdentifier,
+  TodoIdentifier,
+} from './conversation';
 import ConversationRender from './conversation/Render';
 import { DalleManifest } from './dalle';
 import DalleRender from './dalle/Render';
@@ -25,6 +30,7 @@ export const BuiltinToolsRenders: Record<string, BuiltinRender> = {
   [MemoryManifest.identifier]: MemoryRender as BuiltinRender,
   [SkillLoaderManifest.identifier]: SkillLoaderRender as BuiltinRender,
   [RoleIdentifier]: ConversationRender as BuiltinRender,
+  [RoleReadIdentifier]: ConversationRender as BuiltinRender,
   [TodoIdentifier]: ConversationRender as BuiltinRender,
   [TopicHistoryIdentifier]: TopicHistoryRender as BuiltinRender,
 };

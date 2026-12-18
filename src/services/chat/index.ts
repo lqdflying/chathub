@@ -34,6 +34,7 @@ import { getModelContextWindowTokens } from '@/helpers/modelContextWindowTokens'
 import { createChatToolsEngine, createToolsEngine } from '@/helpers/toolEngineering';
 import { appendTopicReferenceBlock, parseTopicReferenceIds } from '@/helpers/topicReference';
 import { logSkillContextDebug } from '@/libs/logger/generationDebugClient';
+import { conversationToolsService } from '@/services/conversationTools';
 import { skillService } from '@/services/skill';
 import {
   finalizeSkillResults,
@@ -151,6 +152,7 @@ class ChatService {
       available,
       skillService.resolveSkills,
       options?.groupMemberId,
+      conversationToolsService.readRole,
     );
     const { messages: sanitizedMessages, skills } = skillContext;
     const pluginIds = normalizeBuiltinToolIds([...(enabledPlugins || [])]);

@@ -1,7 +1,7 @@
 import { sha256 } from 'js-sha256';
 import { z } from 'zod';
 
-import { AskUserIdentifier, RoleIdentifier, TodoIdentifier } from './index';
+import { AskUserIdentifier, RoleIdentifier, RoleReadIdentifier, TodoIdentifier } from './index';
 
 const text = (limit: number) => z.string().trim().min(1).max(limit);
 export const todoArgs = z
@@ -22,6 +22,7 @@ export const todoArgs = z
   .strict();
 
 export const roleArgs = z.object({ instructions: text(64 * 1024) }).strict();
+export const roleReadArgs = z.object({}).strict().optional();
 const question = z
   .object({
     multiple: z.boolean().optional(),
@@ -68,6 +69,7 @@ export const pending = z.object({
   status: z.literal('pending'),
 });
 const failure = z.object({ error: text(256) });
+const roleReadResult = z.union([z.object({ status: z.literal('roleRead') }), failure]);
 const roleResult = z.union([
   pending,
   z.object({ status: z.enum(['approved', 'rejected']) }),
@@ -87,6 +89,7 @@ export const readConversationResult = (id: string, content: unknown) => {
     if (id === TodoIdentifier) return todoResult.parse(data);
     if (id === AskUserIdentifier) return askResult.parse(data);
     if (id === RoleIdentifier) return roleResult.parse(data);
+    if (id === RoleReadIdentifier) return roleReadResult.parse(data);
   } catch {
     return undefined;
   }
