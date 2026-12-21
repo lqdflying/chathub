@@ -64,6 +64,7 @@ export interface ChatRAGAction {
     id: string,
     userQuery: string,
     messages: string[],
+    speakerId?: string,
   ) => Promise<ChatRagRetrievalResult>;
   /**
    * Rewrite user content to better RAG query
@@ -77,7 +78,7 @@ export interface ChatRAGAction {
   /**
    * Check if we should use RAG
    */
-  internal_shouldUseRAG: () => boolean;
+  internal_shouldUseRAG: (speakerIds?: string[]) => boolean;
   internal_toggleMessageRAGLoading: (loading: boolean, id: string) => void;
   rewriteQuery: (id: string) => Promise<void>;
 }
@@ -174,7 +175,7 @@ export const chatRag: StateCreator<ChatStore, [['zustand/devtools', never]], [],
     if (isCurrentRequest()) await get().refreshMessages();
   },
 
-  internal_retrieveChunks: async (id, userQuery, messages) => {
+  internal_retrieveChunks: async (id, userQuery, messages, speakerId) => {
     const accountMutationSnapshot = captureAccountMutationSnapshot(useUserStore.getState());
     const mapHit = findMessageInMessagesMap(get().messagesMap, id);
     let chunkCount = 0;
@@ -230,6 +231,7 @@ export const chatRag: StateCreator<ChatStore, [['zustand/devtools', never]], [],
         // 2. retrieve chunks from semantic search
         const result = await ragService.semanticSearchForChat({
           messageId: id,
+          speakerId,
           rewriteQuery: rewriteQuery || userQuery,
           userQuery,
         });
@@ -343,13 +345,14 @@ export const chatRag: StateCreator<ChatStore, [['zustand/devtools', never]], [],
     set({ knowledgeBaseContextTokens: rest }, false, 'internal_setKnowledgeBaseContextTokens');
   },
 
-  internal_shouldUseRAG: () => {
+  internal_shouldUseRAG: (speakerIds) => {
     const account = captureAccountMutationSnapshot(useUserStore.getState());
     const { activeId, activeTopicId, topicMaps } = get();
     const entry = account && getNotebookSelection(account.scope, activeId, activeTopicId);
-    const scope =
-      entry?.scope ??
-      topicMaps?.[activeId]?.find((t) => t.id === activeTopicId)?.metadata?.knowledge;
+    const saved = topicMaps?.[activeId]?.find((t) => t.id === activeTopicId)?.metadata?.knowledge;
+    if (!saved && entry?.speakerNotebooks)
+      return !!speakerIds?.some((id) => entry.speakerNotebooks?.includes(id));
+    const scope = saved ?? entry?.scope;
     if (scope) return scope.automatic && scope.notebooks.length > 0 && (!entry || entry.hasPages);
     return hasEnabledKnowledge();
   },

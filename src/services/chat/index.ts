@@ -197,7 +197,7 @@ class ChatService {
       ? sanitizedMessages.findLast((row) => row.role === 'user')
       : undefined;
     const knowledgeBlock = userMessage?.id
-      ? await knowledgeReferences.load(userMessage.id, knowledgeRefs)
+      ? await knowledgeReferences.load(userMessage.id, knowledgeRefs, options?.groupMemberId)
       : '';
     const systemRole = appendTopicReferenceBlock(
       composeSystemRole(generalInstruction, agentConfig.systemRole),

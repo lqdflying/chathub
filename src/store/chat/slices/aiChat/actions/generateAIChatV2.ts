@@ -266,6 +266,8 @@ export const generateAIChatV2: StateCreator<
 
     // Capture before the first await. useSend clears the editor without waiting.
     const jsonState = inputEditorTempState ?? mainInputEditor?.getJSONState();
+    // Topic creation and deferred enqueue can both finish after navigation.
+    const ragQuery = !onlyAddUserMessage && get().internal_shouldUseRAG() ? message : undefined;
 
     let expectedConversationVersion =
       capturedConversationVersion ?? (await messageService.getConversationVersion());
@@ -878,7 +880,7 @@ export const generateAIChatV2: StateCreator<
               imageGeneration: getDurableImageGenerationSnapshot(agentConfig.plugins),
               isWelcomeQuestion,
               locale: globalHelpers.getCurrentLanguage(),
-              ragQuery: get().internal_shouldUseRAG() ? message : undefined,
+              ragQuery,
               systemRole: sentSystemRole,
               tokenEstimateEligible: dispatchTokenEstimate?.eligible,
               uncalibratedInputTokens: dispatchTokenEstimate?.uncalibratedInputTokens,
@@ -1530,7 +1532,7 @@ export const generateAIChatV2: StateCreator<
         userMessageId: data.userMessageId,
         assistantMessageId: data.assistantMessageId,
         isWelcomeQuestion,
-        ragQuery: get().internal_shouldUseRAG() ? message : undefined,
+        ragQuery,
         threadId: activeThreadId,
       });
       logGenerationDebugClientSafe('exec_runtime_settled', {

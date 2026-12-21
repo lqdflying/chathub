@@ -114,6 +114,7 @@ export const SemanticSearchSchema = z.object({
   messageId: z.string(),
   model: z.string().optional(),
   rewriteQuery: z.string(),
+  speakerId: z.string().optional(),
   userQuery: z.string(),
 });
 

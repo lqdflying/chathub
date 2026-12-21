@@ -106,9 +106,21 @@ export const notebookRouter = router({
     return detail;
   }),
   references: procedure
-    .input(z.object({ messageId: z.string().min(1), refs: referenceList }))
+    .input(
+      z.object({
+        messageId: z.string().min(1),
+        refs: referenceList,
+        speakerId: z.string().optional(),
+      }),
+    )
     .query(({ ctx, input }) =>
-      loadKnowledgeReferences(ctx.serverDB, ctx.userId, input.messageId, input.refs),
+      loadKnowledgeReferences(
+        ctx.serverDB,
+        ctx.userId,
+        input.messageId,
+        input.refs,
+        input.speakerId,
+      ),
     ),
   reindex: procedure
     .input(id)

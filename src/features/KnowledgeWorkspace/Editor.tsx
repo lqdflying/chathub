@@ -8,6 +8,7 @@ import { Compartment, type EditorState, type Range, StateField } from '@codemirr
 import { Decoration, EditorView, WidgetType, keymap } from '@codemirror/view';
 import { useEffect, useRef } from 'react';
 
+import { knowledgeLinks, parseKnowledgeLink, referencePath } from '@/helpers/knowledgeReference';
 import { attachmentRoot, pageRoot } from '@/tools/knowledge/model';
 
 import { blocks, inCode, insertBlock, liveFormatting } from './formatting';
@@ -65,7 +66,7 @@ class Reference extends WidgetType {
       link.append(image);
     } else {
       link.textContent = this.label;
-      link.className = this.href.startsWith(pageRoot) ? 'kb-link' : 'kb-file';
+      link.className = this.href.startsWith(attachmentRoot) ? 'kb-file' : 'kb-link';
     }
     return link;
   }
@@ -112,11 +113,14 @@ function decorate(state: EditorState) {
           ranges.push(line.range(state.doc.line(i).from));
       }
       if (name === 'Link' || name === 'Image') {
-        const match = state
-          .sliceDoc(from, to)
-          .match(/^!?\[([^\]]*)]\((\/(?:webapi\/knowledge|knowledge\/pages)\/[\w-]+)\)$/);
-        if (match && (!editing || match[2].startsWith(attachmentRoot))) {
-          const widget = new Reference(match[2], match[1], name === 'Image');
+        const match = state.sliceDoc(from, to).match(/^!?\[([^\]]*)]\(([^)]+)\)$/);
+        const ref = match && parseKnowledgeLink(match[2], window.location.origin);
+        if (match && ref && (!editing || ref.kind === 'file')) {
+          const widget = new Reference(
+            referencePath(ref),
+            match[1],
+            name === 'Image' && ref.kind === 'file',
+          );
           ranges.push(Decoration.replace({ widget }).range(from, to));
           return false;
         }
@@ -141,6 +145,15 @@ function decorate(state: EditorState) {
       }
     },
   });
+  for (const { ref, from, to } of knowledgeLinks(state.doc.toString(), window.location.origin)) {
+    if ((cursor.from <= to && cursor.to >= from) || inCode(state, from + 1)) continue;
+    let node = syntaxTree(state).resolveInner(from + 1);
+    while (node.parent && !['Link', 'Image', 'LinkReference'].includes(node.name))
+      node = node.parent;
+    if (node.parent) continue;
+    const widget = new Reference(referencePath(ref), state.sliceDoc(from, to), false);
+    ranges.push(Decoration.replace({ widget }).range(from, to));
+  }
   return Decoration.set(ranges, true);
 }
 const preview = StateField.define({

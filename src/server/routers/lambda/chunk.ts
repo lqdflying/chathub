@@ -201,7 +201,12 @@ export const chunkRouter = router({
         { diagnosticId, operation: 'chat_retrieval', runtime: 'lambda', transport: 'trpc' },
         async () => {
           const startedAt = Date.now();
-          const selection = await messageScope(ctx.serverDB, ctx.userId, input.messageId);
+          const selection = await messageScope(
+            ctx.serverDB,
+            ctx.userId,
+            input.messageId,
+            input.speakerId,
+          );
           if (!selection.automatic || !selection.notebooks.length) {
             const empty = await ctx.chunkModel.semanticSearchForChatWithStats({
               embedding: [],

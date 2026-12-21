@@ -17,7 +17,7 @@ import {
 } from 'antd';
 import { Download, Ellipsis, FileText, Paperclip, Plus } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 
@@ -38,19 +38,9 @@ import Editor from './Editor';
 import FormatBar from './FormatBar';
 import { notebookBlocks } from './reading';
 import { type Catalog, type Detail, api } from './catalog';
+import { pageDraft } from './drafts';
 import { exportPage, uploadAttachment } from './files';
 import { useStyles } from './style';
-
-const toDraft = (page: Detail['page']): PageInput => ({
-  deleted: page.deleted,
-  id: page.id,
-  markdown: page.markdown,
-  notebook: page.agentId ?? LibraryId,
-  parentId: page.parentId,
-  revision: page.revision,
-  title: page.title,
-});
-const drafts = new Map<string, PageInput>();
 
 export default function Page({
   catalog,
@@ -66,14 +56,14 @@ export default function Page({
   const { styles } = useStyles();
   const { t } = useTranslation('file', { keyPrefix: 'workspace' });
   const account = useUserStore(authSelectors.currentUserScope);
-  const key = account + ':' + page.id;
-  const [draft, setDraft] = useState(() => drafts.get(key) ?? toDraft(page));
-  const latest = useRef(draft);
+  const [session] = useState(() => pageDraft(account, page));
+  const { draft, status } = useSyncExternalStore(
+    session.subscribe,
+    session.getSnapshot,
+    session.getSnapshot,
+  );
   const editor = useRef<EditorView | null>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const [status, setStatus] = useState<'saved' | 'saving' | 'conflict' | 'failed'>(
-    drafts.has(key) ? 'failed' : 'saved',
-  );
   const [mode, setMode] = useState('live');
   const [modal, setModal] = useState('');
   const [busy, setBusy] = useState(false);
@@ -88,53 +78,24 @@ export default function Page({
     chunk ? ['notebook-chunk', account, page.id, chunk] : null,
     () => api.chunk.query({ chunk: chunk!, id: page.id }),
   );
-  const queue = useRef(Promise.resolve());
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(true);
   const owned = () => authSelectors.currentUserScope(useUserStore.getState()) === account;
-  const setValue = (value: PageInput) => {
-    latest.current = value;
-    if (mounted.current) setDraft(value);
-  };
-  const save = async () => {
-    const input = latest.current;
-    if (!owned()) throw new Error('Account changed');
-    if (!drafts.has(key)) return;
-    if (!input.title.trim()) throw new Error('Missing title');
-    const saved = await api.save.mutate(input);
-    if (!owned()) throw new Error('Account changed');
-    if (drafts.get(key) !== latest.current) return;
-    if (input === latest.current) {
-      drafts.delete(key);
-      setValue(toDraft(saved));
-      if (mounted.current) setStatus('saved');
-    } else {
-      const next = { ...latest.current, revision: saved.revision };
-      drafts.set(key, next);
-      setValue(next);
-    }
-    void refresh();
-  };
-  const flush = () => {
+  const flush = async () => {
     clearTimeout(timer.current);
-    queue.current = queue.current.then(save, save).catch((error) => {
-      if (mounted.current) setStatus(error?.data?.code === 'CONFLICT' ? 'conflict' : 'failed');
-      throw error;
-    });
-    return queue.current;
+    const dirty = session.getSnapshot().status !== 'saved';
+    await session.save();
+    if (dirty && owned()) void refresh();
   };
   const edit = (change: Partial<PageInput>) => {
-    const next = { ...latest.current, ...change };
-    setValue(next);
-    drafts.set(key, next);
-    setStatus('saving');
+    session.edit(change);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush().catch(() => {}), 750);
   };
   useEffect(() => {
     mounted.current = true;
     const warn = (e: BeforeUnloadEvent) => {
-      if (drafts.has(key)) {
+      if (session.getSnapshot().status !== 'saved') {
         e.preventDefault();
         e.returnValue = '';
       }
@@ -145,10 +106,8 @@ export default function Page({
       window.removeEventListener('beforeunload', warn);
       void flush().catch(() => {});
     };
-  }, [key]);
-  useEffect(() => {
-    if (!drafts.has(key) && page.revision > (latest.current.revision ?? 0)) setValue(toDraft(page));
-  }, [page]);
+  }, [session]);
+  useEffect(() => session.sync(page), [page, session]);
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     try {
@@ -162,7 +121,7 @@ export default function Page({
   const insert = (text: string) => {
     const view = editor.current;
     if (view) view.dispatch(view.state.replaceSelection('\n' + text + '\n'));
-    else edit({ markdown: latest.current.markdown + '\n' + text + '\n' });
+    else edit({ markdown: session.getSnapshot().draft.markdown + '\n' + text + '\n' });
   };
   const upload = (items: File[]) =>
     run(async () => {
@@ -175,7 +134,7 @@ export default function Page({
   const create = (duplicate: boolean) =>
     run(async () => {
       await flush();
-      const current = latest.current;
+      const current = session.getSnapshot().draft;
       const result = await api.save.mutate({
         markdown: duplicate ? current.markdown : '',
         notebook: current.notebook,
@@ -250,8 +209,7 @@ export default function Page({
   ];
   const apply = async (change: Partial<PageInput>) => {
     await flush();
-    const result = await api.save.mutate({ ...latest.current, ...change });
-    setValue(toDraft(result));
+    await session.save(change);
     setModal('');
     await refresh();
   };
@@ -340,10 +298,7 @@ export default function Page({
                 <Button
                   onClick={() =>
                     run(async () => {
-                      const fresh = await api.page.query({ id: page.id });
-                      drafts.delete(key);
-                      setValue(toDraft(fresh.page));
-                      setStatus('saved');
+                      await session.discard();
                       await refresh();
                     })
                   }

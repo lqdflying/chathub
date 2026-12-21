@@ -945,6 +945,49 @@ describe('generateAIChatV2 actions', () => {
         expect(result.current.internal_execAgentRuntime).toHaveBeenCalled();
       });
 
+      it('keeps the sending topic RAG decision when navigation happens inside the send RPC', async () => {
+        vi.mocked(isClientDurableConversationGenerationEnabled).mockReturnValue(true);
+        vi.spyOn(aiProviderSelectors, 'isProviderFetchOnClient').mockImplementation(
+          () => () => false,
+        );
+        const state = useChatStore.getState();
+        const shouldUse = vi.spyOn(state, 'internal_shouldUseRAG').mockReturnValue(true);
+        const run = state.internal_execAgentRuntime;
+        let queuedQuery: string | undefined;
+        (aiChatService.sendMessageInServer as Mock).mockImplementationOnce(async (params) => {
+          queuedQuery = params.generation?.config.ragQuery;
+          shouldUse.mockReturnValue(false);
+          useChatStore.setState({ activeTopicId: 'elsewhere' });
+          return {
+            assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
+            deferReason: 'unsupported_tool',
+            deferredToolName: 'browser',
+            isCreateNewTopic: false,
+            messages: [
+              {
+                content: TEST_CONTENT.USER_MESSAGE,
+                id: TEST_IDS.USER_MESSAGE_ID,
+                role: 'user',
+                sessionId: TEST_IDS.SESSION_ID,
+                topicId: TEST_IDS.TOPIC_ID,
+              },
+            ],
+            topicId: TEST_IDS.TOPIC_ID,
+            topics: [],
+            userMessageId: TEST_IDS.USER_MESSAGE_ID,
+          };
+        });
+        await state.sendMessageInServer({ message: TEST_CONTENT.USER_MESSAGE });
+        expect(queuedQuery).toBe(TEST_CONTENT.USER_MESSAGE);
+        expect(useChatStore.getState().activeTopicId).toBe('elsewhere');
+        expect(run).toHaveBeenCalledWith(
+          expect.objectContaining({
+            ragQuery: TEST_CONTENT.USER_MESSAGE,
+            conversationContext: expect.objectContaining({ topicId: TEST_IDS.TOPIC_ID }),
+          }),
+        );
+      });
+
       it('marks a deferred browser-fallback lane when send RPC skips durable enqueue', async () => {
         vi.mocked(isClientDurableConversationGenerationEnabled).mockReturnValue(true);
         vi.spyOn(aiProviderSelectors, 'isProviderFetchOnClient').mockImplementation(

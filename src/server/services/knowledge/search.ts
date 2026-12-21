@@ -9,6 +9,8 @@ import { and, cosineDistance, desc, eq, inArray, isNotNull, sql } from 'drizzle-
 import { serverFeatureFlags } from '@/config/featureFlags';
 import { ChunkModel } from '@/database/models/chunk';
 import {
+  agents,
+  chatGroupsAgents,
   chunks,
   embeddings,
   messages,
@@ -60,8 +62,26 @@ export async function messageScope(
     );
     if (draft.success) return draft.data;
   }
-  if (message.groupId) return { automatic: false, notebooks: [] };
-  if (speakerId) return { automatic: true, notebooks: [speakerId] };
+  if (message.groupId) {
+    // A browser may supply a speaker only for an enabled member of this owned group.
+    if (!speakerId) return { automatic: false, notebooks: [] };
+    const [member] = await db
+      .select({ id: agents.id })
+      .from(chatGroupsAgents)
+      .innerJoin(agents, eq(agents.id, chatGroupsAgents.agentId))
+      .where(
+        and(
+          eq(agents.userId, userId),
+          eq(chatGroupsAgents.userId, userId),
+          eq(chatGroupsAgents.chatGroupId, message.groupId),
+          eq(chatGroupsAgents.agentId, speakerId),
+          eq(chatGroupsAgents.enabled, true),
+        ),
+      );
+    return member
+      ? { automatic: true, notebooks: [member.id] }
+      : { automatic: false, notebooks: [] };
+  }
   const { rows } = await db.execute<{
     id: string;
   }>(sql`

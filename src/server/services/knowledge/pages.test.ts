@@ -12,6 +12,8 @@ import { TopicModel } from '@/database/models/topic';
 import {
   agents,
   agentsToSessions,
+  chatGroups,
+  chatGroupsAgents,
   files,
   knowledgePages,
   messagePlugins,
@@ -49,6 +51,25 @@ it('extracts file IDs and links without treating code as an attachment', () => {
       '[note](/knowledge/pages/abc) [[Title]] ![a](/webapi/knowledge/f1) `[ignore](/webapi/knowledge/f2)`',
     ),
   ).toEqual({ targets: ['abc'], fileIds: ['f1'], wikiTitles: ['Title'] });
+});
+
+it('records portable IDs, absolute local paths and bare links while ignoring code and other hosts', () => {
+  const id = '01234567-89ab-cdef-0123-456789abcdef';
+  const origin = 'https://chat.example.org';
+  expect(
+    references(
+      [
+        'kb:' + id,
+        '[other](' + origin + '/knowledge/pages/second?chunk=ab)',
+        '/knowledge/pages/third',
+        '![pic](' + origin + '/webapi/knowledge/png#preview)',
+        '[external](https://example.org/webapi/knowledge/other)',
+        '`/knowledge/pages/ignore`',
+        'kb-notebook:agt_demo',
+      ].join('\n\n'),
+      origin,
+    ),
+  ).toEqual({ fileIds: ['png'], targets: [id, 'second', 'third'], wikiTitles: [] });
 });
 
 describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreSQL', () => {
@@ -89,6 +110,51 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
     await db.delete(knowledgePages).where(eq(knowledgePages.userId, userId));
     await db.delete(users).where(inArray(users.id, [userId, other]));
   });
+  it('ignores a browser speaker override on an ordinary assistant message', async () => {
+    const [message] = await db
+      .insert(messages)
+      .values({ userId, sessionId, role: 'user', content: 'query' })
+      .returning();
+    expect(await messageScope(db, userId, message.id, second)).toEqual({
+      automatic: true,
+      notebooks: [agentId],
+    });
+  });
+
+  it('uses only the enabled group speaker by default and preserves explicit overrides including empty', async () => {
+    const [group] = await db.insert(chatGroups).values({ userId }).returning();
+    await db.insert(chatGroupsAgents).values({ userId, agentId, chatGroupId: group.id });
+    const [topic] = await db.insert(topics).values({ userId, groupId: group.id }).returning();
+    const [user] = await db
+      .insert(messages)
+      .values({ userId, topicId: topic.id, groupId: group.id, role: 'user', content: 'query' })
+      .returning();
+    expect(await messageScope(db, userId, user.id, agentId)).toEqual({
+      automatic: true,
+      notebooks: [agentId],
+    });
+    const source = await db.transaction((tx) =>
+      writePage(tx, userId, { ...initial, title: 'Group source' }),
+    );
+    const refs = [{ kind: 'page' as const, id: source.id }];
+    expect(await loadKnowledgeReferences(db, userId, user.id, refs, agentId)).toContain(
+      'Group source',
+    );
+    expect(await loadKnowledgeReferences(db, userId, user.id, refs, second)).toContain(
+      'Unavailable',
+    );
+    expect(await messageScope(db, userId, user.id, second)).toEqual({
+      automatic: false,
+      notebooks: [],
+    });
+    expect(await messageScope(db, userId, user.id)).toEqual({ automatic: false, notebooks: [] });
+    for (const notebooks of [[second], []]) {
+      const knowledge = { automatic: false, notebooks };
+      await db.update(topics).set({ metadata: { knowledge } }).where(eq(topics.id, topic.id));
+      expect(await messageScope(db, userId, user.id, agentId)).toEqual(knowledge);
+    }
+  });
+
   it('rejects stale saves, foreign objects and cycles, and keeps links and history', async () => {
     const page = await db.transaction((tx) => writePage(tx, userId, initial));
     const [file] = await db
@@ -106,7 +172,14 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
         ...initial,
         title: 'Child',
         parentId: page.id,
-        markdown: '[parent](/knowledge/pages/' + page.id + ') ' + attachmentMarkdown(file),
+        markdown:
+          'kb:' +
+          page.id +
+          ' ![pic](' +
+          (process.env.APP_URL ?? '') +
+          '/webapi/knowledge/' +
+          file.id +
+          ')',
       }),
     );
     expect((await pageDetail(db, userId, page.id)).backlinks[0].id).toBe(child.id);

@@ -49,7 +49,7 @@ import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { buildPendingTopicClientIdKey } from '@/store/chat/utils/pendingTopicClientId';
 import { enqueueTitleSummaryPersistence } from '@/store/chat/utils/titleSummaryOperation';
 import { globalHelpers } from '@/store/global/helpers';
-import { getNotebookSelection, moveNotebookSelection } from '@/store/knowledgeBase/selection';
+import { draftNotebookScope, moveNotebookSelection } from '@/store/knowledgeBase/selection';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 import { getSkillSelectionKey, getSkillStoreState, skillSelectors } from '@/store/skill';
@@ -1252,7 +1252,7 @@ export const chatTopic: StateCreator<
           getSkillStoreState(),
         );
     const knowledge = !get().activeTopicId
-      ? getNotebookSelection(accountMutationSnapshot.scope, requestedContainerId)?.scope
+      ? draftNotebookScope(accountMutationSnapshot.scope, requestedContainerId)
       : undefined;
     const params =
       skillIds.length || knowledge

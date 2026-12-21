@@ -74,8 +74,9 @@ export async function loadKnowledgeReferences(
   userId: string,
   messageId: string,
   refs: KnowledgeReference[],
+  speakerId?: string,
 ) {
   if (!refs.length) return '';
-  const { notebooks } = await messageScope(db, userId, messageId);
+  const { notebooks } = await messageScope(db, userId, messageId, speakerId);
   return renderKnowledgeReferences(db, userId, notebooks, refs);
 }

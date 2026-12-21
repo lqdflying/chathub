@@ -173,6 +173,10 @@ discarded the reply, left `LOADING_FLAT`, and
 
 Chat RAG is **not** a Graphile tool step on the browser-fallback path. V2
 retrieves **after** the assistant placeholder exists, then starts the model.
+Capture the retrieval decision at send before topic creation or enqueue.
+Group retrieval keeps the original assistant row loading and carries its
+session, topic and cancellation fence into the model call. Only account
+changes and destructive actions invalidate that work during retrieval.
 
 Production hang (2026-08-21): retrieve finished off-screen (`rag_retrieve_settled
 ok`, 8 chunks) but leave logged `deferred_lane_left(producerAlive=false)`

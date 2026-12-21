@@ -11,7 +11,12 @@ import { agentSelectors } from '@/store/agent/selectors';
 import { chatSelectors } from '@/store/chat/selectors';
 import { deferredBrowserGenerationLaneKey } from '@/store/chat/utils/deferredBrowserGeneration';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
-import { systemAgentSelectors } from '@/store/user/selectors';
+import {
+  selectionKey,
+  useNotebookSelections,
+  draftNotebookScope,
+} from '@/store/knowledgeBase/selection';
+import { authSelectors, systemAgentSelectors } from '@/store/user/selectors';
 import { QueryRewriteSystemAgent } from '@/types/user/settings';
 
 import { useChatStore } from '../../../../store';
@@ -484,6 +489,32 @@ describe('chatRAG actions', () => {
   });
 
   describe('internal_shouldUseRAG', () => {
+    it('uses the speaking member by default without saving a group-wide selection', () => {
+      const owner = vi.spyOn(authSelectors, 'currentUserScope').mockReturnValue('local');
+      const previous = useChatStore.getState();
+      const selections = useNotebookSelections.getState();
+      try {
+        const key = selectionKey('local', 'group');
+        const scope = { automatic: true, notebooks: [] };
+        useChatStore.setState({ activeId: 'group', activeTopicId: undefined });
+        useNotebookSelections.setState({
+          [key]: { hasPages: false, names: [], scope, speakerNotebooks: ['alpha'] },
+        });
+        const gate = useChatStore.getState().internal_shouldUseRAG;
+        expect(gate(['alpha'])).toBe(true);
+        expect(gate(['beta'])).toBe(false);
+        expect(gate(['alpha', 'beta'])).toBe(true);
+        expect(draftNotebookScope('local', 'group')).toBeUndefined();
+        useNotebookSelections.setState({ [key]: { hasPages: false, names: [], scope } });
+        expect(draftNotebookScope('local', 'group')).toEqual(scope);
+        expect(gate(['alpha'])).toBe(false);
+      } finally {
+        owner.mockRestore();
+        useNotebookSelections.setState(selections, true);
+        useChatStore.setState(previous, true);
+      }
+    });
+
     it('should return true if has enabled knowledge', () => {
       const { result } = renderHook(() => useChatStore());
 

@@ -21,7 +21,7 @@ export function useCopyActions() {
       icon: <Link2 size={15} />,
       key: 'copyLink',
       label: t('copyLink'),
-      onClick: () => copy(new URL(referencePath(ref), window.location.origin).href),
+      onClick: () => copy(referencePath(ref)),
     },
     {
       icon: <Copy size={15} />,

@@ -52,7 +52,7 @@ import {
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { findLatestToolTurn } from '@/store/chat/utils/toolTurn';
 import { globalHelpers } from '@/store/global/helpers';
-import { getNotebookSelection } from '@/store/knowledgeBase/selection';
+import { draftNotebookScope } from '@/store/knowledgeBase/selection';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 import { userGeneralSettingsSelectors, userProfileSelectors } from '@/store/user/selectors';
@@ -372,7 +372,7 @@ export const chatAiGroupChat: StateCreator<
             ? metadata
             : {
                 ...metadata,
-                knowledge: getNotebookSelection(accountMutationSnapshot.scope, groupId)?.scope,
+                knowledge: draftNotebookScope(accountMutationSnapshot.scope, groupId),
               },
           sessionId: useSessionStore.getState().activeId,
           topicId: activeTopicId,
@@ -632,7 +632,7 @@ export const chatAiGroupChat: StateCreator<
               locale: globalHelpers.getCurrentLanguage(),
               model: groupConfig.orchestratorModel,
               provider: groupConfig.orchestratorProvider,
-              ragQuery: get().internal_shouldUseRAG()
+              ragQuery: get().internal_shouldUseRAG(agents?.map((member) => member.id))
                 ? messages.findLast((m) => m.role === 'user')?.content
                 : undefined,
             },
@@ -924,11 +924,9 @@ export const chatAiGroupChat: StateCreator<
         null,
         'group_agent',
       );
-      const isCurrentConversation = () =>
+      const isPersistenceCurrent = () =>
         isAccountMutationCurrent(getUserStoreState(), accountMutationSnapshot) &&
         get().conversationClearGeneration === conversationClearGeneration &&
-        useSessionStore.getState().activeId === requestedSessionId &&
-        get().activeTopicId === requestedTopicId &&
         isConversationClearFenceCurrent(
           get(),
           requestedClearFence,
@@ -937,6 +935,18 @@ export const chatAiGroupChat: StateCreator<
           null,
           'group_agent',
         );
+      const isCurrentConversation = () =>
+        isPersistenceCurrent() &&
+        useSessionStore.getState().activeId === requestedSessionId &&
+        get().activeTopicId === requestedTopicId;
+      const origin = {
+        clearGeneration: requestedClearFence,
+        generation: get().conversationNavigationGeneration,
+        sessionId: requestedSessionId,
+        threadId: null,
+        topicId: requestedTopicId,
+      };
+      let retrievingFor: string | undefined;
       const resolvedConversationVersion =
         expectedConversationVersion ?? (await messageService.getConversationVersion());
       if (!isCurrentConversation()) return;
@@ -1046,7 +1056,7 @@ export const chatAiGroupChat: StateCreator<
         if (assistantId) history?.trackGroupReply(assistantId);
 
         const knowledgeQuery =
-          !isToolContinuation && get().internal_shouldUseRAG()
+          !isToolContinuation && get().internal_shouldUseRAG([agentId])
             ? messages.findLast((m) => m.role === 'user')
             : undefined;
         if (assistantId && isClientDurableConversationGenerationEnabled()) {
@@ -1190,12 +1200,15 @@ export const chatAiGroupChat: StateCreator<
         // TODO: Use context engineering
         const messagesForAPI = [systemMessage, ...messagesWithAuthors];
         if (assistantId && knowledgeQuery?.content) {
+          retrievingFor = assistantId;
+          internal_toggleChatLoading(true, assistantId, n('groupAgent/retrieve'), null, origin);
           const result = await get().internal_retrieveChunks(
             knowledgeQuery.id,
             knowledgeQuery.content,
             [],
+            agentId,
           );
-          if (!isCurrentConversation()) return;
+          if (!isPersistenceCurrent()) return;
           const index = messagesForAPI.findIndex((row) => row.id === knowledgeQuery.id);
           if (index >= 0 && result.chunks.length) {
             const prompt = knowledgeBaseQAPrompts({
@@ -1214,15 +1227,10 @@ export const chatAiGroupChat: StateCreator<
         }
 
         if (assistantId) {
+          if (!isPersistenceCurrent()) return;
           const { finalized, isFunctionCall, persistenceAmbiguous, persistenceFailure } =
             await internal_fetchAIChatMessage({
-              conversationContext: {
-                clearGeneration: requestedClearFence,
-                generation: get().conversationNavigationGeneration,
-                sessionId: requestedSessionId,
-                threadId: null,
-                topicId: activeTopicId,
-              },
+              conversationContext: origin,
               messages: messagesForAPI,
               messageId: assistantId,
               model: agentModel,
@@ -1232,6 +1240,8 @@ export const chatAiGroupChat: StateCreator<
                 isToolContinuation,
                 traceId: `group-${groupId}-agent-${agentId}`,
                 agentConfig: agentData,
+                groupId,
+                agentId,
               },
             });
           if (finalized) history?.consume();
@@ -1311,7 +1321,15 @@ export const chatAiGroupChat: StateCreator<
           });
         }
       } finally {
-        if (isCurrentConversation()) {
+        if (retrievingFor) {
+          internal_toggleChatLoading(
+            false,
+            retrievingFor,
+            n('processAgentMessage(end)'),
+            null,
+            origin,
+          );
+        } else if (isCurrentConversation()) {
           internal_toggleChatLoading(false, undefined, n('processAgentMessage(end)'));
         }
       }

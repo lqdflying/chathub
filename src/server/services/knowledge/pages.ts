@@ -14,12 +14,11 @@ import {
   knowledgeRevisions as revisions,
 } from '@/database/schemas';
 import {
-  LibraryId,
-  type PageInput,
-  attachmentRoot,
-  pageInput,
-  pageRoot,
-} from '@/tools/knowledge/model';
+  type KnowledgeLink,
+  knowledgeLinks,
+  parseKnowledgeLink,
+} from '@/helpers/knowledgeReference';
+import { LibraryId, type PageInput, pageInput } from '@/tools/knowledge/model';
 
 export type Database = LobeChatDatabase | Transaction;
 export const missing = () =>
@@ -29,17 +28,23 @@ export const stale = () =>
 const parser = remark().use(remarkGfm);
 type MarkdownNode = { children?: MarkdownNode[]; type: string; url?: string; value?: string };
 
-export function references(markdown: string) {
+export function references(markdown: string, origin = process.env.APP_URL) {
   const fileIds = new Set<string>();
   const targets = new Set<string>();
   const wikiTitles = new Set<string>();
+  const add = (ref?: KnowledgeLink) => {
+    if (ref?.kind === 'file') fileIds.add(ref.id);
+    if (ref?.kind === 'page') targets.add(ref.id);
+  };
   function visit(node: MarkdownNode) {
-    if (node.url && (node.type === 'link' || node.type === 'image' || node.type === 'definition')) {
-      if (node.url.startsWith(attachmentRoot)) fileIds.add(node.url.slice(attachmentRoot.length));
-      if (node.url.startsWith(pageRoot)) targets.add(node.url.slice(pageRoot.length).split('#')[0]);
+    if (node.url && ['link', 'image', 'definition'].includes(node.type)) {
+      add(parseKnowledgeLink(node.url, origin));
+      return;
     }
-    if (node.type === 'text' && node.value)
+    if (node.type === 'text' && node.value) {
+      for (const { ref } of knowledgeLinks(node.value, origin)) add(ref);
       for (const match of node.value.matchAll(/\[\[([^\n\]]+)]]/g)) wikiTitles.add(match[1]);
+    }
     node.children?.forEach(visit);
   }
   visit(parser.parse(markdown));

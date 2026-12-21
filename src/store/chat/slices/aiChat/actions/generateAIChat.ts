@@ -1201,7 +1201,14 @@ export const generateAIChat: StateCreator<
         get().deferredBrowserGenerationLanes[conversationKey]?.assistantMessageId === messageId
       );
     };
-    if (!isCurrentConversation() && !isDeferredBrowserLane()) {
+    // With durable generation disabled a group retrieval still owns the original
+    // assistant row, even if the user is now reading a different conversation.
+    const groupRetrieval =
+      params?.groupId &&
+      requestedConversationContext &&
+      get().chatLoadingIds.includes(messageId) &&
+      isPersistenceCurrent();
+    if (!isCurrentConversation() && !isDeferredBrowserLane() && !groupRetrieval) {
       return { content: '', isFunctionCall: false };
     }
 
@@ -1221,7 +1228,7 @@ export const generateAIChat: StateCreator<
       ? params.agentConfig.chatConfig || {}
       : agentRuntime.chatConfig;
     const isGroupSession = params?.agentConfig
-      ? get().activeSessionType === 'group'
+      ? !!params.groupId || get().activeSessionType === 'group'
       : agentRuntime.isGroupSession;
 
     // ================================== //

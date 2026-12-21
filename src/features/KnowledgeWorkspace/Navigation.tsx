@@ -13,6 +13,7 @@ import { LibraryId, attachmentRoot, notebookRoot, pageRoot } from '@/tools/knowl
 
 import CopyReference from './CopyReference';
 import { api, useCatalog } from './catalog';
+import { movePage } from './drafts';
 import { importPage } from './files';
 import { useStyles } from './style';
 
@@ -184,18 +185,11 @@ export default function Navigation({ onSelect }: { onSelect?: () => void }) {
           }}
           onDrop={({ dragNode, node }) =>
             run(async () => {
-              const { page } = await api.page.query({ id: String(dragNode.key) });
+              const id = String(dragNode.key);
               const target = data.pages.find((p) => p.id === node.key);
               const notebook = target ? (target.agentId ?? LibraryId) : String(node.key);
-              await api.save.mutate({
-                id: page.id,
-                markdown: page.markdown,
-                notebook,
-                parentId: target?.id ?? null,
-                revision: page.revision,
-                title: page.title,
-              });
-              await Promise.all([mutate(), revalidate(['notebook-page', account, page.id])]);
+              await movePage(account, id, notebook, target?.id ?? null);
+              await Promise.all([mutate(), revalidate(['notebook-page', account, id])]);
             })
           }
           onSelect={(_, info) => {

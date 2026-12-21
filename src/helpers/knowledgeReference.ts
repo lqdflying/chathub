@@ -1,22 +1,23 @@
-import { notebookRoot, pageRoot } from '@/tools/knowledge/model';
+import { attachmentRoot, notebookRoot, pageRoot } from '@/tools/knowledge/model';
 
 import { MAX_TOPIC_REFERENCES, type TopicReferenceMessage } from './topicReference';
 
 export type KnowledgeReference = { id: string; kind: 'notebook' | 'page' };
 
-export const referencePath = ({ kind, id }: KnowledgeReference) =>
-  (kind === 'page' ? pageRoot : notebookRoot) + encodeURIComponent(id);
+export type KnowledgeLink = KnowledgeReference | { id: string; kind: 'file' };
+
+export const referencePath = ({ kind, id }: KnowledgeLink) =>
+  (kind === 'file' ? attachmentRoot : kind === 'page' ? pageRoot : notebookRoot) +
+  encodeURIComponent(id);
 
 export const referenceId = ({ kind, id }: KnowledgeReference) =>
   (kind === 'page' ? 'kb:' : 'kb-notebook:') + id;
 
-const token = /^(kb:|kb-notebook:|\/knowledge\/pages\/|\/knowledge\/notebooks\/)([\w-]+)$/;
+const token =
+  /^(kb:|kb-notebook:|\/knowledge\/pages\/|\/knowledge\/notebooks\/|\/webapi\/knowledge\/)([\w-]+)$/;
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
-export function parseKnowledgeReference(
-  input: string,
-  origin?: string,
-): KnowledgeReference | undefined {
+export function parseKnowledgeLink(input: string, origin?: string): KnowledgeLink | undefined {
   let value = input.trim();
   if (/^https?:\/\//i.test(value)) {
     try {
@@ -30,9 +31,30 @@ export function parseKnowledgeReference(
   const match = token.exec(value.split(/[#?]/)[0].replace(/\/$/, ''));
   if (!match) return;
   const id = match[2];
-  if (match[1] === 'kb:' || match[1] === pageRoot)
-    return uuid.test(id) ? { id, kind: 'page' } : undefined;
+  if (match[1] === attachmentRoot) return { id, kind: 'file' };
+  if (match[1] === pageRoot || match[1] === 'kb:') return { id, kind: 'page' };
   return { id, kind: 'notebook' };
+}
+
+function chatReference(ref?: KnowledgeLink): ref is KnowledgeReference {
+  return !!ref && (ref.kind === 'notebook' || (ref.kind === 'page' && uuid.test(ref.id)));
+}
+
+export function parseKnowledgeReference(input: string, origin?: string) {
+  const ref = parseKnowledgeLink(input, origin);
+  return chatReference(ref) ? ref : undefined;
+}
+
+export function* knowledgeLinks(text: string, origin?: string) {
+  const matches = text.matchAll(
+    /(?:^|[\s"'(<[{\u3000-\u303F])((?:https?:\/\/[^\s/<>]+)?\/(?:knowledge\/(?:pages|notebooks)|webapi\/knowledge)\/[\w-]+|kb(?:-notebook)?:[\w-]+)(?![\w/-])/gi,
+  );
+  for (const match of matches) {
+    const ref = parseKnowledgeLink(match[1], origin);
+    if (!ref || (match[1].startsWith('kb:') && !uuid.test(ref.id))) continue;
+    const from = match.index + match[0].length - match[1].length;
+    yield { from, ref, to: from + match[1].length };
+  }
 }
 
 export function parseKnowledgeReferences(messages: TopicReferenceMessage[], origin?: string) {
@@ -43,12 +65,8 @@ export function parseKnowledgeReferences(messages: TopicReferenceMessage[], orig
     const { role, content } = messages[i];
     if (role !== 'user' || typeof content !== 'string') continue;
     const text = content.split('<knowledge_base_qa_info>')[0];
-    const matches = text.matchAll(
-      /(?:^|[\s"'(<[{\u3000-\u303F])((?:https?:\/\/[^\s/<>]+)?\/knowledge\/(?:pages|notebooks)\/[\w-]+|kb(?:-notebook)?:[\w-]+)(?![\w/-])/gi,
-    );
-    for (const match of matches) {
-      const ref = parseKnowledgeReference(match[1], origin);
-      if (!ref || seen.has(referenceId(ref))) continue;
+    for (const { ref } of knowledgeLinks(text, origin)) {
+      if (!chatReference(ref) || seen.has(referenceId(ref))) continue;
       result.push(ref);
       seen.add(referenceId(ref));
       if (result.length === MAX_TOPIC_REFERENCES) return result;

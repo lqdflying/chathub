@@ -36,6 +36,18 @@ describe('explicit knowledge references', () => {
       ),
     ).toEqual([page, { id: 'agt_12', kind: 'notebook' }]);
   });
+  it('uses the same copied path under different browser and worker origins', () => {
+    const message = { role: 'user', content: referencePath(page) };
+    expect(parseKnowledgeReferences([message], origin)).toEqual([page]);
+    expect(parseKnowledgeReferences([message], 'https://internal.example.org')).toEqual([page]);
+    expect(
+      parseKnowledgeReferences(
+        [{ role: 'user', content: 'https://unknown.example.org' + message.content }],
+        origin,
+      ),
+    ).toEqual([]);
+  });
+
   it('ignores unrelated IDs, third-party hosts, model output and retrieval text', () => {
     expect(
       parseKnowledgeReferences(

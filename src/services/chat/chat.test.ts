@@ -84,7 +84,7 @@ describe('ChatService', () => {
           messages: [{ id: 'u1', role: 'user', content: 'kb:' + id }] as UIChatMessage[],
           plugins: [],
         });
-        expect(loader).toHaveBeenCalledWith('u1', [{ id, kind: 'page' }]);
+        expect(loader).toHaveBeenCalledWith('u1', [{ id, kind: 'page' }], undefined);
         expect(JSON.stringify(send.mock.calls[0][0].messages)).toContain('explicitly linked page');
       } finally {
         send.mockRestore();

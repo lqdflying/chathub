@@ -29,6 +29,7 @@ export const useControls = ({
   const router = useRouter();
   const account = useUserStore(authSelectors.currentUserScope);
   const session = useChatStore((s) => s.activeId);
+  const group = useChatStore((s) => s.activeSessionType === 'group');
   const topicId = useChatStore((s) => s.activeTopicId);
   const topicScope = useChatStore(
     (s) => s.topicMaps[session]?.find((row) => row.id === topicId)?.metadata?.knowledge,
@@ -40,18 +41,22 @@ export const useControls = ({
     lambdaClient.notebook.selection.query({ topicId }),
   );
   const choices = data?.notebooks ?? [];
-  const current =
-    session === 'inbox'
+  const current = group
+    ? undefined
+    : session === 'inbox'
       ? (choices.find((n) => n.inbox)?.id ?? agent)
       : choices.find((n) => n.id === agent)?.id;
   const fallback = { automatic: true, notebooks: current ? [current] : [] };
   const scope = selected?.scope ?? data?.scope ?? topicScope ?? fallback;
   const title = (n: (typeof choices)[number]) =>
     n.inbox ? t('workspace.inbox') : n.id === 'library' ? t('workspace.library') : n.title;
-  const cache = (value: KnowledgeScope) => {
+  const cache = (value: KnowledgeScope, speakerDefault = false) => {
     const books = choices.filter((n) => value.notebooks.includes(n.id));
     useNotebookSelections.setState({
       [key]: {
+        ...(speakerDefault && {
+          speakerNotebooks: choices.filter((n) => n.count > 0 || n.hasSources).map((n) => n.id),
+        }),
         hasPages: books.some((n) => n.count > 0 || n.hasSources),
         names: books.map((n) => ({ id: n.id, name: title(n) })),
         scope: value,
@@ -60,12 +65,11 @@ export const useControls = ({
   };
   useEffect(() => {
     if (!data || writes.has(key)) return;
+    const draft = useNotebookSelections.getState()[key];
     const next =
-      topicScope ??
-      data.scope ??
-      (!topicId ? useNotebookSelections.getState()[key]?.scope : undefined);
-    if (next || current) cache(next ?? fallback);
-  }, [data, key, current, topicScope]);
+      topicScope ?? data.scope ?? (!topicId && !draft?.speakerNotebooks ? draft?.scope : undefined);
+    if (next || current || group) cache(next ?? fallback, group && !next);
+  }, [data, key, current, topicScope, group]);
   const update = async (id: string, checked: boolean) => {
     setUpdating(true);
     const save = async () => {
@@ -120,6 +124,9 @@ export const useControls = ({
         />
       ),
     },
+    ...(selected?.speakerNotebooks
+      ? [{ disabled: true, key: 'speaker', label: t('workspace.speakerDefault') }]
+      : []),
     { type: 'divider' },
     ...choices.map((n) => ({
       key: n.id,

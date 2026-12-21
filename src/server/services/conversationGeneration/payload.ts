@@ -257,7 +257,13 @@ export const buildConversationChatPayload = async ({
     ? messages.findLast((row) => row.role === 'user')
     : undefined;
   const knowledgeBlock = userMessage?.id
-    ? await loadKnowledgeReferences(db, userId, userMessage.id, knowledgeRefs)
+    ? await loadKnowledgeReferences(
+        db,
+        userId,
+        userMessage.id,
+        knowledgeRefs,
+        groupMemberId ?? undefined,
+      )
     : '';
   const systemRole = appendTopicReferenceBlock(
     composeSystemRole(generalInstruction, assistantRole),

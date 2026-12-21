@@ -725,7 +725,7 @@ describe('buildConversationChatPayload', () => {
         runtimeState,
         userId: 'user-1',
       });
-      expect(load).toHaveBeenCalledWith({}, 'user-1', 'u1', [{ id, kind: 'page' }]);
+      expect(load).toHaveBeenCalledWith({}, 'user-1', 'u1', [{ id, kind: 'page' }], undefined);
       expect(usageSpy.mock.calls.at(-1)?.[0].systemRole).toContain('private notebook text');
       expect(JSON.stringify(result.payload.messages)).toContain('private notebook text');
     } finally {

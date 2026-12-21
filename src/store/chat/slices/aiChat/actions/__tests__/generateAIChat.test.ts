@@ -1025,6 +1025,95 @@ describe('chatMessage actions', () => {
   });
 
   describe('internal_processAgentMessage', () => {
+    it.each(['navigate', 'clear', 'account'])(
+      'continues group retrieval on navigation only: %s',
+      async (action) => {
+        const groupId = TEST_IDS.SESSION_ID;
+        const agentId = 'group-agent';
+        const topicId = TEST_IDS.TOPIC_ID;
+        const user = createMockMessage({
+          id: TEST_IDS.USER_MESSAGE_ID,
+          role: 'user',
+          content: 'group query',
+          groupId,
+          topicId,
+        });
+        const state = useChatStore.getState();
+        const previous = useSessionStore.getState().activeId;
+        useSessionStore.setState({ activeId: groupId });
+        useChatStore.setState({
+          activeId: groupId,
+          activeTopicId: topicId,
+          messagesMap: { [messageMapKey(groupId, topicId)]: [user] },
+        });
+        try {
+          vi.spyOn(sessionSelectors, 'currentGroupAgents').mockReturnValue([
+            { id: agentId, model: 'gpt-4o-mini', provider: 'openai', title: 'Member' } as any,
+          ]);
+          vi.spyOn(userProfileSelectors, 'nickName').mockReturnValue('User');
+          vi.spyOn(userGeneralSettingsSelectors, 'generalInstruction').mockReturnValue('');
+          const store = useChatStore.getState();
+          vi.spyOn(store, 'internal_createMessage').mockResolvedValue(
+            TEST_IDS.ASSISTANT_MESSAGE_ID,
+          );
+          vi.spyOn(store, 'internal_shouldUseRAG').mockReturnValue(true);
+          let release!: () => void;
+          const pending = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          const retrieve = vi
+            .spyOn(store, 'internal_retrieveChunks')
+            .mockImplementation(async () => {
+              await pending;
+              return {
+                chunks: [
+                  {
+                    id: 'chunk',
+                    text: 'member knowledge',
+                    fileName: 'Notebook',
+                    fileId: 'page:abc',
+                    similarity: 1,
+                  },
+                ],
+                queryId: 'q',
+                scope: {},
+                retrieval: {},
+              } as any;
+            });
+          vi.spyOn(store, 'internal_updateMessageRAG').mockResolvedValue();
+          const fetch = vi
+            .spyOn(store, 'internal_fetchAIChatMessage')
+            .mockResolvedValue({ content: 'ok', isFunctionCall: false });
+          const reply = realProcessAgentMessage(groupId, agentId, undefined, undefined, 7);
+          await vi.waitFor(() =>
+            expect(retrieve).toHaveBeenCalledWith(user.id, 'group query', [], agentId),
+          );
+          expect(useChatStore.getState().chatLoadingIds).toContain(TEST_IDS.ASSISTANT_MESSAGE_ID);
+          if (action === 'navigate') useChatStore.setState({ activeTopicId: 'elsewhere' });
+          if (action === 'clear')
+            useChatStore.setState({
+              conversationClearGeneration: state.conversationClearGeneration + 1,
+            });
+          if (action === 'account') useUserStore.setState({ ownershipInvalidationGeneration: 1 });
+          release();
+          await reply;
+          if (action !== 'navigate') expect(fetch).not.toHaveBeenCalled();
+          else {
+            expect(fetch).toHaveBeenCalledWith(
+              expect.objectContaining({
+                conversationContext: expect.objectContaining({ sessionId: groupId, topicId }),
+                messages: expect.arrayContaining([
+                  expect.objectContaining({ content: expect.stringContaining('member knowledge') }),
+                ]),
+              }),
+            );
+          }
+        } finally {
+          useSessionStore.setState({ activeId: previous });
+        }
+      },
+    );
+
     it('continues the proposing group member with the original sibling history JSON', async () => {
       const groupId = TEST_IDS.SESSION_ID;
       const agentId = 'group-agent';

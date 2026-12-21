@@ -22,6 +22,11 @@ body and queues indexing in the same transaction. Attachments reference
 owned file IDs. The authenticated `/webapi/knowledge/:id` route resolves them
 to S3 bytes. A referenced file cannot be removed while still linked.
 
+The editor and navigation tree share one account-and-page save queue across
+remounts. Each write starts from the latest draft. Its response advances
+the revision and keeps edits made while the request was in flight. Tree
+moves use the same queue as autosave and revision restoration.
+
 CodeMirror decorations render Markdown without converting the stored body to
 editor JSON. The page picker inserts ordinary Markdown links containing stable
 IDs. The server parses references outside code blocks using remark. The ZIP
@@ -30,7 +35,7 @@ export rewrites attachment references to relative paths inside the bundle.
 ## Explicit Knowledge references
 
 `/knowledge/notebooks/:id` lists an assistant's pages or the account Library.
-Copy actions emit an absolute link or a typed ID (`kb:` for pages and
+Copy actions emit an origin-relative path or a typed ID (`kb:` for pages and
 `kb-notebook:` for notebooks). The chat editor adds server-filtered page
 titles to `@` suggestions and serializes them as local Markdown links.
 Only group member mentions use the group routing tag.
@@ -38,7 +43,10 @@ Only group member mentions use the group routing tag.
 `parseKnowledgeReferences` scans user text before the automatic retrieval
 block. Relative Knowledge paths and same-origin URLs are recognized without
 fetching a URL. The browser uses the page origin and the worker uses
-`APP_URL`. Both resolve content via `loadKnowledgeReferences` against
+`APP_URL`. Copied paths work even when those origins differ. The editor and
+server use the same parser to recognize page references and attachment keys.
+Only owned page targets create backlinks. Notebook links open an index and
+do not add a backlink to every page. Both chat paths resolve content via `loadKnowledgeReferences` against
 the latest user message, its owner and the persisted notebook scope. The
 automatic flag has no bearing on explicit references. A notebook reference
 includes a bounded index. The service never follows linked pages recursively.
@@ -56,7 +64,9 @@ input. The read renderer uses Markdown nodes for `[TOC]` and quoted
 ## Notebook retrieval
 
 `topics.metadata.knowledge` stores the automatic flag and notebook IDs.
-A missing selection uses the current assistant. An explicit empty list has no
+A missing selection uses the current assistant. In a group, the server checks
+that the speaker belongs to the group and is enabled before using their
+notebook. Explicit selections override the default. An empty list has no
 access. The draft travels with topic creation and temporary user messages.
 Summary updates preserve the saved selection. Both chat producers resolve
 scope from persisted messages and topic ownership. The file set includes

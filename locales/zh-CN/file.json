@@ -52,6 +52,7 @@
     "search": "搜索知识库",
     "source": "源码",
     "sources": "资料及已有知识库",
+    "speakerDefault": "默认使用当前发言助手的笔记本",
     "stale": "需要重建索引",
     "strike": "删除线",
     "trash": "回收站",
