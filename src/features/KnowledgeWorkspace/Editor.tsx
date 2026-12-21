@@ -6,10 +6,16 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import { Compartment, type EditorState, type Range, StateField } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, keymap } from '@codemirror/view';
+import isEqual from 'fast-deep-equal';
 import { type ReactPortal, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { knowledgeLinks, parseKnowledgeLink, referencePath } from '@/helpers/knowledgeReference';
+import {
+  inlineKnowledgeFileIds,
+  knowledgeLinks,
+  parseKnowledgeLink,
+  referencePath,
+} from '@/helpers/knowledgeReference';
 import { pageRoot } from '@/tools/knowledge/model';
 
 import { LiveBlock, type MountPreview, focusChanged } from './LiveBlock';
@@ -100,6 +106,8 @@ function shouldPreviewBlock(name: string, text: string) {
 
 function decorate(state: EditorState, mount: MountPreview) {
   const ranges: Range<Decoration>[] = [];
+  // Track the whole document. CodeMirror unmounts offscreen widgets while scrolling.
+  const inlineFiles: string[] = [];
   const hasFocus = state.field(focused);
   const editingRange = (from: number, to: number) =>
     hasFocus &&
@@ -113,6 +121,9 @@ function decorate(state: EditorState, mount: MountPreview) {
         const end = state.doc.lineAt(to).to;
         const text = state.sliceDoc(start, end);
         if (shouldPreviewBlock(name, text) && !editingRange(start, end)) {
+          if (name !== 'FencedCode' && name !== 'CodeBlock') {
+            inlineFiles.push(...inlineKnowledgeFileIds(text, window.location.origin));
+          }
           ranges.push(
             Decoration.replace({ block: true, widget: new LiveBlock(mount, text) }).range(
               start,
@@ -175,14 +186,11 @@ function decorate(state: EditorState, mount: MountPreview) {
           return false;
         }
         if (match && ref && (!editing || ref.kind === 'file')) {
-          const widget =
-            ref.kind === 'file' && name === 'Link'
-              ? new LiveBlock(mount, match[1], ref.id)
-              : new Reference(
-                  referencePath(ref),
-                  match[1],
-                  name === 'Image' && ref.kind === 'file',
-                );
+          const isFileCard = ref.kind === 'file' && name === 'Link';
+          if (isFileCard) inlineFiles.push(ref.id);
+          const widget = isFileCard
+            ? new LiveBlock(mount, match[1], ref.id)
+            : new Reference(referencePath(ref), match[1], name === 'Image' && ref.kind === 'file');
           ranges.push(Decoration.replace({ widget }).range(from, to));
           return false;
         }
@@ -223,12 +231,12 @@ function decorate(state: EditorState, mount: MountPreview) {
     const widget = new Reference(referencePath(ref), state.sliceDoc(from, to), false);
     ranges.push(Decoration.replace({ widget }).range(from, to));
   }
-  return Decoration.set(ranges, true);
+  return { decorations: Decoration.set(ranges, true), inlineFiles };
 }
 const createPreview = (mount: MountPreview) =>
   StateField.define({
     create: (state) => decorate(state, mount),
-    provide: (field) => EditorView.decorations.from(field),
+    provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
     update: (value, tr) =>
       tr.docChanged ||
       tr.selection ||
@@ -243,6 +251,7 @@ interface Props {
   live: boolean;
   onChange: (text: string) => void;
   onFiles: (files: File[]) => void;
+  onInlineFilesChange?: (ids: string[]) => void;
   onReady: (view: EditorView | null) => void;
   pages: { id: string; title: string }[];
   value: string;
@@ -311,6 +320,10 @@ export default function Editor(props: Props) {
         autocompletion({ override: [complete] }),
         mode.current.of(initial.live ? [preview, liveFormatting] : []),
         EditorView.updateListener.of((update) => {
+          const files = update.state.field(preview, false)?.inlineFiles;
+          if (files && !isEqual(files, update.startState.field(preview, false)?.inlineFiles)) {
+            current.current.onInlineFilesChange?.(files);
+          }
           if (!update.docChanged) return;
           const value = update.state.doc.toString();
           if (value !== current.current.value) current.current.onChange(value);
@@ -334,6 +347,7 @@ export default function Editor(props: Props) {
     });
     editor.current = view;
     initial.onReady(view);
+    initial.onInlineFilesChange?.(view.state.field(preview, false)?.inlineFiles ?? []);
     return () => {
       resize.current?.disconnect();
       resize.current = null;

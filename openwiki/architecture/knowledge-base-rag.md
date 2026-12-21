@@ -82,6 +82,18 @@ table controls between Live preview and Read. Read processes the full page
 so `[TOC]` can resolve headings. Quoted `[!TOGGLE]` blocks render as details.
 Raw HTML stays disabled and fenced HTML and SVG open as source.
 
+The Live preview [state field](https://codemirror.net/docs/ref/#state.StateField)
+tracks file cards alongside decorations so scrolling a card out of view
+does not add a duplicate below the page. Each rendered block resolves its
+own links. Read resolves [Markdown references](https://github.com/syntax-tree/mdast#linkreference)
+across the page using the [first matching definition](https://spec.commonmark.org/0.31.2/#link-reference-definitions).
+Only links that render file cards suppress the corresponding non-image
+attachment below the editor. Code samples and unused definitions leave it visible.
+
+Live block clicks enter edit mode only for an empty selection inside the
+preview. Links, controls and images retain their own actions. The handler
+also checks DOM containment because [portal events bubble through the React tree](https://react.dev/reference/react-dom/createPortal#caveats).
+
 ## Notebook retrieval
 
 `topics.metadata.knowledge` stores the automatic flag and notebook IDs.

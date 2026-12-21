@@ -27,8 +27,9 @@ function EditableBlock({ edit, text }: { edit: () => void; text: string }) {
         onClick={(event) => {
           const target = event.target as Element;
           if (
-            !target.closest('pre, td, th, blockquote, li, hr, .katex, .markdown-alert') ||
-            target.closest('a, button, [role="button"], summary, input, img') ||
+            event.defaultPrevented ||
+            !event.currentTarget.contains(target) ||
+            target.closest('a, button, [role="button"], [role="toolbar"], summary, input, img') ||
             !window.getSelection()?.isCollapsed
           )
             return;

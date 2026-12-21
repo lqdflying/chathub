@@ -16,12 +16,12 @@ import {
 } from 'antd';
 import { Ellipsis, Paperclip, Plus } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 
 import { message } from '@/components/AntdStaticMethods';
-import { knowledgeLinks } from '@/helpers/knowledgeReference';
+import { inlineKnowledgeFileIds } from '@/helpers/knowledgeReference';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
 import {
@@ -66,6 +66,7 @@ export default function Page({
   const editor = useRef<EditorView | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState('live');
+  const [liveFiles, setLiveFiles] = useState<string[]>([]);
   const [modal, setModal] = useState('');
   const [busy, setBusy] = useState(false);
   const [parent, setParent] = useState('');
@@ -145,13 +146,13 @@ export default function Page({
       await refresh();
       router.push(pageRoot + result.id);
     });
-  const inlineFiles = new Set<string>();
-  if (files.length && (draft.deleted || mode !== 'source')) {
-    for (const { from, ref } of knowledgeLinks(draft.markdown, globalThis.location?.origin)) {
-      if (ref.kind === 'file' && draft.markdown.slice(from - 2, from) === '](')
-        inlineFiles.add(ref.id);
-    }
-  }
+  const readMarkdown = draft.deleted || mode === 'read' ? draft.markdown : undefined;
+  const inlineFiles = useMemo(() => {
+    if (!files.length) return new Set<string>();
+    if (readMarkdown !== undefined)
+      return new Set(inlineKnowledgeFileIds(readMarkdown, globalThis.location?.origin));
+    return new Set(mode === 'live' ? liveFiles : []);
+  }, [files.length, liveFiles, mode, readMarkdown]);
   const active = catalog.pages.filter((p) => !p.deleted);
   const byId = new Map(active.map((item) => [item.id, item]));
   const ancestors = [];
@@ -341,6 +342,7 @@ export default function Page({
               live={mode === 'live'}
               onChange={(markdown) => edit({ markdown })}
               onFiles={upload}
+              onInlineFilesChange={setLiveFiles}
               onReady={(view) => {
                 editor.current = view;
               }}

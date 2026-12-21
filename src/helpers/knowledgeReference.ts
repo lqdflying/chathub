@@ -76,6 +76,28 @@ function linkDefinitions(nodes: MarkdownNodes, urls = new Map<string, string>())
   return urls;
 }
 
+// PageLink renders cards for links only. An unused definition, image, or URL
+// in prose, HTML, or code doesn't provide a download control.
+export function inlineKnowledgeFileIds(text: string, origin?: string): string[] {
+  if (!text.includes(attachmentRoot)) return [];
+  const nodes = markdown.parse(text).children;
+  const definitions = linkDefinitions(nodes);
+  const ids: string[] = [];
+  function visit(children: MarkdownNodes) {
+    for (const node of children) {
+      if (node.type === 'link' || node.type === 'linkReference') {
+        const url = node.type === 'link' ? node.url : definitions.get(node.identifier);
+        const ref = url && parseKnowledgeLink(url, origin);
+        if (ref && ref.kind === 'file') ids.push(ref.id);
+      } else if ('children' in node) {
+        visit(node.children);
+      }
+    }
+  }
+  visit(nodes);
+  return ids;
+}
+
 // Only prose and link destinations can request notebook context. Code and HTML
 // nodes (including comments) are examples, even when they contain a valid ID.
 function* markdownReferences(
