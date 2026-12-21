@@ -15,6 +15,9 @@ export default {
     deleteHint: '将本页移至回收站？子页面将保留在笔记本中。',
     download: '下载',
     duplicate: '创建副本',
+    emptyTrash: '清空回收站',
+    emptyTrashHint:
+      '将永久删除回收站中的 {{count}} 个页面及其历史版本。已上传的文件将保留。此操作无法撤销。',
     equation: '行内公式',
     existing: '插入已有资料',
     export: '导出 Markdown',

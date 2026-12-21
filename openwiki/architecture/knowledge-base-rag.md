@@ -12,6 +12,11 @@ The Next.js catch-all route opens the assistant notebook catalogue at
 `/knowledge` and the editor at `/knowledge/pages/:id`. The mobile shell
 provides the same tree in its drawer. `/knowledge/sources`, existing file
 links and `/knowledge/bases/:id` retain the file manager and chunk viewer.
+The desktop tree shares `FileSidePanel` and its saved width with the file
+manager. [DraggablePanel](https://github.com/lobehub/lobe-ui/blob/e02b7b8c85f90f00d7bf07fdc74a1121a07a2f40/src/DraggablePanel/type.ts)
+reports width and visibility separately. The workspace limits the panel to
+half the available width without overwriting the saved width when the
+window shrinks.
 
 A notebook is an owned agent ID. A null agent means the account Library.
 Deleting an agent clears its page references. The notebook router delegates
@@ -21,6 +26,15 @@ body. A save replaces link and attachment relations, snapshots the title and
 body and queues indexing in the same transaction. Attachments reference
 owned file IDs. The authenticated `/webapi/knowledge/:id` route resolves them
 to S3 bytes. A referenced file cannot be removed while still linked.
+
+The workspace sends `notebook.emptyTrash` the page IDs and revisions captured
+when the dialog opened. Under the same account lock as `writePage`, the transaction
+removes only matching revisions still in the owner's Trash. It deletes page
+chunks before deleting pages so the chunk mappings remain available for
+cleanup. [Foreign key cascades](https://www.postgresql.org/docs/16/ddl-constraints.html#DDL-CONSTRAINTS-FK)
+remove embeddings, revisions, links and attachment
+associations. Uploaded files and S3 objects remain available. Knowledge tools
+can propose moving a page to Trash but cannot empty it.
 
 The editor and navigation tree share one account-and-page save queue across
 remounts. Each write starts from the latest draft. Its response advances

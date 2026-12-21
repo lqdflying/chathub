@@ -13,18 +13,28 @@ const data = vi.hoisted(() => ({
       { id: 'one', title: 'One' },
       { id: 'two', title: 'Two' },
     ],
-    pages: [{ id: 'a', agentId: 'one', title: 'Old', parentId: null }],
+    pages: [
+      { id: 'a', agentId: 'one', title: 'Old', parentId: null, deleted: false, revision: 1 },
+      { id: 'b', agentId: 'two', title: 'Trash', parentId: null, deleted: true, revision: 2 },
+    ],
   },
+  emptyTrash: vi.fn(),
+  mutate: vi.fn(),
   query: vi.fn(),
+  replace: vi.fn(),
   save: vi.fn(),
 }));
 vi.stubGlobal('React', React);
 vi.mock('./catalog', () => ({
-  api: { page: { query: data.query }, save: { mutate: data.save } },
-  useCatalog: () => ({ account: 'owner', data: data.catalog, mutate: vi.fn() }),
+  api: {
+    emptyTrash: { mutate: data.emptyTrash },
+    page: { query: data.query },
+    save: { mutate: data.save },
+  },
+  useCatalog: () => ({ account: 'owner', data: data.catalog, mutate: data.mutate }),
 }));
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({}),
+  useRouter: () => ({ replace: data.replace }),
   usePathname: () => '/knowledge/pages/a',
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -47,7 +57,11 @@ vi.mock('./Editor', () => ({
 vi.mock('antd', () => ({
   Alert: ({ message }: any) => <span>{message}</span>,
   Breadcrumb: () => null,
-  Button: () => null,
+  Button: ({ children, disabled, onClick }: any) => (
+    <button disabled={disabled} onClick={onClick}>
+      {children}
+    </button>
+  ),
   Dropdown: () => null,
   Input: {
     Search: () => null,
@@ -55,12 +69,21 @@ vi.mock('antd', () => ({
       <textarea aria-label="title" onChange={onChange} value={value} />
     ),
   },
-  Modal: () => null,
+  Modal: ({ open, onCancel, onOk }: any) =>
+    open && (
+      <>
+        <button onClick={onCancel}>cancel</button>
+        <button onClick={onOk}>confirm</button>
+      </>
+    ),
   Segmented: () => null,
   Tag: () => null,
   Typography: { Text: () => null, Link: () => null },
-  Tree: ({ onDrop }: any) => (
-    <button onClick={() => onDrop({ dragNode: { key: 'a' }, node: { key: 'two' } })}>drop</button>
+  Tree: ({ onDrop, treeData }: any) => (
+    <>
+      {treeData.find((node: { key: string }) => node.key === 'trash').title}
+      <button onClick={() => onDrop({ dragNode: { key: 'a' }, node: { key: 'two' } })}>drop</button>
+    </>
   ),
 }));
 
@@ -90,6 +113,26 @@ describe('notebook draft lifetime', () => {
     });
   });
   afterEach(cleanup);
+
+  it('empties only the confirmed Trash snapshot without leaving an active page', async () => {
+    data.emptyTrash.mockResolvedValueOnce([{ id: 'b' }]);
+    const view = render(<Navigation />);
+    fireEvent.click(screen.getByText('emptyTrash'));
+    fireEvent.click(screen.getByText('cancel'));
+    expect(data.emptyTrash).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('emptyTrash'));
+    const later = { ...data.catalog.pages[1], id: 'c' };
+    data.catalog.pages.push(later);
+    try {
+      view.rerender(<Navigation />);
+      fireEvent.click(screen.getByText('confirm'));
+      await waitFor(() => expect(data.mutate).toHaveBeenCalledOnce());
+      expect(data.emptyTrash).toHaveBeenCalledExactlyOnceWith([{ id: 'b', revision: 2 }]);
+      expect(data.replace).not.toHaveBeenCalled();
+    } finally {
+      data.catalog.pages.pop();
+    }
+  });
 
   it('serializes remounted edits behind the unmount save and adopts its revision', async () => {
     const commit = data.save.getMockImplementation()!;

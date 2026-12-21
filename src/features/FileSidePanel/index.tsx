@@ -16,7 +16,9 @@ export const useStyles = createStyles(({ css, token }) => ({
   `,
 }));
 
-const FileSidePanel = memo<PropsWithChildren>(({ children }) => {
+type FileSidePanelProps = PropsWithChildren<{ maxWidth?: number }>;
+
+const FileSidePanel = memo<FileSidePanelProps>(({ children, maxWidth = 320 }) => {
   const { md = true } = useResponsive();
 
   const { styles } = useStyles();
@@ -26,8 +28,7 @@ const FileSidePanel = memo<PropsWithChildren>(({ children }) => {
     s.updateSystemStatus,
   ]);
 
-  const [tmpWidth, setWidth] = useState(filePanelWidth);
-  if (tmpWidth !== filePanelWidth) setWidth(filePanelWidth);
+  const width = Math.min(maxWidth, Math.max(FOLDER_WIDTH, filePanelWidth));
   const [cacheExpand, setCacheExpand] = useState<boolean>(Boolean(showFilePanel));
 
   const handleExpand = (expand: boolean) => {
@@ -46,24 +47,26 @@ const FileSidePanel = memo<PropsWithChildren>(({ children }) => {
     if (!nextWidth) return;
 
     if (isEqual(nextWidth, filePanelWidth)) return;
-    setWidth(nextWidth);
     updateSystemStatus({ filePanelWidth: nextWidth });
   };
 
   return (
     <DraggablePanel
       className={styles.panel}
-      defaultSize={{ width: tmpWidth }}
+      defaultSize={{ width }}
       expand={showFilePanel}
-      maxWidth={320}
+      maxWidth={maxWidth}
       minWidth={FOLDER_WIDTH}
       mode={md ? 'fixed' : 'float'}
       onExpandChange={handleExpand}
       onSizeChange={handleSizeChange}
       placement="left"
-      size={{ height: '100%', width: filePanelWidth }}
+      showHandleHighlight
+      showHandleWhenCollapsed
+      size={{ height: '100%', width }}
     >
       <DraggablePanelContainer
+        inert={showFilePanel === false}
         style={{
           flex: 'none',
           height: '100%',

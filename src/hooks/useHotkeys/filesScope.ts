@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import { useHotkeysContext } from 'react-hotkeys-hook';
 
-import { FOLDER_WIDTH } from '@/const/layoutTokens';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { HotkeyEnum, HotkeyScopeEnum } from '@/types/hotkey';
@@ -13,10 +12,7 @@ export const useToggleFilesLeftPanelHotkey = () => {
   const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
 
   return useHotkeyById(HotkeyEnum.ToggleLeftPanel, () =>
-    updateSystemStatus({
-      filePanelWidth: showFilePanel ? 0 : FOLDER_WIDTH,
-      showFilePanel: !showFilePanel,
-    }),
+    updateSystemStatus({ showFilePanel: !showFilePanel }),
   );
 };
 

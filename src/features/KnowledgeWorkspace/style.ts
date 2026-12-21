@@ -216,10 +216,8 @@ export const useStyles = createStyles(({ css, token }) => ({
     }
   `,
   sidebar: css`
-    width: clamp(240px, 22vw, 340px);
-    flex: none;
-    border-inline-end: 1px solid ${token.colorBorderSecondary};
-    background: ${token.colorFillQuaternary};
+    height: 100%;
+    min-height: 0;
     overflow: auto;
   `,
   title: css`

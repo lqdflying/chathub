@@ -15,9 +15,12 @@ import {
   chatGroups,
   chatGroupsAgents,
   chunks,
+  embeddings,
   fileChunks,
   files,
+  knowledgePageChunks,
   knowledgePages,
+  knowledgeRevisions,
   messagePlugins,
   messages,
   sessions,
@@ -32,7 +35,7 @@ import {
   previewKnowledge,
 } from '../conversationTools';
 import { indexPage } from './indexing';
-import { getPage, pageDetail, references, writePage } from './pages';
+import { emptyTrash, getPage, pageDetail, references, writePage } from './pages';
 import { loadKnowledgeReferences } from './references';
 import { messageScope, retrieveKnowledge, scopeFiles, searchKnowledge } from './search';
 
@@ -155,6 +158,66 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
       await db.update(topics).set({ metadata: { knowledge } }).where(eq(topics.id, topic.id));
       expect(await messageScope(db, userId, user.id, agentId)).toEqual(knowledge);
     }
+  });
+
+  it('empties only confirmed trash revisions and removes their index without deleting uploads', async () => {
+    const [file] = await db
+      .insert(files)
+      .values({
+        fileType: 'image/png',
+        name: 'diagram.png',
+        size: 10,
+        url: 'private/diagram.png',
+        userId,
+      })
+      .returning();
+    const input = { ...initial, markdown: attachmentMarkdown(file), title: 'Diagram' };
+    const page = await db.transaction((tx) => writePage(tx, userId, input));
+    await indexPage(db, page);
+    const indexed = await db
+      .select({ id: knowledgePageChunks.chunkId })
+      .from(knowledgePageChunks)
+      .innerJoin(embeddings, eq(embeddings.chunkId, knowledgePageChunks.chunkId))
+      .where(eq(knowledgePageChunks.pageId, page.id));
+    expect(indexed.length).toBeGreaterThan(0);
+    const ids = indexed.map(({ id }) => id);
+    const trash = { ...input, deleted: true };
+    const target = await db.transaction((tx) =>
+      writePage(tx, userId, { ...trash, id: page.id, revision: page.revision }),
+    );
+    const library = await db.transaction((tx) =>
+      writePage(tx, userId, { ...trash, notebook: 'library' }),
+    );
+    const active = await db.transaction((tx) => writePage(tx, userId, input));
+    const restored = await db.transaction((tx) => writePage(tx, userId, trash));
+    const changed = await db.transaction((tx) => writePage(tx, userId, trash));
+    const foreign = await db.transaction((tx) =>
+      writePage(tx, other, { ...initial, deleted: true, notebook: 'library' }),
+    );
+    const confirmed = [target, library, active, restored, changed, foreign].map(
+      ({ id, revision }) => ({ id, revision }),
+    );
+    const later = await db.transaction((tx) => writePage(tx, userId, trash));
+    await db.transaction((tx) =>
+      writePage(tx, userId, { ...input, id: restored.id, revision: restored.revision }),
+    );
+    await db.transaction((tx) =>
+      writePage(tx, userId, { ...trash, id: changed.id, revision: changed.revision }),
+    );
+    const empty = () => db.transaction((tx) => emptyTrash(tx, userId, confirmed));
+    expect((await empty()).map(({ id }) => id).sort()).toEqual([page.id, library.id].sort());
+    expect(await empty()).toEqual([]);
+    await expect(getPage(db, userId, page.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(
+      await db.select().from(knowledgeRevisions).where(eq(knowledgeRevisions.pageId, page.id)),
+    ).toEqual([]);
+    expect(await db.select().from(chunks).where(inArray(chunks.id, ids))).toEqual([]);
+    expect(await db.select().from(embeddings).where(inArray(embeddings.chunkId, ids))).toEqual([]);
+    expect((await pageDetail(db, userId, restored.id)).files).toMatchObject([{ id: file.id }]);
+    expect((await getPage(db, userId, restored.id)).deleted).toBe(false);
+    expect((await getPage(db, userId, changed.id)).deleted).toBe(true);
+    expect((await getPage(db, userId, later.id)).deleted).toBe(true);
+    expect((await getPage(db, other, foreign.id)).deleted).toBe(true);
   });
 
   it('rejects stale saves, foreign objects and cycles, and keeps links and history', async () => {

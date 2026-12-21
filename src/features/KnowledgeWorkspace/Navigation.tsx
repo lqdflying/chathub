@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Empty, Input, Spin, Tree, Typography } from 'antd';
+import { Button, Empty, Input, Modal, Spin, Tree, Typography } from 'antd';
 import type { DataNode } from 'antd/es/tree';
 import { BookOpen, FileText, FolderOpen, Import, Plus, Trash2 } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
@@ -9,6 +9,8 @@ import { useTranslation } from 'react-i18next';
 import { useSWRConfig } from 'swr';
 
 import { message } from '@/components/AntdStaticMethods';
+import { useUserStore } from '@/store/user';
+import { authSelectors } from '@/store/user/selectors';
 import { LibraryId, attachmentRoot, notebookRoot, pageRoot } from '@/tools/knowledge/model';
 
 import CopyReference from './CopyReference';
@@ -24,12 +26,18 @@ export default function Navigation({ onSelect }: { onSelect?: () => void }) {
   const router = useRouter();
   const { mutate: revalidate } = useSWRConfig();
   const pathname = usePathname();
+  const currentPath = useRef(pathname);
+  currentPath.current = pathname;
   const { styles } = useStyles();
   const { t } = useTranslation('file', { keyPrefix: 'workspace' });
   const [hits, setHits] = useState<Hits>();
   const [query, setQuery] = useState('');
   const [offset, setOffset] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [confirmation, setConfirmation] = useState<{
+    account: string;
+    pages: { id: string; revision: number }[];
+  }>();
   const picker = useRef<HTMLInputElement>(null);
   const [destination, setDestination] = useState(LibraryId);
   const navigate = (url: string) => {
@@ -64,7 +72,38 @@ export default function Navigation({ onSelect }: { onSelect?: () => void }) {
       await mutate();
       navigate(pageRoot + page.id);
     });
-  if (!data) return error ? <Empty description={t('failed')} /> : <Spin />;
+  const emptyTrash = () =>
+    run(async () => {
+      if (!confirmation || confirmation.account !== account) return;
+      const removed = await api.emptyTrash.mutate(confirmation.pages);
+      setConfirmation(undefined);
+      if (authSelectors.currentUserScope(useUserStore.getState()) !== account) return;
+      const ids = new Set(removed.map(({ id }) => id));
+      if (removed.some(({ id }) => currentPath.current === pageRoot + id)) {
+        router.replace('/knowledge');
+        onSelect?.();
+      }
+      await Promise.all([
+        mutate(),
+        revalidate(
+          (key) =>
+            Array.isArray(key) &&
+            key[1] === account &&
+            (key[0] === 'notebook-page' || key[0] === 'notebook-chunk') &&
+            ids.has(key[2]),
+          undefined,
+          { revalidate: false },
+        ),
+        revalidate(
+          (key) =>
+            Array.isArray(key) &&
+            key[0] === 'notebook-page' &&
+            key[1] === account &&
+            !ids.has(key[2]),
+        ),
+      ]);
+    });
+  if (!account || !data) return error ? <Empty description={t('failed')} /> : <Spin />;
   const children = new Map<string, DataNode[]>();
   const append = (key: string, node: DataNode) => {
     const list = children.get(key) ?? [];
@@ -122,12 +161,39 @@ export default function Navigation({ onSelect }: { onSelect?: () => void }) {
     title: (
       <div className={styles.row}>
         <Trash2 size={15} />
-        {t('trash')}
+        <span>{t('trash')}</span>
+        <Button
+          danger
+          disabled={busy || !children.get('trash')?.length}
+          onClick={(event) => {
+            event.stopPropagation();
+            const pages = data.pages
+              .filter((p) => p.deleted)
+              .map(({ id, revision }) => ({ id, revision }));
+            setConfirmation({ account, pages });
+          }}
+          size="small"
+          type="text"
+        >
+          {t('emptyTrash')}
+        </Button>
       </div>
     ),
   });
   return (
     <div className={styles.nav}>
+      <Modal
+        cancelButtonProps={{ disabled: busy }}
+        confirmLoading={busy}
+        okButtonProps={{ danger: true }}
+        okText={t('emptyTrash')}
+        onCancel={() => !busy && setConfirmation(undefined)}
+        onOk={emptyTrash}
+        open={confirmation?.account === account}
+        title={t('emptyTrash')}
+      >
+        {t('emptyTrashHint', { count: confirmation?.pages.length ?? 0 })}
+      </Modal>
       <Typography.Text strong>{t('notebooks')}</Typography.Text>
       <Input.Search
         allowClear

@@ -14,6 +14,7 @@ import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { reindexPages } from '@/server/services/knowledge/indexing';
 import {
+  emptyTrash,
   getPage,
   listNotebooks,
   missing,
@@ -77,6 +78,11 @@ export const notebookRouter = router({
         ?.slice(0, 90) ?? null
     );
   }),
+  emptyTrash: procedure
+    .input(z.array(id.extend({ revision: z.number().int().positive() })).min(1))
+    .mutation(({ ctx, input }) =>
+      ctx.serverDB.transaction((tx) => emptyTrash(tx, ctx.userId, input)),
+    ),
   estimateReferences: procedure
     .input(z.object({ notebooks: knowledgeScope.shape.notebooks, refs: referenceList }))
     .query(({ ctx, input }) =>

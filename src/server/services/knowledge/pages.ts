@@ -8,7 +8,9 @@ import remarkGfm from 'remark-gfm';
 import {
   agents,
   knowledgePageFiles as attachments,
+  chunks,
   files,
+  knowledgePageChunks,
   knowledgePageLinks as links,
   knowledgePages as pages,
   knowledgeRevisions as revisions,
@@ -111,12 +113,39 @@ export const enqueuePageIndex = async (
   `);
 };
 
-// Serialize hierarchy changes so concurrent moves cannot both pass the cycle check.
+// Serialize moves, restores and permanent deletion for the same account.
+const lockPages = (tx: Transaction, userId: string) =>
+  tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'knowledge:' + userId}, 0))`);
+
+export async function emptyTrash(
+  tx: Transaction,
+  userId: string,
+  confirmed: { id: string; revision: number }[],
+) {
+  await lockPages(tx, userId);
+  const eligible = and(
+    eq(pages.userId, userId),
+    eq(pages.deleted, true),
+    sql`
+      (${pages.id}, ${pages.revision}) IN (
+        SELECT id, revision FROM jsonb_to_recordset(${JSON.stringify(confirmed)}::jsonb)
+        AS confirmed(id text, revision integer)
+      )
+    `,
+  );
+  // Page deletion cascades to the mapping, but the chunks own the embeddings.
+  const indexed = tx
+    .select({ id: knowledgePageChunks.chunkId })
+    .from(knowledgePageChunks)
+    .innerJoin(pages, eq(pages.id, knowledgePageChunks.pageId))
+    .where(eligible);
+  await tx.delete(chunks).where(and(eq(chunks.userId, userId), inArray(chunks.id, indexed)));
+  return tx.delete(pages).where(eligible).returning({ id: pages.id });
+}
+
 export async function writePage(tx: Transaction, userId: string, raw: PageInput) {
   const input = pageInput.parse(raw);
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtextextended(${'knowledge:' + userId}, 0))`,
-  );
+  await lockPages(tx, userId);
   const previous = input.id ? await getPage(tx, userId, input.id) : undefined;
   if (previous && previous.revision !== input.revision) throw stale();
   const id = previous?.id ?? randomUUID();

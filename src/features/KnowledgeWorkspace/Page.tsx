@@ -17,7 +17,7 @@ import {
 } from 'antd';
 import { Download, Ellipsis, FileText, Paperclip, Plus } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 
@@ -36,19 +36,21 @@ import {
 import { useCopyActions } from './CopyReference';
 import Editor from './Editor';
 import FormatBar from './FormatBar';
-import { notebookBlocks } from './reading';
 import { type Catalog, type Detail, api } from './catalog';
 import { pageDraft } from './drafts';
 import { exportPage, uploadAttachment } from './files';
+import { notebookBlocks } from './reading';
 import { useStyles } from './style';
 
 export default function Page({
   catalog,
   detail,
+  panelToggle,
   refresh,
 }: {
   catalog: Catalog;
   detail: Detail;
+  panelToggle?: ReactNode;
   refresh: () => Promise<void>;
 }) {
   const { page, history, backlinks, files } = detail;
@@ -224,6 +226,7 @@ export default function Page({
   return (
     <>
       <div className={styles.toolbar}>
+        {panelToggle}
         <Breadcrumb
           items={[
             {
