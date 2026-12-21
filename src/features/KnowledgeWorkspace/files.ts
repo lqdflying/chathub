@@ -2,8 +2,10 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
 import { useFileStore } from '@/store/file';
 import { attachmentRoot } from '@/tools/knowledge/model';
+import { nameImageUpload } from '@/utils/client/imageUploadName';
 
-export async function uploadAttachment(file: File) {
+export async function uploadAttachment(source: File) {
+  const file = nameImageUpload(source);
   const upload = await useFileStore.getState().uploadWithProgress({ file });
   if (!upload) throw new Error('Upload interrupted');
   return { fileType: file.type, id: upload.id, name: file.name };

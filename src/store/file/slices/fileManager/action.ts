@@ -16,6 +16,7 @@ import {
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
 import { FileListItem, QueryFileListParams } from '@/types/files';
+import { nameImageUpload } from '@/utils/client/imageUploadName';
 import { unzipFile } from '@/utils/unzipFile';
 
 import { FileStore } from '../../store';
@@ -315,7 +316,7 @@ export const createFileManageSlice: StateCreator<
       const token = Symbol(id);
       activeDockUploadOperations.set(id, token);
 
-      return { file, id, token };
+      return { file: nameImageUpload(file), id, token };
     });
 
     // 2. Add all files to dock

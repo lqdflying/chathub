@@ -309,7 +309,10 @@ shows a mobile-only item that calls `navigator.clipboard.read()` from the tap
 (`readClipboardImages.ts`). That call must stay the first statement so it runs
 inside the user gesture. WebKit exposes only `image/png` and `image/svg+xml`
 through this API, so a JPEG or HEIC photo reads as an empty clipboard. Each
-file gets a unique name because the chat upload list keys entries by file name.
+clipboard image gets a random name. `nameImageUpload` also replaces generic
+browser names such as `image.png` before the chat preview and upload queue
+use the filename as a temporary ID. The Knowledge editor uses the same name
+for the upload and Markdown label. Explicit filenames and file bytes stay intact.
 The desktop Lexical composer is a rich `contenteditable`, for which WebKit's
 paste types include images, so it has no menu item.
 

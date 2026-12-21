@@ -10,6 +10,7 @@ import { useUserStore } from '@/store/user';
 
 import { useFileStore as useStore } from '../../store';
 
+vi.mock('@/utils/client/imageDimensions', () => ({ getImageDimensions: vi.fn() }));
 vi.mock('zustand/traditional', async (importOriginal) => await importOriginal());
 vi.mock('@/const/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/const/auth')>()),
@@ -191,6 +192,41 @@ describe('useFileStore:chat', () => {
     });
   });
 
+  it('keeps two image.png uploads distinct from preview through registration', async () => {
+    const screenshots = ['first', 'second'].map(
+      (text) => new File([text], 'image.png', { lastModified: 123, type: 'image/png' }),
+    );
+    vi.spyOn(fileService, 'checkFileHash').mockResolvedValue({ isExist: false });
+    const uploaded = vi.spyOn(uploadService, 'uploadFileToS3').mockImplementation(async (file) => ({
+      data: {
+        date: '12345',
+        dirname: 'uploads',
+        filename: file.name,
+        path: 'uploads/' + file.name,
+      },
+      success: true,
+    }));
+    const register = vi.spyOn(fileService, 'createFile').mockImplementation(async ({ name }) => ({
+      id: 'saved-' + name,
+      url: '/files/' + name,
+    }));
+
+    await useStore.getState().uploadChatFiles(screenshots);
+
+    const items = useStore.getState().chatUploadFileList;
+    expect(items).toHaveLength(2);
+    expect(new Set(items.map(({ file }) => file.name)).size).toBe(2);
+    for (const [index, item] of items.entries()) {
+      expect(item.file.name).toMatch(/^image-[a-zA-Z0-9]{12}\.png$/);
+      expect(uploaded).toHaveBeenCalledWith(item.file, expect.anything());
+      expect(register.mock.calls.map(([params]) => params.name)).toContain(item.file.name);
+      expect(item).toMatchObject({ id: 'saved-' + item.file.name, status: 'success' });
+      expect(item.file.type).toBe('image/png');
+      expect(item.file.lastModified).toBe(123);
+      expect(await item.file.arrayBuffer()).toEqual(await screenshots[index].arrayBuffer());
+    }
+  });
+
   describe('topic attachment chunking', () => {
     it('keeps screenshots without parsing them and parses supported spreadsheets', async () => {
       const screenshot = new File(['image'], 'screenshot.png', { type: 'image/png' });
@@ -205,6 +241,10 @@ describe('useFileStore:chat', () => {
       await useStore.getState().uploadChatFiles([screenshot, spreadsheet]);
 
       expect(useStore.getState().uploadWithProgress).toHaveBeenCalledTimes(2);
+      expect(useStore.getState().chatUploadFileList.map(({ file }) => file.name)).toEqual([
+        'screenshot.png',
+        'report.xlsx',
+      ]);
       expect(parseFileContent).toHaveBeenCalledTimes(1);
       expect(parseFileContent).toHaveBeenCalledWith('sheet-file');
       expect(parseFileContent).not.toHaveBeenCalledWith('image-file');

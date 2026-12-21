@@ -16,6 +16,7 @@ import {
 import { useUserStore } from '@/store/user';
 import { FileListItem } from '@/types/files';
 import { UploadFileItem } from '@/types/files/upload';
+import { nameImageUpload } from '@/utils/client/imageUploadName';
 import { sleep } from '@/utils/sleep';
 import { setNamespace } from '@/utils/storeDebug';
 
@@ -139,7 +140,9 @@ export const createFileSlice: StateCreator<
     });
     const { dispatchChatUploadFileList } = get();
     // 0. skip file in blacklist
-    const files = rawFiles.filter((file) => !FILE_UPLOAD_BLACKLIST.includes(file.name));
+    const files = rawFiles
+      .filter((file) => !FILE_UPLOAD_BLACKLIST.includes(file.name))
+      .map(nameImageUpload);
 
     try {
       // 1. add files with base64

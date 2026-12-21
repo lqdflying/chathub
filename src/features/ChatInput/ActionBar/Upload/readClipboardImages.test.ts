@@ -24,7 +24,7 @@ describe('readClipboardImages', () => {
     expect(files).toHaveLength(1);
     expect(files[0]).toBeInstanceOf(File);
     expect(files[0].type).toBe('image/png');
-    expect(files[0].name).toMatch(/^clipboard-\d+-0\.png$/);
+    expect(files[0].name).toMatch(/^image-[a-zA-Z0-9]{12}\.png$/);
     expect(getType).toHaveBeenCalledWith('image/png');
   });
 

@@ -1,16 +1,15 @@
+import { randomImageName } from '@/utils/client/imageUploadName';
+
 export const readClipboardImages = async (): Promise<File[]> => {
   const items = await navigator.clipboard.read();
-  const now = Date.now();
   const files: File[] = [];
 
-  for (const [index, item] of items.entries()) {
+  for (const item of items) {
     const type = item.types.find((type) => type.startsWith('image/'));
     if (!type) continue;
 
     const blob = await item.getType(type);
-    const extension = type.slice('image/'.length).split('+')[0];
-    // the chat upload list keys entries by file name, so each pasted image needs its own
-    files.push(new File([blob], `clipboard-${now}-${index}.${extension}`, { type }));
+    files.push(new File([blob], randomImageName(type), { type }));
   }
 
   return files;
