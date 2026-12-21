@@ -1,9 +1,10 @@
 import { indentWithTab, isolateHistory } from '@codemirror/commands';
 import { foldGutter, foldService, syntaxTree } from '@codemirror/language';
-import { type ChangeSpec, type EditorState, Prec } from '@codemirror/state';
+import { type EditorState, Prec } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 
 import { blockPrefixes } from './blockFormatting';
+import { linkLabelRange, selectionTree } from './markdownSyntax';
 
 export const marks = {
   bold: ['**', '**', 'Mod-b'],
@@ -17,13 +18,25 @@ export const marks = {
 
 export type Mark = keyof typeof marks;
 
-export function inCode(state: EditorState, position: number) {
-  let node = syntaxTree(state).resolveInner(position, -1);
-  for (;;) {
-    if (['FencedCode', 'CodeBlock', 'InlineCode'].includes(node.name)) return true;
-    if (!node.parent) return false;
-    node = node.parent;
-  }
+export function inCode(state: EditorState, from: number, to = from) {
+  const tree = selectionTree(state);
+  // Keep the text literal if the parser hasn't reached the selection yet.
+  if (!tree) return true;
+  let found = false;
+  tree.iterate({
+    enter(node) {
+      if (found) return false;
+      if (node.name === 'InlineCode') {
+        found = node.from < to && from < node.to;
+      } else if (node.name === 'FencedCode' || node.name === 'CodeBlock') {
+        found = from === to || (node.from < to && from < node.to);
+        return false;
+      }
+    },
+    from,
+    to,
+  });
+  return found;
 }
 
 const syntaxMarks: Record<string, Mark> = {
@@ -33,70 +46,116 @@ const syntaxMarks: Record<string, Mark> = {
   StrongEmphasis: 'bold',
 };
 
-interface Wrapper {
-  end: number;
-  from: number;
+type InlineRange = ReturnType<typeof linkLabelRange>;
+
+interface Wrapper extends InlineRange {
   mark: Mark;
-  start: number;
-  to: number;
+}
+
+interface InlineRanges {
+  displayMath: { from: number; to: number }[];
+  html: Map<number, Wrapper>;
+  tree: ReturnType<typeof syntaxTree>;
+}
+
+// CodeMirror parses HTML tags individually and doesn't pair math fences.
+// Reuse the pairs while moving the cursor, and refresh them as the parser advances.
+const rangesByDocument = new WeakMap<EditorState['doc'], InlineRanges>();
+
+export function inlineRanges(state: EditorState): InlineRanges {
+  const tree = selectionTree(state) ?? syntaxTree(state);
+  const cached = rangesByDocument.get(state.doc);
+  if (cached?.tree === tree) return cached;
+  const html = new Map<number, Wrapper>();
+  const opened = { highlight: [] as number[], underline: [] as number[] };
+  const displayMath: InlineRanges['displayMath'] = [];
+  let mathStart: number | undefined;
+  const text = state.doc.toString();
+  for (const match of text.matchAll(/<\/?(?:u|mark)>|\${2,}/g)) {
+    const start = match.index;
+    const token = match[0];
+    const end = start + token.length;
+    if (token.startsWith('$')) {
+      if (text[start - 1] === '\\' || inCode(state, start + 1)) continue;
+      if (mathStart === undefined) mathStart = start;
+      else {
+        displayMath.push({ from: mathStart, to: end });
+        mathStart = undefined;
+      }
+      continue;
+    }
+    // Stay in the Markdown tree. resolveInner enters the embedded HTML parser.
+    const node = tree.resolve(start + 1);
+    if (node.name !== 'HTMLTag' || node.from !== start || node.to !== end) continue;
+    const mark = token.includes('mark') ? 'highlight' : 'underline';
+    if (!token.startsWith('</')) opened[mark].push(start);
+    else {
+      const open = opened[mark].pop();
+      if (open !== undefined) {
+        html.set(open, { end, from: open + marks[mark][0].length, mark, start: open, to: start });
+      }
+    }
+  }
+  if (mathStart !== undefined) displayMath.push({ from: mathStart, to: mathStart + 2 });
+  const ranges = { displayMath, html, tree };
+  rangesByDocument.set(state.doc, ranges);
+  return ranges;
+}
+
+export function inDisplayMath(state: EditorState, from: number, to = from) {
+  return inlineRanges(state).displayMath.some((range) =>
+    from === to ? range.from <= from && from <= range.to : range.from < to && from < range.to,
+  );
 }
 
 // Use the parser's delimiter boundaries: an asterisk inside **bold** isn't italic.
-function wrappers(state: EditorState, includeSelected = false) {
+function wrappers(state: EditorState) {
   const { from, to } = state.selection.main;
   const first = state.doc.lineAt(from);
   const last = state.doc.lineAt(to);
   const result: Wrapper[] = [];
-  const add = (mark: Mark, start: number, left: number, right: number, end: number) => {
-    const inside = left <= from && to <= right;
-    // Redo can restore a selection that includes only part of nested delimiters.
-    const includesBody = start <= from && from <= left && right <= to && to <= end;
-    if (inside || includesBody || (includeSelected && from <= start && to >= end)) {
-      result.push({ end, from: left, mark, start, to: right });
-    }
-  };
-  syntaxTree(state).iterate({
+  const ranges = inlineRanges(state);
+  const touches = (start: number, end: number) =>
+    from === to ? start < from && from < end : start <= to && from <= end;
+  for (const span of ranges.html.values()) {
+    if (touches(span.start, span.end)) result.push(span);
+  }
+  ranges.tree.iterate({
     enter: ({ name, node, from: start, to: end }) => {
       const mark = syntaxMarks[name];
-      if (mark && node.firstChild && node.lastChild) {
-        add(mark, start, node.firstChild.to, node.lastChild.from, end);
-      }
-      if (name === 'HTMLTag') {
-        const tag = state.sliceDoc(start, end);
-        if (tag !== '<u>' && tag !== '<mark>') return;
-        const close = '</' + tag.slice(1);
-        const rest = state.sliceDoc(end, state.doc.lineAt(end).to);
-        const offset = rest.indexOf(close);
-        if (offset >= 0)
-          add(
-            tag === '<u>' ? 'underline' : 'highlight',
-            start,
-            end,
-            end + offset,
-            end + offset + close.length,
-          );
+      if (mark && node.firstChild && node.lastChild && touches(start, end)) {
+        result.push({ end, from: node.firstChild.to, mark, start, to: node.lastChild.from });
       }
     },
-    from: first.from,
-    to: includeSelected ? last.to : first.to,
+    from,
+    to,
   });
-  if (first.number === last.number) {
-    for (const match of first.text.matchAll(/(?<![$\\])\$([^\n$]*)\$(?!\$)/g)) {
-      const start = first.from + match.index;
+  for (let i = first.number; i <= last.number; i++) {
+    const line = state.doc.line(i);
+    for (const match of line.text.matchAll(/(?<![$\\])\$[^\n$]+\$(?!\$)/g)) {
+      const start = line.from + match.index;
       const end = start + match[0].length;
-      if (!inCode(state, start + 1)) add('equation', start, start + 1, end - 1, end);
+      if (
+        start >= to ||
+        from >= end ||
+        inCode(state, start + 1) ||
+        inDisplayMath(state, start, end)
+      )
+        continue;
+      result.push({ end, from: start + 1, mark: 'equation', start, to: end - 1 });
     }
   }
   // Empty pairs and selections outside CodeMirror's parsed range have no nodes.
-  if (!result.length && (from === to || syntaxTree(state).length === 0)) {
+  if (!result.length && (from === to || ranges.tree.length === 0) && !inCode(state, from, to)) {
     for (const mark of Object.keys(marks) as Mark[]) {
       const [left, right] = marks[mark];
+      if (mark === 'equation' && (from === to || inDisplayMath(state, from, to))) continue;
       if (
         from >= left.length &&
         state.sliceDoc(from - left.length, from) === left &&
         state.sliceDoc(to, to + right.length) === right
       ) {
-        add(mark, from - left.length, from, to, to + right.length);
+        result.push({ end: to + right.length, from, mark, start: from - left.length, to });
         break;
       }
     }
@@ -104,45 +163,121 @@ function wrappers(state: EditorState, includeSelected = false) {
   return result;
 }
 
-export const selectedMarks = (state: EditorState) => wrappers(state).map(({ mark }) => mark);
+function active(span: Wrapper, from: number, to: number) {
+  // Redo can restore a selection that includes only part of nested delimiters.
+  return (
+    (span.from <= from && to <= span.to) ||
+    (span.start <= from && from <= span.from && span.to <= to && to <= span.end)
+  );
+}
 
-function removeWrappers(view: EditorView, spans: Wrapper[]) {
-  const changes: ChangeSpec[] = [];
-  for (const { start, from, to, end } of spans) {
-    changes.push({ from: start, to: from }, { from: to, to: end });
-  }
-  if (!changes.length) return;
-  view.dispatch({
-    annotations: isolateHistory.of('full'),
-    changes,
-    scrollIntoView: true,
-    userEvent: 'input.format',
-  });
+export function selectedMarks(state: EditorState) {
+  const { from, to } = state.selection.main;
+  return wrappers(state)
+    .filter((span) => active(span, from, to))
+    .map((span) => span.mark);
+}
+
+function delimiterChanges(spans: Wrapper[]) {
+  return spans.flatMap(({ start, from, to, end }) => [
+    { from: start, to: from },
+    { from: to, to: end },
+  ]);
 }
 
 export function clearFormatting(view: EditorView) {
-  removeWrappers(view, wrappers(view.state, true));
+  const { from, to } = view.state.selection.main;
+  const spans = wrappers(view.state).filter(
+    (span) => active(span, from, to) || (from <= span.start && span.end <= to),
+  );
+  if (spans.length) {
+    view.dispatch({
+      annotations: isolateHistory.of('full'),
+      changes: delimiterChanges(spans),
+      scrollIntoView: true,
+      userEvent: 'input.format',
+    });
+  }
   view.focus();
+}
+
+// Split the mark at nested styles and link labels so delimiters never cross.
+function unmark(state: EditorState, span: Wrapper, spans: Wrapper[]) {
+  const { from, to } = state.selection.main;
+  if (from === to || (from <= span.from && to >= span.to)) return delimiterChanges([span]);
+
+  const nested: InlineRange[] = [...spans];
+  inlineRanges(state).tree.iterate({
+    enter({ name, node }) {
+      if (name === 'Link') nested.push(linkLabelRange(node));
+    },
+    from,
+    to,
+  });
+  const [open, close] = marks[span.mark];
+  const keep = (start: number, end: number) => {
+    const text = state.sliceDoc(start, end);
+    const body = text.trim();
+    return body ? text.replace(body, () => open + body + close) : text;
+  };
+  let left = span.from;
+  let right = span.to;
+  let prefix = '';
+  let suffix = '';
+  for (const inner of nested.sort((a, b) => a.start - b.start)) {
+    if (inner.start < span.from || inner.end > span.to) continue;
+    if (inner.from <= from && from <= inner.to) {
+      prefix += keep(left, inner.start) + state.sliceDoc(inner.start, inner.from);
+      left = inner.from;
+    }
+    if (inner.from <= to && to <= inner.to) {
+      suffix = state.sliceDoc(inner.to, inner.end) + keep(inner.end, right) + suffix;
+      right = inner.to;
+    }
+  }
+  return [
+    { from: span.start, insert: prefix + keep(left, from), to: from },
+    { from: to, insert: keep(to, right) + suffix, to: span.end },
+  ];
+}
+
+function applyMark(state: EditorState, mark: Mark, matching: Wrapper[]) {
+  const { from, to } = state.selection.main;
+  const [left, right] = marks[mark];
+  // Merging a mixed selection must not duplicate delimiters already in the selection.
+  const start = matching.reduce((pos, span) => Math.min(pos, span.start), from);
+  const end = matching.reduce((pos, span) => Math.max(pos, span.end), to);
+  const strip = state.changes(delimiterChanges(matching));
+  const plain = strip.apply(state.doc).sliceString(start, strip.mapPos(end));
+  const text = mark === 'code' ? plain : plain.trim();
+  const lead = plain.indexOf(text);
+  const insert = plain.slice(0, lead) + left + text + right + plain.slice(lead + text.length);
+  return {
+    changes: { from: start, insert, to: end },
+    selection: {
+      anchor: Math.max(strip.mapPos(from), start + lead) + left.length,
+      head: Math.min(strip.mapPos(to), start + lead + text.length) + left.length,
+    },
+  };
 }
 
 export function formatSelection(view: EditorView, mark: Mark) {
   const { state } = view;
-  const active = wrappers(state).find((span) => span.mark === mark);
   const { from, to } = state.selection.main;
-  if (active && from === to && to === active.to && active.from < active.to) {
-    view.dispatch({ scrollIntoView: true, selection: { anchor: active.end } });
-  } else if (active) {
-    removeWrappers(view, [active]);
+  if (from !== to && !state.sliceDoc(from, to).trim()) return true;
+  if (mark === 'equation' && inDisplayMath(state, from, to)) return true;
+  const spans = wrappers(state);
+  const matching = spans.filter((span) => span.mark === mark);
+  const current = matching.find((span) => active(span, from, to));
+  if (inCode(state, from, to) && current?.mark !== 'code') return true;
+
+  if (current && from === to && to === current.to && current.from < current.to) {
+    view.dispatch({ scrollIntoView: true, selection: { anchor: current.end } });
   } else {
-    const [left, right] = marks[mark];
-    const selection = state.sliceDoc(from, to);
-    const text = mark === 'code' ? selection : selection.trim();
-    const start = from + selection.indexOf(text);
     view.dispatch({
+      ...(current ? { changes: unmark(state, current, spans) } : applyMark(state, mark, matching)),
       annotations: isolateHistory.of('full'),
-      changes: { from: start, insert: left + text + right, to: start + text.length },
       scrollIntoView: true,
-      selection: { anchor: start + left.length, head: start + left.length + text.length },
       userEvent: 'input.format',
     });
   }
@@ -179,14 +314,18 @@ export function insertBlock(
   selected = '',
 ) {
   const { state } = view;
+  if (inCode(state, from, to)) return;
   const [before, after = ''] = blocks[command].split('|cursor|');
-  const block = command !== '/link';
+  const block = ['/code', '/math', '/table'].includes(command);
   const lead = block && from > state.doc.lineAt(from).from ? '\n\n' : '';
   const tail = block && to < state.doc.lineAt(to).to ? '\n\n' : '';
+  // Completion replaces the slash token but its trailing space is already in the document.
+  const reuseSpace =
+    before.endsWith(' ') && from < to && !selected && state.sliceDoc(to, to + 1) === ' ';
   const content = before.startsWith('> ') ? selected.replaceAll('\n', '\n> ') : selected;
   view.dispatch({
     annotations: isolateHistory.of('full'),
-    changes: { from, insert: lead + before + content + after + tail, to },
+    changes: { from, insert: lead + before + content + after + tail, to: reuseSpace ? to + 1 : to },
     scrollIntoView: true,
     selection: { anchor: from + lead.length + before.length + content.length },
     userEvent: 'input.complete',

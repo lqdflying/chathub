@@ -49,6 +49,8 @@ import {
   type Mark,
   clearFormatting,
   formatSelection,
+  inCode,
+  inDisplayMath,
   insertBlock,
   marks,
   selectedMarks,
@@ -132,13 +134,19 @@ function shortcut(key: Tool) {
   if (isBlock(key) && key !== 'paragraph') return '/' + key;
 }
 
-export const toolbarState = (view: EditorView) => ({
-  block: currentBlock(view.state),
-  canRedo: redoDepth(view.state) > 0,
-  canUndo: undoDepth(view.state) > 0,
-  pressed: selectedMarks(view.state),
-  view,
-});
+export const toolbarState = (view: EditorView) => {
+  const { state } = view;
+  const { from, to } = state.selection.main;
+  return {
+    block: currentBlock(state),
+    canRedo: redoDepth(state) > 0,
+    canUndo: undoDepth(state) > 0,
+    code: inCode(state, from, to),
+    displayMath: inDisplayMath(state, from, to),
+    pressed: selectedMarks(state),
+    view,
+  };
+};
 
 function navigate(event: KeyboardEvent<HTMLDivElement>) {
   const bar = event.currentTarget;
@@ -183,7 +191,13 @@ const FormatBar = memo(({ bar, onAttach, onLink, state }: FormatBarProps) => {
   if (compact && width >= 280) visible.push('underline');
   if (compact && width >= 330) visible.push('link');
   const hidden = inline.filter((tool) => !visible.includes(tool));
-  const disabled = (key: Tool) => (key === 'undo' && !canUndo) || (key === 'redo' && !canRedo);
+  const disabled = (key: Tool) =>
+    (isBlock(key) && block === null) ||
+    (state.code &&
+      (isInsert(key) || (isMark(key) && !(key === 'code' && pressed.includes('code'))))) ||
+    (key === 'equation' && state.displayMath) ||
+    (key === 'undo' && !canUndo) ||
+    (key === 'redo' && !canRedo);
   const active = (key: Tool) =>
     isBlock(key) ? block === key : isMark(key) ? pressed.includes(key) : undefined;
   const label = (key: Tool) => (isMark(key) || key === 'attach' ? t(key) : t(`tools.${key}`));
@@ -253,7 +267,8 @@ const FormatBar = memo(({ bar, onAttach, onLink, state }: FormatBarProps) => {
     };
   }
 
-  const BlockIcon = icons[block];
+  const BlockIcon = block ? icons[block] : Type;
+  const blockLabel = block ? label(block) : t('tools.blockStyle');
   const separator = <span className="kb-separator" />;
   return (
     <div
@@ -274,13 +289,13 @@ const FormatBar = memo(({ bar, onAttach, onLink, state }: FormatBarProps) => {
       >
         <button
           aria-haspopup="menu"
-          aria-label={t('tools.blockStyle') + ' · ' + label(block)}
+          aria-label={block ? t('tools.blockStyle') + ' · ' + blockLabel : blockLabel}
           className="kb-style"
           title={t('tools.blockStyle')}
           type="button"
         >
           <BlockIcon aria-hidden size={17} />
-          {showName && <span>{label(block)}</span>}
+          {showName && <span>{blockLabel}</span>}
           <ChevronDown aria-hidden size={13} />
         </button>
       </Dropdown>

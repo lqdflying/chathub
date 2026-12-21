@@ -1,28 +1,20 @@
 import { isolateHistory } from '@codemirror/commands';
-import { syntaxTree } from '@codemirror/language';
 import type { EditorView } from '@codemirror/view';
 import { Button, Input, Modal, Space } from 'antd';
 import { type KeyboardEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-function selectedLink(view: EditorView) {
-  const { state } = view;
-  const { from, to } = state.selection.main;
-  let node = syntaxTree(state).resolveInner(from, 1);
-  while (node.parent && node.name !== 'Link') node = node.parent;
-  if (node.name === 'Link' && node.to >= to) {
-    const match = /^\[([^\]]*)]\((https?:\/\/\S+|mailto:\S+)\)$/i.exec(
-      state.sliceDoc(node.from, node.to),
-    );
-    if (match) return { from: node.from, label: match[1], to: node.to, url: match[2] };
-  }
-  return { from, label: state.sliceDoc(from, to), to, url: '' };
+import type { selectedLink } from './markdownSyntax';
+
+interface LinkDialogProps {
+  onClose: () => void;
+  selection: NonNullable<ReturnType<typeof selectedLink>>;
+  view: EditorView;
 }
 
-export default function LinkDialog({ view, onClose }: { onClose: () => void; view: EditorView }) {
+export default function LinkDialog({ view, selection, onClose }: LinkDialogProps) {
   const { t } = useTranslation('file', { keyPrefix: 'workspace.tools' });
   const { t: editor } = useTranslation('editor');
-  const [selection] = useState(() => selectedLink(view));
   const [label, setLabel] = useState(selection.label);
   const [address, setAddress] = useState(selection.url);
   const url = address.trim();
@@ -30,9 +22,9 @@ export default function LinkDialog({ view, onClose }: { onClose: () => void; vie
 
   const apply = (remove = false) => {
     if (!remove && !valid) return;
-    const name = label.trim().replaceAll(/[\n\r[\]]/g, ' ') || url;
+    const name = (label.trim() || url).replaceAll(/[\n\r[\]]/g, ' ');
     const destination = url.replaceAll('(', '%28').replaceAll(')', '%29');
-    const insert = remove ? selection.label : '[' + name + '](' + destination + ')';
+    const insert = remove ? selection.label : `[${name}](${destination}${selection.title})`;
     view.dispatch({
       annotations: isolateHistory.of('full'),
       changes: { from: selection.from, insert, to: selection.to },
@@ -55,7 +47,7 @@ export default function LinkDialog({ view, onClose }: { onClose: () => void; vie
       cancelText={editor('cancel')}
       footer={(_, { CancelBtn, OkBtn }) => (
         <>
-          {selection.url && (
+          {selection.existing && (
             <Button onClick={() => apply(true)} type="text">
               {editor('link.unlink')}
             </Button>
@@ -69,7 +61,7 @@ export default function LinkDialog({ view, onClose }: { onClose: () => void; vie
       onCancel={onClose}
       onOk={() => apply()}
       open
-      title={selection.url ? editor('link.edit') : t('link')}
+      title={selection.existing ? editor('link.edit') : t('link')}
       width={400}
     >
       <Space direction="vertical" style={{ width: '100%' }}>

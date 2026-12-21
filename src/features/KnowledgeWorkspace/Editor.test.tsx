@@ -187,3 +187,75 @@ it('opens link editing from the keyboard and rejects executable URLs', async () 
   fireEvent.keyDown(address, { key: 'Enter' });
   expect(view.state.doc.toString()).toBe('[Project](https://example.org/project)');
 });
+
+it.each([
+  ['[Notes](/knowledge/pages/abc)', '/knowledge/pages/abc', ''],
+  ['[Notes](https://example.org "title")', 'https://example.org', ' "title"'],
+  ['[Notes](<https://example.org>)', 'https://example.org', ''],
+  ['[Notes]()', '', ''],
+])('edits and unlinks the whole Markdown link %s', async (link, destination, title) => {
+  const { view } = openEditor('See ' + link + ' now');
+  const openLink = async () => {
+    act(() => view.dispatch({ selection: { anchor: 7 } }));
+    fireEvent.keyDown(view.contentDOM, { ctrlKey: true, key: 'k' });
+    return screen.findByLabelText('link.placeholder');
+  };
+  const address = await openLink();
+  expect((screen.getByLabelText('linkText') as HTMLInputElement).value).toBe('Notes');
+  expect((address as HTMLInputElement).value).toBe(destination);
+  expect(screen.getByText('link.unlink')).toBeTruthy();
+  fireEvent.change(address, { target: { value: 'https://new.example.org' } });
+  fireEvent.keyDown(address, { key: 'Enter' });
+  expect(view.state.doc.toString()).toBe('See [Notes](https://new.example.org' + title + ') now');
+  fireEvent.keyDown(view.contentDOM, { ctrlKey: true, key: 'z' });
+  expect(view.state.doc.toString()).toBe('See ' + link + ' now');
+  act(() => view.contentDOM.blur());
+  await openLink();
+  fireEvent.click(screen.getByText('link.unlink'));
+  expect(view.state.doc.toString()).toBe('See Notes now');
+});
+
+it('protects display math from the inline equation shortcut in the editor', () => {
+  const source = '$$\nx\n$$\n\ny';
+  const { view } = openEditor(source);
+  const equation = () =>
+    fireEvent.keyDown(view.contentDOM, {
+      code: 'KeyE',
+      ctrlKey: true,
+      key: 'E',
+      keyCode: 69,
+      shiftKey: true,
+    });
+  act(() => view.dispatch({ selection: { anchor: 1 } }));
+  equation();
+  expect(view.state.doc.toString()).toBe(source);
+  act(() => view.dispatch({ selection: { anchor: source.length - 1, head: source.length } }));
+  equation();
+  expect(view.state.doc.toString()).toBe('$$\nx\n$$\n\n$y$');
+});
+
+it('sanitizes the fallback link label while preserving the URL', async () => {
+  const { view } = openEditor('');
+  fireEvent.keyDown(view.contentDOM, { ctrlKey: true, key: 'k' });
+  const address = await screen.findByLabelText('link.placeholder');
+  fireEvent.change(address, { target: { value: 'https://example.org/a]b' } });
+  fireEvent.keyDown(address, { key: 'Enter' });
+  expect(view.state.doc.toString()).toBe('[https://example.org/a b](https://example.org/a]b)');
+});
+
+it('uses the actual destination of a titled or angle-bracket link in Live preview', async () => {
+  openEditor('[First](https://example.org/one "T") and [Second](<https://example.org/two>)');
+  const first = await screen.findByRole('link', { name: 'First' });
+  expect(first.getAttribute('href')).toBe('https://example.org/one');
+  expect(screen.getByRole('link', { name: 'Second' }).getAttribute('href')).toBe(
+    'https://example.org/two',
+  );
+});
+
+it('previews underline and highlight across a soft line break', async () => {
+  const { container } = openEditor('<u>one\ntwo</u>\n\n<mark>red\nblue</mark>');
+  const content = (selector: string) =>
+    Array.from(container.querySelectorAll(selector), (node) => node.textContent).join('');
+  await waitFor(() => expect(content('.kb-underline')).toBe('onetwo'));
+  expect(content('.kb-highlight')).toBe('redblue');
+});

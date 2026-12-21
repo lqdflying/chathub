@@ -86,6 +86,17 @@ while keeping the page in Markdown. The controls share one tab stop with
 The editor reserves [scroll margins](https://codemirror.net/docs/ref/#view.EditorView^scrollMargins)
 for the page header and toolbar so keyboard navigation keeps the cursor visible.
 
+The toolbar and Live preview share [Markdown syntax nodes](https://lezer.codemirror.net/docs/ref/#common.SyntaxNode.getChildren)
+for [link labels, destinations and titles](https://spec.commonmark.org/0.31.2/#links).
+When a jump reaches unparsed text, [CodeMirror parses through the selection](https://codemirror.net/docs/ref/#language.ensureSyntaxTree)
+with a time limit. The toolbar refreshes when background parsing advances.
+Block conversion preserves quote prefixes on [tasks](https://github.github.com/gfm/#task-list-items-extension-)
+and skips code blocks, tables and level 4–6 headings. Inline edits
+[map the selection](https://codemirror.net/docs/ref/#state.ChangeDesc.mapPos)
+through delimiter changes. The editor pairs underline and highlight tags
+across lines and tracks [display math](https://github.com/remarkjs/remark-math/tree/main/packages/remark-math)
+separately from inline equations.
+
 `MarkdownPreview` shares chat's code actions, highlighting preferences and
 table controls between Live preview and Read. Read processes the full page
 so `[TOC]` can resolve headings. Quoted `[!TOGGLE]` blocks render as details.

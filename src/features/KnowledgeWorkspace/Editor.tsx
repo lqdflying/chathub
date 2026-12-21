@@ -21,7 +21,15 @@ import { pageRoot } from '@/tools/knowledge/model';
 import FormatBar, { toolbarState } from './FormatBar';
 import LinkDialog from './LinkDialog';
 import { LiveBlock, type MountPreview, focusChanged } from './LiveBlock';
-import { blocks, formattingKeymap, inCode, insertBlock, liveFormatting } from './formatting';
+import {
+  blocks,
+  formattingKeymap,
+  inCode,
+  inlineRanges,
+  insertBlock,
+  liveFormatting,
+} from './formatting';
+import { readMarkdownLink, selectedLink } from './markdownSyntax';
 
 class TaskBox extends WidgetType {
   constructor(
@@ -115,6 +123,7 @@ function decorate(state: EditorState, mount: MountPreview) {
     hasFocus &&
     state.selection.ranges.some((selection) => selection.from <= to && selection.to >= from);
   const rendered = new Set<number>();
+  const { html } = inlineRanges(state);
   syntaxTree(state).iterate({
     enter: ({ from, to, name, node }) => {
       const editing = editingRange(from, to);
@@ -144,24 +153,14 @@ function decorate(state: EditorState, mount: MountPreview) {
         ranges.push(Decoration.replace({ widget: new TaskBox(checked, from) }).range(from, to));
       }
       if (name === 'HTMLTag') {
-        const tag = state.sliceDoc(from, to);
-        if (tag === '<u>' || tag === '<mark>') {
-          const end = '</' + tag.slice(1);
-          const rest = state.sliceDoc(to, state.doc.lineAt(to).to);
-          const i = rest.indexOf(end);
-          if (i > 0) {
+        const span = html.get(from);
+        if (span && span.from < span.to) {
+          ranges.push(Decoration.mark({ class: 'kb-' + span.mark }).range(span.from, span.to));
+          if (!editingRange(span.start, span.end)) {
             ranges.push(
-              Decoration.mark({ class: tag === '<u>' ? 'kb-underline' : 'kb-highlight' }).range(
-                to,
-                to + i,
-              ),
+              Decoration.replace({}).range(span.start, span.from),
+              Decoration.replace({}).range(span.to, span.end),
             );
-            if (!editingRange(from, to + i + end.length)) {
-              ranges.push(
-                Decoration.replace({}).range(from, to),
-                Decoration.replace({}).range(to + i, to + i + end.length),
-              );
-            }
           }
         }
       }
@@ -174,25 +173,19 @@ function decorate(state: EditorState, mount: MountPreview) {
           ranges.push(line.range(state.doc.line(i).from));
       }
       if (name === 'Link' || name === 'Image') {
-        const match = state.sliceDoc(from, to).match(/^!?\[([^\]]*)]\(([^)]+)\)$/);
-        const ref = match && parseKnowledgeLink(match[2], window.location.origin);
-        if (
-          match &&
-          !ref &&
-          !editing &&
-          name === 'Link' &&
-          /^(?:https?:\/\/|mailto:)/i.test(match[2])
-        ) {
-          const widget = new Reference(match[2], match[1], false);
+        const { label, url } = readMarkdownLink(state, node);
+        const ref = parseKnowledgeLink(url, window.location.origin);
+        if (!ref && !editing && name === 'Link' && /^(?:https?:\/\/|mailto:)/i.test(url)) {
+          const widget = new Reference(url, label, false);
           ranges.push(Decoration.replace({ widget }).range(from, to));
           return false;
         }
-        if (match && ref && (!editing || ref.kind === 'file')) {
+        if (ref && (!editing || ref.kind === 'file')) {
           const isFileCard = ref.kind === 'file' && name === 'Link';
           if (isFileCard) inlineFiles.push(ref.id);
           const widget = isFileCard
-            ? new LiveBlock(mount, match[1], ref.id)
-            : new Reference(referencePath(ref), match[1], name === 'Image' && ref.kind === 'file');
+            ? new LiveBlock(mount, label, ref.id)
+            : new Reference(referencePath(ref), label, name === 'Image' && ref.kind === 'file');
           ranges.push(Decoration.replace({ widget }).range(from, to));
           return false;
         }
@@ -267,9 +260,10 @@ export default function Editor(props: Props) {
   const [portals, setPortals] = useState<ReactPortal[]>([]);
   const [tools, setTools] = useState<ReturnType<typeof toolbarState>>();
   const bar = useRef<HTMLDivElement>(null);
-  const [linkOpen, setLinkOpen] = useState(false);
+  const editor = useRef<EditorView | null>(null);
+  const [link, setLink] = useState<ReturnType<typeof selectedLink>>(null);
   const openLink = useCallback(() => {
-    setLinkOpen(true);
+    if (editor.current) setLink(selectedLink(editor.current.state));
     return true;
   }, []);
   const [preview] = useState(() => {
@@ -288,7 +282,6 @@ export default function Editor(props: Props) {
     });
   });
   const mode = useRef(new Compartment());
-  const editor = useRef<EditorView | null>(null);
   useEffect(() => {
     const initial = current.current;
     const updateTools = (view: EditorView) => {
@@ -355,7 +348,12 @@ export default function Editor(props: Props) {
         autocompletion({ override: [complete] }),
         mode.current.of(initial.live ? [preview, liveFormatting] : []),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged || update.selectionSet) updateTools(update.view);
+          if (
+            update.docChanged ||
+            update.selectionSet ||
+            syntaxTree(update.startState) !== syntaxTree(update.state)
+          )
+            updateTools(update.view);
           const files = update.state.field(preview, false)?.inlineFiles;
           if (files && !isEqual(files, update.startState.field(preview, false)?.inlineFiles)) {
             current.current.onInlineFilesChange?.(files);
@@ -416,12 +414,13 @@ export default function Editor(props: Props) {
   return (
     <>
       {tools && <FormatBar bar={bar} onAttach={props.onAttach} onLink={openLink} state={tools} />}
-      {tools && linkOpen && (
+      {tools && link && (
         <LinkDialog
           onClose={() => {
-            setLinkOpen(false);
+            setLink(null);
             tools.view.focus();
           }}
+          selection={link}
           view={tools.view}
         />
       )}
