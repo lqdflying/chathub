@@ -68,6 +68,29 @@ describe('explicit knowledge references', () => {
       ),
     ).toEqual([]);
   });
+  it('ignores code and comments before deduplicating and limiting real links', () => {
+    const content = [
+      '`example kb-notebook:inline` and ``see `kb-notebook:span` here``',
+      '',
+      '```markdown',
+      '[example](/knowledge/notebooks/fenced)',
+      '```',
+      '',
+      '    kb-notebook:indented',
+      '',
+      '[PDF](/webapi/knowledge/file-123)',
+      '',
+      '<!-- kb-notebook:comment -->',
+      'Text <!-- kb-notebook:hidden --> [Page](' + referencePath(page) + ')',
+      '/knowledge/notebooks/real kb-notebook:another',
+    ].join('\n');
+    expect(parseKnowledgeReferences([{ content, role: 'user' }], origin)).toEqual([
+      page,
+      { id: 'real', kind: 'notebook' },
+      { id: 'another', kind: 'notebook' },
+    ]);
+  });
+
   it('prefers the latest explicit links when the conversation exceeds the reference limit', () => {
     expect(
       parseKnowledgeReferences([

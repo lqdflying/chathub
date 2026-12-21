@@ -16,6 +16,7 @@ import {
   SkillLoaderManifest,
   SkillUpdateApiName,
 } from '@/tools/skills';
+import { safeParseJSON } from '@/utils/safeParseJSON';
 
 import { readSkillToolResult } from './proposal';
 
@@ -49,6 +50,32 @@ const isCurrentRoleRead = (
       tool.identifier === RoleReadIdentifier &&
       tool.apiName === RoleReadApi,
   );
+};
+
+const decisionField = (value: unknown, limit = 128) =>
+  typeof value === 'string' ? value.slice(0, limit) : undefined;
+
+// Only the server knows the page ID assigned to a successful create. Older
+// decisions can still identify their target from the original proposal.
+const knowledgeHistory = (
+  plugin: NonNullable<UIChatMessage['plugin']>,
+  content: string,
+  current: boolean,
+) => {
+  const result = readConversationResult(KnowledgeIdentifier, content);
+  if (!result) return current ? content : '{}';
+  if (!('status' in result) || (result.status !== 'approved' && result.status !== 'rejected'))
+    return JSON.stringify(result);
+
+  const args = safeParseJSON<Record<string, unknown>>(plugin.arguments);
+  return JSON.stringify({
+    apiName: decisionField(plugin.apiName),
+    fileId: decisionField(args?.fileId),
+    notebook: decisionField(args?.notebook),
+    pageId: ('pageId' in result && result.pageId) || decisionField(args?.pageId),
+    status: result.status,
+    title: decisionField(args?.title, 512),
+  });
 };
 
 // Retain decision pairs for later questions without replaying drafts or old instructions.
@@ -108,11 +135,10 @@ export const prepareSkillContext = async (
         ),
       };
     if (original.role === 'tool' && original.plugin?.identifier === KnowledgeIdentifier) {
-      const decision = readConversationResult(KnowledgeIdentifier, original.content);
       message = {
         ...original,
+        content: knowledgeHistory(original.plugin, original.content, index > lastUser),
         plugin: { ...original.plugin, arguments: '{}' },
-        content: decision || index > lastUser ? original.content : '{}',
       };
     }
     if (original.role === 'tool' && original.plugin?.identifier === RoleReadIdentifier) {

@@ -330,13 +330,13 @@ export const decideConversationTool = async (
     const { decision, messageId, proposalHash } = input;
     const row = await getPendingRequest(tx, userId, messageId, proposalHash);
     let result:
-      | { status: 'approved' | 'rejected' | 'skipped' }
+      | { pageId?: string; status: 'approved' | 'rejected' | 'skipped' }
       | { answers: Answer[]; status: 'answered' };
     if (row.identifier === KnowledgeIdentifier) {
       if (decision.action === 'approve') {
         const change = await knowledgePreview(tx, userId, row, proposalHash);
-        await writePage(tx, userId, change.input);
-        result = { status: 'approved' };
+        const page = await writePage(tx, userId, change.input);
+        result = { pageId: page.id, status: 'approved' };
       } else if (decision.action === 'reject') result = { status: 'rejected' };
       else throw conflict();
     } else if (row.identifier === RoleIdentifier && row.apiName === RoleApi) {

@@ -76,6 +76,11 @@ const roleResult = z.union([
   z.object({ status: z.enum(['approved', 'rejected']) }),
   failure,
 ]);
+const knowledgeResult = z.union([
+  pending,
+  z.object({ pageId: text(128).optional(), status: z.enum(['approved', 'rejected']) }),
+  failure,
+]);
 const askResult = z.union([
   pending,
   z.object({ status: z.literal('skipped') }),
@@ -89,7 +94,8 @@ export const readConversationResult = (id: string, content: unknown) => {
     const data = typeof content === 'string' ? JSON.parse(content) : content;
     if (id === TodoIdentifier) return todoResult.parse(data);
     if (id === AskUserIdentifier) return askResult.parse(data);
-    if (id === RoleIdentifier || id === KnowledgeIdentifier) return roleResult.parse(data);
+    if (id === RoleIdentifier) return roleResult.parse(data);
+    if (id === KnowledgeIdentifier) return knowledgeResult.parse(data);
     if (id === RoleReadIdentifier) return roleReadResult.parse(data);
   } catch {
     return undefined;

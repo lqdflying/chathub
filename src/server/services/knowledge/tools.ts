@@ -13,7 +13,7 @@ import {
   messagesFiles,
   knowledgePages as pages,
 } from '@/database/schemas';
-import { parseKnowledgeReference, referencePath } from '@/helpers/knowledgeReference';
+import { parseKnowledgeLink, referencePath } from '@/helpers/knowledgeReference';
 import {
   KnowledgeIdentifier,
   LibraryId,
@@ -112,9 +112,9 @@ export async function readKnowledge(access: Access, api: string, args: unknown) 
     return { hits, nextOffset: hits.length >= 30 ? start + 30 : undefined };
   }
   const { id: raw } = z.object({ id: text }).parse(args);
-  const ref = parseKnowledgeReference(raw, process.env.APP_URL);
+  const ref = parseKnowledgeLink(raw, process.env.APP_URL);
   const id = ref?.id ?? raw;
-  if (ref?.kind === 'notebook' || ids.includes(id)) {
+  if (ref?.kind === 'notebook' || (!ref && ids.includes(id))) {
     const notebook = notebooks.find((n) => n.id === id);
     if (!notebook) throw missing();
     const rows = await db
@@ -136,10 +136,13 @@ export async function readKnowledge(access: Access, api: string, args: unknown) 
     };
   }
   const limit = 12_000;
-  if (fileIds.includes(id)) {
+  const scopedFile = fileIds.includes(id);
+  if (ref?.kind === 'file' && !scopedFile) throw missing();
+  if (scopedFile && (!ref || ref.kind === 'file')) {
     const [result] = await db
       .select({
-        text: sql<string>`substring(coalesce(string_agg(${chunks.text},chr(10) order by ${chunks.index}), '') from ${start + 1} for ${limit + 1})`,
+        // Untyped parameters select PostgreSQL's pattern-and-escape overload.
+        text: sql<string>`substring(coalesce(string_agg(${chunks.text},chr(10) order by ${chunks.index}), '') from ${start + 1}::integer for ${limit + 1}::integer)`,
       })
       .from(chunks)
       .innerJoin(fileChunks, eq(chunks.id, fileChunks.chunkId))

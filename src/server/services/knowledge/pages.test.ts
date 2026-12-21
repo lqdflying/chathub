@@ -14,6 +14,8 @@ import {
   agentsToSessions,
   chatGroups,
   chatGroupsAgents,
+  chunks,
+  fileChunks,
   files,
   knowledgePages,
   messagePlugins,
@@ -308,6 +310,56 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
     ).toContain('Unavailable');
   });
 
+  it('reads extracted text from scoped attachment URLs and refuses other files', async () => {
+    const [parent] = await db
+      .insert(messages)
+      .values({ role: 'assistant', userId, topicId, sessionId, content: '' })
+      .returning();
+    const file = {
+      name: 'source.pdf',
+      fileType: 'application/pdf',
+      size: 12,
+      url: 'private/source.pdf',
+    };
+    const [owned, foreign, outside] = await db
+      .insert(files)
+      .values([
+        { ...file, userId },
+        { ...file, userId: other },
+        { ...file, userId },
+      ])
+      .returning();
+    await db.transaction((tx) =>
+      writePage(tx, userId, { ...initial, markdown: attachmentMarkdown(owned) }),
+    );
+    const [chunk] = await db
+      .insert(chunks)
+      .values({ userId, text: 'extracted source text', index: 0 })
+      .returning();
+    await db.insert(fileChunks).values({ userId, chunkId: chunk.id, fileId: owned.id });
+    const read = (id: string, offset = 0) =>
+      prepareConversationTool(db, userId, {
+        apiName: 'kb_read',
+        args: { id, offset },
+        identifier: KnowledgeIdentifier,
+        parentId: parent.id,
+      });
+    const path = '/webapi/knowledge/' + owned.id;
+    for (const link of [owned.id, path, (process.env.APP_URL ?? '') + path]) {
+      expect(await read(link)).toMatchObject({
+        data: { id: owned.id, text: 'extracted source text' },
+      });
+    }
+    expect(await read(path, 10)).toMatchObject({ data: { id: owned.id, text: 'source text' } });
+    for (const link of [
+      '/webapi/knowledge/' + foreign.id,
+      '/webapi/knowledge/' + outside.id,
+      'https://elsewhere.example' + path,
+    ]) {
+      expect(await read(link)).toHaveProperty('error');
+    }
+  });
+
   it('requires assistant opt-in and a fresh user approval even with automatic retrieval disabled', async () => {
     const [parent] = await db
       .insert(messages)
@@ -361,12 +413,12 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
     );
     expect(await searchKnowledge(db, userId, [agentId], 'approved text')).toEqual([]);
     await expect(decideConversationTool(db, other, decision)).rejects.toThrow();
-    expect(await decideConversationTool(db, userId, decision)).toMatchObject({
-      status: 'approved',
-    });
+    const approval = await decideConversationTool(db, userId, decision);
+    expect(approval).toMatchObject({ status: 'approved' });
     await expect(decideConversationTool(db, userId, decision)).rejects.toThrow();
     const [created] = await searchKnowledge(db, userId, [agentId], 'approved text');
     expect(created.title).toBe('Draft');
+    expect(approval).toMatchObject({ pageId: created.id });
     const read = { ...input, apiName: 'kb_read', args: { id: created.id } };
     expect(await prepareConversationTool(db, userId, read)).toMatchObject({
       data: { markdown: 'approved text' },

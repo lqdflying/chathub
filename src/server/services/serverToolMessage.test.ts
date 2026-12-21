@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCompactionFingerprint } from '@/helpers/contextCompaction';
 import { createStoredCompactionFingerprint } from '@/server/services/compactionFingerprint';
 import { DalleManifest } from '@/tools/dalle';
+import { KnowledgeIdentifier } from '@/tools/knowledge/model';
 import { SandboxIdentifier } from '@/tools/sandbox/const';
 import { TopicHistoryIdentifier } from '@/tools/topicHistory';
 import { WebBrowsingManifest } from '@/tools/web-browsing';
@@ -33,6 +34,17 @@ describe('sanitizeServerToolMessageForClient', () => {
   });
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it('preserves the Knowledge approval page ID across reload without extra result fields', () => {
+    const decision = toolMessage({
+      content: JSON.stringify({ markdown: 'private draft', pageId: 'saved-page', status: 'approved' }),
+      plugin: { apiName: 'kb_create', arguments: '{}', identifier: KnowledgeIdentifier, type: 'builtin' },
+    });
+    expect(JSON.parse(sanitizeServerToolMessageForClient(decision).content)).toEqual({
+      pageId: 'saved-page',
+      status: 'approved',
+    });
   });
 
   it('binds predictable hidden results to the server key and message ID', () => {

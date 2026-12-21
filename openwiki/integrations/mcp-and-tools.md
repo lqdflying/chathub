@@ -69,7 +69,10 @@ of the implicit conversation tool IDs. Both producers use the conversation tool
 service and verify the saved speaker's plugin selection. The service scopes
 reads to the topic and prepares write proposals. The decision transaction
 rechecks the speaker, scope, revision and proposal hash before applying a
-change. Pending changes survive reload. The model cannot approve proposals.
+change. A successful write records the saved page ID in its approval result.
+The outgoing history keeps the operation and bounded target fields for both
+decisions. It hides Markdown and append bodies. Pending changes survive reload.
+The model cannot approve proposals.
 
 ### Checklists, questions and role changes
 

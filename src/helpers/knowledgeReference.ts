@@ -1,3 +1,6 @@
+import { remark } from 'remark';
+import remarkGfm from 'remark-gfm';
+
 import { attachmentRoot, notebookRoot, pageRoot } from '@/tools/knowledge/model';
 
 import { MAX_TOPIC_REFERENCES, type TopicReferenceMessage } from './topicReference';
@@ -57,6 +60,26 @@ export function* knowledgeLinks(text: string, origin?: string) {
   }
 }
 
+const markdown = remark().use(remarkGfm);
+type MarkdownNodes = ReturnType<typeof markdown.parse>['children'];
+
+// Only prose and link destinations can request notebook context. Code and HTML
+// nodes (including comments) are examples, even when they contain a valid ID.
+function* markdownReferences(nodes: MarkdownNodes, origin?: string): Generator<KnowledgeReference> {
+  for (const node of nodes) {
+    if (node.type === 'text') {
+      for (const { ref } of knowledgeLinks(node.value, origin)) {
+        if (chatReference(ref)) yield ref;
+      }
+    } else if (node.type === 'link' || node.type === 'image') {
+      const ref = parseKnowledgeReference(node.url, origin);
+      if (ref) yield ref;
+    } else if ('children' in node) {
+      yield* markdownReferences(node.children, origin);
+    }
+  }
+}
+
 export function parseKnowledgeReferences(messages: TopicReferenceMessage[], origin?: string) {
   const result: KnowledgeReference[] = [];
   const seen = new Set<string>();
@@ -65,8 +88,9 @@ export function parseKnowledgeReferences(messages: TopicReferenceMessage[], orig
     const { role, content } = messages[i];
     if (role !== 'user' || typeof content !== 'string') continue;
     const text = content.split('<knowledge_base_qa_info>')[0];
-    for (const { ref } of knowledgeLinks(text, origin)) {
-      if (!chatReference(ref) || seen.has(referenceId(ref))) continue;
+    if (!/kb(?:-notebook)?:|\/knowledge\//.test(text)) continue;
+    for (const ref of markdownReferences(markdown.parse(text).children, origin)) {
+      if (seen.has(referenceId(ref))) continue;
       result.push(ref);
       seen.add(referenceId(ref));
       if (result.length === MAX_TOPIC_REFERENCES) return result;
