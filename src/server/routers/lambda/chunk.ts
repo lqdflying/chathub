@@ -4,7 +4,6 @@ import {
   SemanticSearchSchema,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
-import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { AsyncTaskModel } from '@/database/models/asyncTask';
@@ -12,7 +11,6 @@ import { ChunkModel } from '@/database/models/chunk';
 import { EmbeddingModel } from '@/database/models/embedding';
 import { FileModel } from '@/database/models/file';
 import { MessageModel } from '@/database/models/message';
-import { files, knowledgeBaseFiles, knowledgeBases } from '@/database/schemas';
 import {
   createKnowledgeDiagnosticId,
   describeKnowledgeDebugError,
@@ -26,6 +24,7 @@ import {
 import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { keyVaults, serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { ChunkService } from '@/server/services/chunk';
+import { messageScope, retrieveKnowledge } from '@/server/services/knowledge/search';
 import {
   RagEmbeddingService,
   RagProviderNotConfiguredError,
@@ -202,9 +201,24 @@ export const chunkRouter = router({
         { diagnosticId, operation: 'chat_retrieval', runtime: 'lambda', transport: 'trpc' },
         async () => {
           const startedAt = Date.now();
+          const selection = await messageScope(ctx.serverDB, ctx.userId, input.messageId);
+          if (!selection.automatic || !selection.notebooks.length) {
+            const empty = await ctx.chunkModel.semanticSearchForChatWithStats({
+              embedding: [],
+              fileIds: [],
+              query: '',
+            });
+            return {
+              chunks: empty.chunks,
+              retrieval: empty.stats,
+              queryId: undefined,
+              diagnosticId: undefined,
+              scope: { directFileCount: 0, expandedFileCount: 0, knowledgeBaseCount: 0 },
+            };
+          }
           logKnowledgeDebugSafe('retrieval_started', {
-            directFileCount: input.fileIds?.length ?? 0,
-            knowledgeBaseCount: input.knowledgeIds?.length ?? 0,
+            directFileCount: 0,
+            knowledgeBaseCount: selection.notebooks.length,
             phase: 'retrieval',
             queryCharacters: input.rewriteQuery.length,
             queryRewritten: input.rewriteQuery !== input.userQuery,
@@ -265,57 +279,29 @@ export const chunkRouter = router({
               phase: 'query_embedding',
             });
 
-            let finalFileIds = input.fileIds ?? [];
-
-            if (input.knowledgeIds && input.knowledgeIds.length > 0) {
-              const knowledgeFiles = await ctx.serverDB
-                .select({ fileId: knowledgeBaseFiles.fileId })
-                .from(knowledgeBaseFiles)
-                .innerJoin(
-                  knowledgeBases,
-                  and(
-                    eq(knowledgeBases.id, knowledgeBaseFiles.knowledgeBaseId),
-                    eq(knowledgeBases.userId, ctx.userId),
-                  ),
-                )
-                .innerJoin(
-                  files,
-                  and(eq(files.id, knowledgeBaseFiles.fileId), eq(files.userId, ctx.userId)),
-                )
-                .where(
-                  and(
-                    inArray(knowledgeBaseFiles.knowledgeBaseId, input.knowledgeIds),
-                    eq(knowledgeBaseFiles.userId, ctx.userId),
-                  ),
-                );
-
-              finalFileIds = Array.from(
-                new Set(knowledgeFiles.map((f) => f.fileId).concat(finalFileIds)),
-              );
-            }
-
+            const {
+              chunks,
+              stats,
+              fileIds: finalFileIds,
+            } = await retrieveKnowledge(
+              ctx.serverDB,
+              ctx.userId,
+              selection,
+              embedding,
+              resolved.fingerprint,
+              input.rewriteQuery,
+            );
             logKnowledgeDebugSafe('scope_expansion_settled', {
-              directFileCount: input.fileIds?.length ?? 0,
+              directFileCount: 0,
               expandedFileCount: finalFileIds.length,
-              knowledgeBaseCount: input.knowledgeIds?.length ?? 0,
+              knowledgeBaseCount: selection.notebooks.length,
               outcome: 'completed',
               phase: 'scope_expansion',
             });
             logKnowledgeDebugVerbose('scope_expansion_settled', {
-              directFileIds: input.fileIds,
               expandedFileIds: finalFileIds,
-              knowledgeBaseIds: input.knowledgeIds,
+              knowledgeBaseIds: selection.notebooks,
             });
-
-            const { chunks, stats } = await ctx.chunkModel.semanticSearchForChatWithStats({
-              embedding,
-              fileIds: finalFileIds,
-              fingerprint: resolved.fingerprint,
-              query: input.rewriteQuery,
-            });
-
-            // TODO: need to rerank the chunks
-
             logKnowledgeDebugSafe('vector_search_settled', {
               ...stats,
               outcome: 'completed',
@@ -334,9 +320,9 @@ export const chunkRouter = router({
               queryId: ragQueryId,
               retrieval: stats,
               scope: {
-                directFileCount: input.fileIds?.length ?? 0,
+                directFileCount: 0,
                 expandedFileCount: finalFileIds.length,
-                knowledgeBaseCount: input.knowledgeIds?.length ?? 0,
+                knowledgeBaseCount: selection.notebooks.length,
               },
             };
           } catch (e) {

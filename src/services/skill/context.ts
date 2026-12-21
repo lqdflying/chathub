@@ -9,6 +9,7 @@ import { MAX_ACTIVE_SKILLS } from '@lobechat/types';
 import { currentToolParent } from '@/store/chat/utils/toolTurn';
 import { RoleIdentifier, RoleReadApi, RoleReadIdentifier } from '@/tools/conversation';
 import { readConversationResult, readRoleDecision } from '@/tools/conversation/schema';
+import { KnowledgeIdentifier } from '@/tools/knowledge/model';
 import {
   SkillCreateApiName,
   SkillLoaderApiName,
@@ -94,14 +95,26 @@ export const prepareSkillContext = async (
     let message = original;
     if (
       original.role === 'assistant' &&
-      original.tools?.some((t) => t.identifier === RoleIdentifier)
+      original.tools?.some(
+        (t) => t.identifier === RoleIdentifier || t.identifier === KnowledgeIdentifier,
+      )
     )
       message = {
         ...original,
         tools: original.tools.map((t) =>
-          t.identifier === RoleIdentifier ? { ...t, arguments: '{}' } : t,
+          t.identifier === RoleIdentifier || t.identifier === KnowledgeIdentifier
+            ? { ...t, arguments: '{}' }
+            : t,
         ),
       };
+    if (original.role === 'tool' && original.plugin?.identifier === KnowledgeIdentifier) {
+      const decision = readConversationResult(KnowledgeIdentifier, original.content);
+      message = {
+        ...original,
+        plugin: { ...original.plugin, arguments: '{}' },
+        content: decision || index > lastUser ? original.content : '{}',
+      };
+    }
     if (original.role === 'tool' && original.plugin?.identifier === RoleReadIdentifier) {
       const result = readConversationResult(RoleReadIdentifier, original.content);
       message = { ...original, content: JSON.stringify(result ?? { status: 'unavailable' }) };

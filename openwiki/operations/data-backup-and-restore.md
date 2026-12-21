@@ -126,7 +126,8 @@ and is deliberately removed rather than guessed.
 - Known source migration hashes at or before the target are accepted.
 - Newer and unknown hashes are rejected before mutation.
 - Vault plaintext is never added to a backup or error response.
-- Auth, OAuth, RBAC, API keys, files, binary objects, RAG data, and derived
+- Auth, OAuth, RBAC, API keys, files, notebook pages and revisions, page links,
+  binary objects, RAG data, and derived
   caches are outside this contract.
 - `conversation_generation_*` tables and Graphile’s `graphile_worker` schema
   are also excluded from JSON backup. Restored chats do not resume in-flight

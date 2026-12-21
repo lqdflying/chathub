@@ -19,6 +19,7 @@ import { LobeChatPluginManifest, PluginErrorType } from '@lobehub/chat-plugin-sd
 import isEqual from 'fast-deep-equal';
 import { t } from 'i18next';
 import { nanoid } from 'nanoid';
+import { mutate } from 'swr';
 import { StateCreator } from 'zustand/vanilla';
 
 import { message as notify } from '@/components/AntdStaticMethods';
@@ -50,6 +51,8 @@ import { pluginSelectors } from '@/store/tool/selectors';
 import { useUserStore } from '@/store/user';
 import { AskUserIdentifier, RoleIdentifier, isConversationTool } from '@/tools/conversation';
 import type { DecisionInput } from '@/tools/conversation/schema';
+import { selectionKey } from '@/store/knowledgeBase/selection';
+import { KnowledgeIdentifier } from '@/tools/knowledge/model';
 import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
 import { SkillLoaderManifest } from '@/tools/skills';
 import { TopicHistoryIdentifier } from '@/tools/topicHistory';
@@ -463,6 +466,10 @@ const settleToolInput = async (
     value: { content: JSON.stringify(decision) },
   });
   if (decision.status === 'approved') {
+    if (identifier === KnowledgeIdentifier) {
+      // The approved change may have created the first page in an empty notebook.
+      void mutate(['notebook-selection', selectionKey(snapshot.scope, sessionId, topicId)]);
+    }
     if (identifier === SkillLoaderManifest.identifier) void getSkillStoreState().refreshSkills();
     if (identifier === RoleIdentifier) {
       const refreshed = await Promise.allSettled([
@@ -541,7 +548,10 @@ export const decideConversationTool = (get: () => ChatStore, input: DecisionInpu
     get,
     input.messageId,
     input.decision.action === 'approve' || input.decision.action === 'reject'
-      ? RoleIdentifier
+      ? resolvePluginMessageResource(get(), input.messageId)?.message.plugin?.identifier ===
+        KnowledgeIdentifier
+        ? KnowledgeIdentifier
+        : RoleIdentifier
       : AskUserIdentifier,
     () => conversationToolsService.decide(input),
   );
@@ -661,6 +671,10 @@ export const chatPlugin: StateCreator<
         payload.identifier === SkillLoaderManifest.identifier ||
         isConversationTool(payload.identifier)
       ) {
+        const retainKnowledge =
+          payload.identifier === KnowledgeIdentifier
+            ? beginTopicHistoryRead(store, accountMutationSnapshot, messageResource)
+            : undefined;
         const rows = messageResource ? get().messagesMap[messageResource.mapKey] : [];
         const result =
           payload.identifier === SkillLoaderManifest.identifier
@@ -683,6 +697,7 @@ export const chatPlugin: StateCreator<
         const data = JSON.stringify(result);
         await get().internal_updateMessageContent(id, data, { conversationContext });
         const outcome = 'error' in result ? 'failed' : 'completed';
+        if ('data' in result) retainKnowledge?.(data);
         settledOutcome = outcome;
         return {
           data,

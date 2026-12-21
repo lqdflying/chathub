@@ -52,6 +52,7 @@ and leave it off until the user enables it.
 | Ask User | Hidden | Only the user can submit answers or skip the questions. |
 | Read Assistant Role | Hidden | The assistant can inspect its own saved instructions without approval. |
 | Update Assistant Role | Hidden | The user reviews and approves a change to the current assistant's instructions. |
+| [Knowledge Base](../architecture/knowledge-base-rag.md) | Visible, opt-in | The assistant may access selected notebooks and propose changes for approval. |
 | [Topic History](../architecture/topic-references.md#topic-history-tool) | Visible, opt-in | The user grants access to other conversations and their linked files across the account. |
 
 The `hidden` flag in `src/tools/index.ts` only affects the picker. Decide
@@ -59,6 +60,16 @@ separately when the model can call the tool. Apply the same rules in the
 worker and browser fallback, and enforce ownership and required approvals
 on the server. For example, both paths use ChatHub's server to read Topic
 History and check that the user owns the source topic.
+
+### Knowledge Base tools
+
+`lobe-knowledge-base` groups `kb_list`, `kb_search`, `kb_read`, `kb_create`,
+`kb_update`, `kb_delete` and `kb_attach` in one opt-in manifest. Keep it out
+of the implicit conversation tool IDs. Both producers use the conversation tool
+service and verify the saved speaker's plugin selection. The service scopes
+reads to the topic and prepares write proposals. The decision transaction
+rechecks the speaker, scope, revision and proposal hash before applying a
+change. Pending changes survive reload. The model cannot approve proposals.
 
 ### Checklists, questions and role changes
 

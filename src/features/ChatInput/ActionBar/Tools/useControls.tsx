@@ -12,6 +12,7 @@ import { agentSelectors } from '@/store/agent/selectors';
 import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useToolStore } from '@/store/tool';
 import { builtinToolSelectors, pluginSelectors } from '@/store/tool/selectors';
+import { KnowledgeIdentifier } from '@/tools/knowledge/model';
 import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
 import { TopicHistoryIdentifier } from '@/tools/topicHistory';
 
@@ -26,7 +27,7 @@ export const useControls = ({
 }) => {
   const { t } = useTranslation(['setting', 'plugin']);
   const list = useToolStore(pluginSelectors.installedPluginMetaList, isEqual);
-  const { showDalle } = useServerConfigStore(featureFlagsSelectors);
+  const { showDalle, enableKnowledgeBase } = useServerConfigStore(featureFlagsSelectors);
   const [checked, togglePlugin] = useAgentStore((s) => [
     agentSelectors.currentAgentPlugins(s),
     s.togglePlugin,
@@ -49,26 +50,30 @@ export const useControls = ({
 
   const items: ItemType[] = [
     {
-      children: builtinList.map((item) => ({
-        icon: <Avatar avatar={item.meta.avatar} size={20} style={{ flex: 'none' }} />,
-        key: item.identifier,
-        label: (
-          <ToolItem
-            checked={checked.includes(item.identifier)}
-            id={item.identifier}
-            label={
-              item.identifier === TopicHistoryIdentifier
-                ? t('topicHistory.title', { ns: 'plugin' })
-                : item.meta?.title
-            }
-            onUpdate={async () => {
-              setUpdating(true);
-              await togglePlugin(item.identifier);
-              setUpdating(false);
-            }}
-          />
-        ),
-      })),
+      children: builtinList
+        .filter((item) => item.identifier !== KnowledgeIdentifier || enableKnowledgeBase)
+        .map((item) => ({
+          icon: <Avatar avatar={item.meta.avatar} size={20} style={{ flex: 'none' }} />,
+          key: item.identifier,
+          label: (
+            <ToolItem
+              checked={checked.includes(item.identifier)}
+              id={item.identifier}
+              label={
+                item.identifier === KnowledgeIdentifier
+                  ? t('knowledgeTool.title', { ns: 'plugin' })
+                  : item.identifier === TopicHistoryIdentifier
+                    ? t('topicHistory.title', { ns: 'plugin' })
+                    : item.meta?.title
+              }
+              onUpdate={async () => {
+                setUpdating(true);
+                await togglePlugin(item.identifier);
+                setUpdating(false);
+              }}
+            />
+          ),
+        })),
 
       key: 'builtins',
       label: t('tools.builtins.groupName'),

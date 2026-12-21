@@ -12,6 +12,7 @@ import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { keyVaults, serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { ChunkService } from '@/server/services/chunk';
+import { reindexPages } from '@/server/services/knowledge/indexing';
 import {
   RagEmbeddingService,
   RagKeyVaultsUnreadableError,
@@ -114,7 +115,8 @@ export const ragProviderRouter = router({
       { concurrency: 2 },
     );
 
-    return { count: taskIds.filter(Boolean).length, taskIds: taskIds.filter(Boolean) };
+    const pageCount = await reindexPages(ctx.serverDB, ctx.userId);
+    return { count: pageCount + taskIds.filter(Boolean).length, taskIds: taskIds.filter(Boolean) };
   }),
 
   testConnection: ragProviderProcedure

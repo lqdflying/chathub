@@ -161,6 +161,34 @@ describe('buildConversationChatPayload', () => {
     }
   });
 
+  it('offers the seven knowledge actions as one opt-in tool independent of RAG', async () => {
+    for (const enabled of [true, false])
+      for (const ragQuery of ['question', undefined]) {
+        const { payload } = await buildConversationChatPayload({
+          config: {
+            ...baseConfig,
+            plugins: enabled ? ['lobe-knowledge-base'] : [],
+            ragQuery,
+          } as any,
+          db: {} as any,
+          messages: [{ id: 'user', role: 'user', content: 'Find notes' } as any],
+          runtimeState,
+          userId: 'owner',
+        });
+        const names = payload.tools
+          ?.map((t) => t.function.name)
+          .filter((n) => n.startsWith('lobe-knowledge-base____'));
+        expect(names?.sort()).toEqual(
+          enabled
+            ? ['attach', 'create', 'delete', 'list', 'read', 'search', 'update'].map(
+                (n) => 'lobe-knowledge-base____kb_' + n + '____builtin',
+              )
+            : [],
+        );
+        if (!enabled) expect(JSON.stringify(payload.messages)).not.toContain('kb_list');
+      }
+  });
+
   it('exposes the six history actions and their trust boundary only when selected', async () => {
     const request = async (plugins: string[]) =>
       (await buildConversationChatPayload({

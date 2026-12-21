@@ -47,6 +47,8 @@ import {
   embeddings,
   fileChunks,
   files,
+  knowledgePageChunks,
+  knowledgePages,
   messageGroups,
   messagePlugins,
   messageQueries,
@@ -311,10 +313,10 @@ export class MessageModel {
     // 3. get relative file chunks
     const chunksList = await this.db
       .select({
-        fileId: files.id,
-        fileType: files.fileType,
-        fileUrl: files.url,
-        filename: files.name,
+        fileId: sql<string>`coalesce(${files.id},'page:' || ${knowledgePages.id})`,
+        fileType: sql<string>`coalesce(${files.fileType},'text/markdown')`,
+        fileUrl: sql<string>`coalesce(${files.url},'/knowledge/pages/' || ${knowledgePages.id})`,
+        filename: sql<string>`coalesce(${files.name},${knowledgePages.title})`,
         id: chunks.id,
         messageId: messageQueryChunks.messageId,
         similarity: messageQueryChunks.similarity,
@@ -323,8 +325,23 @@ export class MessageModel {
       .from(messageQueryChunks)
       .leftJoin(chunks, eq(chunks.id, messageQueryChunks.chunkId))
       .leftJoin(fileChunks, eq(fileChunks.chunkId, chunks.id))
-      .innerJoin(files, eq(fileChunks.fileId, files.id))
-      .where(inArray(messageQueryChunks.messageId, messageIds));
+      .leftJoin(files, and(eq(fileChunks.fileId, files.id), eq(files.userId, this.userId)))
+      .leftJoin(knowledgePageChunks, eq(knowledgePageChunks.chunkId, chunks.id))
+      .leftJoin(
+        knowledgePages,
+        and(
+          eq(knowledgePages.id, knowledgePageChunks.pageId),
+          eq(knowledgePages.userId, this.userId),
+          eq(knowledgePages.deleted, false),
+        ),
+      )
+      .where(
+        and(
+          inArray(messageQueryChunks.messageId, messageIds),
+          eq(messageQueryChunks.userId, this.userId),
+          or(isNotNull(files.id), isNotNull(knowledgePages.id)),
+        ),
+      );
 
     // 3. get relative message query
     const messageQueriesList = await this.db
@@ -1168,15 +1185,18 @@ export class MessageModel {
   };
 
   async updateMessageRAG(id: string, { ragQueryId, fileChunks }: UpdateMessageRAGParams) {
-    return this.db.insert(messageQueryChunks).values(
-      fileChunks.map((chunk) => ({
-        chunkId: chunk.id,
-        messageId: id,
-        queryId: ragQueryId,
-        similarity: chunk.similarity?.toString(),
-        userId: this.userId,
-      })),
-    );
+    return this.db
+      .insert(messageQueryChunks)
+      .values(
+        fileChunks.map((chunk) => ({
+          chunkId: chunk.id,
+          messageId: id,
+          queryId: ragQueryId,
+          similarity: chunk.similarity?.toString(),
+          userId: this.userId,
+        })),
+      )
+      .onConflictDoNothing();
   }
 
   // **************** Delete *************** //

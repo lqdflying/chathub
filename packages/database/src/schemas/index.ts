@@ -7,6 +7,7 @@ export * from './conversationGeneration';
 export * from './document';
 export * from './file';
 export * from './generation';
+export * from './knowledge';
 export * from './mcpOAuth';
 export * from './message';
 export * from './nextauth';

@@ -770,7 +770,6 @@ export const generateAIChat: StateCreator<
           chunks,
           userQuery: lastMsg.content,
           rewriteQuery,
-          knowledge: agentRuntime.enabledKnowledge,
         });
 
         // 3. add the retrieve context messages to the messages history

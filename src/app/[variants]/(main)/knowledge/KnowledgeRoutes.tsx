@@ -1,8 +1,9 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import React, { memo } from 'react';
 
+import Workspace from '@/features/KnowledgeWorkspace';
 import KnowledgeBaseDetailPage from './routes/KnowledgeBaseDetail';
 import KnowledgeBasesListPage from './routes/KnowledgeBasesList';
 import KnowledgeHomePage from './routes/KnowledgeHome';
@@ -20,13 +21,23 @@ interface KnowledgeRoutesProps {
  * follows real history because each user-selected surface navigates with
  * `router.push` (see `useFileCategory`, `KnowledgeBaseItem`, etc.).
  *
- * - `/knowledge`             -> home workspace (All Files filtered by `?category=`)
+ * - `/knowledge`             -> notebooks and nested Markdown pages
  * - `/knowledge/bases`        -> desktop placeholder; mobile canonicalizes in the shell
  * - `/knowledge/bases/:id`    -> named knowledge base workspace
  */
 const KnowledgeRoutes = memo<KnowledgeRoutesProps>(({ mobile = false }) => {
   const pathname = usePathname();
 
+  const query = useSearchParams();
+  const page = pathname?.match(/^\/knowledge\/pages\/([^/]+)$/);
+  if (
+    page ||
+    (pathname === '/knowledge' &&
+      !query.get('file') &&
+      !query.get('files') &&
+      !query.get('category'))
+  )
+    return <Workspace id={page?.[1]} mobile={mobile} />;
   const detailMatch = pathname?.match(/^\/knowledge\/bases\/([^/]+)$/);
 
   if (detailMatch) {

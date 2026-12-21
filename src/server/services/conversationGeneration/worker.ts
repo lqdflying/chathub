@@ -170,6 +170,8 @@ export const startConversationGenerationWorker = async (): Promise<Runner | unde
         noHandleSignals: true,
         pollInterval: 1000,
         taskList: {
+          index_knowledge_page: async (payload) =>
+            (await import('@/server/services/knowledge/indexing')).runPageIndex(payload),
           [ASSISTANT_MEMORY_DREAM_TASK]: handleAssistantMemoryDreamJob,
           [CONVERSATION_GENERATION_TASK]: handleConversationGenerationJob,
           [SANDBOX_JOB_WATCH_TASK]: handleSandboxJobWatch,

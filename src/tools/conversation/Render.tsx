@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Flexbox } from 'react-layout-kit';
 
+import ServerToolStatus from '@/features/Conversation/Messages/Assistant/Tool/Render/ServerToolStatus';
 import { conversationToolsService } from '@/services/conversationTools';
 import { useChatStore } from '@/store/chat';
 import { chatSelectors } from '@/store/chat/selectors';
@@ -14,6 +15,7 @@ import { decideConversationTool } from '@/store/chat/slices/plugin/action';
 import { currentToolParent } from '@/store/chat/utils/toolTurn';
 
 import { InstructionDiff } from '../InstructionDiff';
+import { KnowledgeIdentifier } from '../knowledge/model';
 import { AskUserIdentifier, RoleIdentifier } from './index';
 import {
   type Answer,
@@ -42,16 +44,28 @@ const useDecision = (request: PendingProps) => {
   return { failed, save, saving };
 };
 
-const RoleProposal = ({ messageId, proposalHash }: PendingProps) => {
+const ChangeProposal = ({
+  messageId,
+  proposalHash,
+  knowledge,
+}: PendingProps & { knowledge: boolean }) => {
   const { t } = useTranslation('tool');
   const { failed, save, saving } = useDecision({ messageId, proposalHash });
-  const [preview, setPreview] =
-    useState<Awaited<ReturnType<typeof conversationToolsService.previewRole>>>();
+  const [preview, setPreview] = useState<{
+    id: string;
+    title?: string | null;
+    instructions?: string | null;
+    proposed: string;
+  }>();
   const [stale, setStale] = useState(false);
   useEffect(() => {
     let active = true;
-    void conversationToolsService
-      .previewRole(messageId, proposalHash)
+    const request = knowledge
+      ? conversationToolsService
+          .previewKnowledge(messageId, proposalHash)
+          .then((p) => ({ id: p.api, title: p.api, instructions: p.before, proposed: p.after }))
+      : conversationToolsService.previewRole(messageId, proposalHash);
+    void request
       .then((value) => {
         if (active) setPreview(value);
       })
@@ -61,16 +75,20 @@ const RoleProposal = ({ messageId, proposalHash }: PendingProps) => {
     return () => {
       active = false;
     };
-  }, [messageId, proposalHash]);
+  }, [messageId, proposalHash, knowledge]);
   return (
     <Flexbox gap={12}>
       {preview && (
         <>
           <Typography.Text strong>
-            {t('conversationTools.editRole', { name: preview.title || preview.id })}
+            {knowledge
+              ? preview.title
+              : t('conversationTools.editRole', { name: preview.title || preview.id })}
           </Typography.Text>
           <InstructionDiff after={preview.proposed} before={preview.instructions ?? ''} />
-          <Typography.Text type="secondary">{t('conversationTools.roleScope')}</Typography.Text>
+          {!knowledge && (
+            <Typography.Text type="secondary">{t('conversationTools.roleScope')}</Typography.Text>
+          )}
         </>
       )}
       {(stale || failed) && (
@@ -258,6 +276,7 @@ const ConversationRender = ({
   const { t } = useTranslation('tool');
   const { token } = theme.useToken();
   const result = readConversationResult(identifier ?? '', content);
+  if (!result && identifier === KnowledgeIdentifier) return <ServerToolStatus success />;
   if (!result || 'error' in result)
     return (
       <Typography.Text type="danger">
@@ -307,8 +326,8 @@ const ConversationRender = ({
     const props = { messageId, proposalHash: result.proposalHash };
     return (
       <Flexbox key={messageId + result.proposalHash} style={card}>
-        {identifier === RoleIdentifier ? (
-          <RoleProposal {...props} />
+        {identifier === RoleIdentifier || identifier === KnowledgeIdentifier ? (
+          <ChangeProposal {...props} knowledge={identifier === KnowledgeIdentifier} />
         ) : form.success ? (
           <Questions {...props} questions={form.data.questions} />
         ) : (

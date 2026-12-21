@@ -1,6 +1,7 @@
 import { sha256 } from 'js-sha256';
 import { z } from 'zod';
 
+import { KnowledgeIdentifier } from '@/tools/knowledge/model';
 import { AskUserIdentifier, RoleIdentifier, RoleReadIdentifier, TodoIdentifier } from './index';
 
 const text = (limit: number) => z.string().trim().min(1).max(limit);
@@ -88,7 +89,7 @@ export const readConversationResult = (id: string, content: unknown) => {
     const data = typeof content === 'string' ? JSON.parse(content) : content;
     if (id === TodoIdentifier) return todoResult.parse(data);
     if (id === AskUserIdentifier) return askResult.parse(data);
-    if (id === RoleIdentifier) return roleResult.parse(data);
+    if (id === RoleIdentifier || id === KnowledgeIdentifier) return roleResult.parse(data);
     if (id === RoleReadIdentifier) return roleReadResult.parse(data);
   } catch {
     return undefined;
@@ -106,7 +107,12 @@ export const readRoleDecision = (content: unknown) => {
 };
 
 export const isWaitingForUser = (identifier: string, content: string) => {
-  if (identifier !== AskUserIdentifier && identifier !== RoleIdentifier) return false;
+  if (
+    identifier !== KnowledgeIdentifier &&
+    identifier !== AskUserIdentifier &&
+    identifier !== RoleIdentifier
+  )
+    return false;
   const result = readConversationResult(identifier, content);
   return !!result && 'status' in result && result.status === 'pending';
 };

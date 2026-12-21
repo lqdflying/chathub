@@ -61,7 +61,12 @@ const KnowledgeMobileShell = memo<KnowledgeMobileShellProps>(({ children }) => {
     }
   }, [pathname, router]);
 
-  const title = knowledgeBaseId ? (baseName ?? '') : t(`tab.${category}`);
+  const notebook = pathname === '/knowledge' || pathname.startsWith('/knowledge/pages/');
+  const title = notebook
+    ? t('workspace.notebooks')
+    : knowledgeBaseId
+      ? (baseName ?? '')
+      : t(`tab.${category}`);
   const navigationLabel = t('mobile.navigation');
 
   const closeDrawer = () => setNavigationOpen(false);
@@ -83,7 +88,11 @@ const KnowledgeMobileShell = memo<KnowledgeMobileShellProps>(({ children }) => {
                 title={navigationLabel}
               />
             }
-            right={<UploadFileButton knowledgeBaseId={knowledgeBaseId} knowledgeMode mobile />}
+            right={
+              notebook ? undefined : (
+                <UploadFileButton knowledgeBaseId={knowledgeBaseId} knowledgeMode mobile />
+              )
+            }
             style={{ borderBlockEnd: `1px solid ${theme.colorBorderSecondary}` }}
           />
         }
@@ -100,6 +109,7 @@ const KnowledgeMobileShell = memo<KnowledgeMobileShellProps>(({ children }) => {
         onClose={closeDrawer}
         open={navigationOpen}
         placement="left"
+        destroyOnHidden
         styles={{ body: { padding: 12 } }}
         title={t('title')}
         width={'min(320px, 86vw)'}

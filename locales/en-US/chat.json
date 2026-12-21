@@ -254,7 +254,7 @@
     },
     "relativeFilesOrKnowledgeBases": "Related Files/Knowledge Bases",
     "title": "Knowledge Base",
-    "uploadGuide": "Uploaded files can be viewed in the 'Knowledge Base'.",
+    "uploadGuide": "Choose notebooks for this topic and turn automatic retrieval on or off.",
     "viewMore": "View More"
   },
   "memberSelection": {

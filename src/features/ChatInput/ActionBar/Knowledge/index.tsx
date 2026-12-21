@@ -3,7 +3,6 @@ import { Suspense, memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import TipGuide from '@/components/TipGuide';
-import { AssignKnowledgeBaseModal } from '@/features/KnowledgeBaseModal';
 import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import { preferenceSelectors } from '@/store/user/selectors';
@@ -18,10 +17,9 @@ const Knowledge = memo(() => {
     preferenceSelectors.showUploadFileInKnowledgeBaseTip(s),
     s.updateGuideState,
   ]);
-  const [modalOpen, setModalOpen] = useState(false);
   const [updating, setUpdating] = useState(false);
 
-  const items = useControls({ setModalOpen, setUpdating });
+  const items = useControls({ enabled: !!enableKnowledgeBase, setUpdating });
 
   if (!enableKnowledgeBase) return null;
   const content = (
@@ -55,7 +53,6 @@ const Knowledge = memo(() => {
       ) : (
         content
       )}
-      <AssignKnowledgeBaseModal open={modalOpen} setOpen={setModalOpen} />
     </Suspense>
   );
 });

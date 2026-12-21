@@ -10,11 +10,14 @@ import { useAgentEnableSearch } from '@/hooks/useAgentEnableSearch';
 import { useModelSupportToolUse } from '@/hooks/useModelSupportToolUse';
 import { useAgentStore } from '@/store/agent';
 import { agentChatConfigSelectors, agentSelectors } from '@/store/agent/selectors';
+import { useChatStore } from '@/store/chat';
+import { selectionKey, useNotebookSelections } from '@/store/knowledgeBase/selection';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
 
+import { KnowledgeType } from '@/types/knowledgeBase';
 import HistoryLimitTags from './HistoryLimitTags';
 import KnowledgeTag from './KnowledgeTag';
 import MemberCountTag from './MemberCountTag';
@@ -29,7 +32,15 @@ const TitleTags = memo(() => {
   ]);
 
   const plugins = useAgentStore(agentSelectors.displayableAgentPlugins, isEqual);
-  const enabledKnowledge = useAgentStore(agentSelectors.currentEnabledKnowledge, isEqual);
+  const legacyKnowledge = useAgentStore(agentSelectors.currentEnabledKnowledge, isEqual);
+  const account = useUserStore(authSelectors.currentUserScope);
+  const key = useChatStore((s) => selectionKey(account ?? '', s.activeId, s.activeTopicId));
+  const selected = useNotebookSelections((s) => s[key]);
+  const enabledKnowledge = selected
+    ? selected.scope.automatic && selected.hasPages
+      ? selected.names.map((n) => ({ ...n, type: KnowledgeType.KnowledgeBase }))
+      : []
+    : legacyKnowledge;
   const enableHistoryCount = useAgentStore(agentChatConfigSelectors.enableHistoryCount);
 
   const showPlugin = useModelSupportToolUse(model, provider);
@@ -55,7 +66,7 @@ const TitleTags = memo(() => {
       </ModelSwitchPanel>
       {isAgentEnableSearch && <SearchTags />}
       {showPlugin && plugins?.length > 0 && <PluginTag plugins={plugins} />}
-      {hasKnowledge && <KnowledgeTag data={enabledKnowledge} />}
+      {(selected || hasKnowledge) && <KnowledgeTag data={enabledKnowledge} />}
       {enableHistoryCount && <HistoryLimitTags />}
     </Flexbox>
   );

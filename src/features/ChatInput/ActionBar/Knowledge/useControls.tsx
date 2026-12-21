@@ -1,110 +1,144 @@
-import { Icon, ItemType } from '@lobehub/ui';
-import isEqual from 'fast-deep-equal';
-import { ArrowRight, LibraryBig } from 'lucide-react';
+import { type ItemType } from '@lobehub/ui';
+import { LibraryBig } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import useSWR from 'swr';
 
-import FileIcon from '@/components/FileIcon';
-import RepoIcon from '@/components/RepoIcon';
+import { message } from '@/components/AntdStaticMethods';
+import { lambdaClient } from '@/libs/trpc/client';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
+import { useChatStore } from '@/store/chat';
+import { selectionKey, useNotebookSelections } from '@/store/knowledgeBase/selection';
+import { useUserStore } from '@/store/user';
+import { authSelectors } from '@/store/user/selectors';
+import type { KnowledgeScope } from '@/tools/knowledge/model';
 
 import CheckboxItem from '../components/CheckbokWithLoading';
 
+const writes = new Map<string, Promise<void>>();
 export const useControls = ({
-  setModalOpen,
   setUpdating,
+  enabled,
 }: {
-  setModalOpen: (open: boolean) => void;
-  setUpdating: (updating: boolean) => void;
+  setUpdating: (value: boolean) => void;
+  enabled: boolean;
 }) => {
-  const { t } = useTranslation('chat');
-
-  const files = useAgentStore(agentSelectors.currentAgentFiles, isEqual);
-  const knowledgeBases = useAgentStore(agentSelectors.currentAgentKnowledgeBases, isEqual);
-
-  const [toggleFile, toggleKnowledgeBase] = useAgentStore((s) => [
-    s.toggleFile,
-    s.toggleKnowledgeBase,
-  ]);
-
-  const items: ItemType[] = [
-    // {
-    //   children: [
-    //     {
-    //       icon: <RepoIcon />,
-    //       key: 'allFiles',
-    //       label: <KnowledgeBaseItem id={'all'} label={t('knowledgeBase.allFiles')} />,
-    //     },
-    //     {
-    //       icon: <RepoIcon />,
-    //       key: 'allRepos',
-    //       label: <KnowledgeBaseItem id={'all'} label={t('knowledgeBase.allKnowledgeBases')} />,
-    //     },
-    //   ],
-    //   key: 'all',
-    //   label: (
-    //     <Flexbox horizontal justify={'space-between'}>
-    //       {t('knowledgeBase.all')}
-    //       {/*<Link href={'/files'}>{t('knowledgeBase.more')}</Link>*/}
-    //     </Flexbox>
-    //   ),
-    //   type: 'group',
-    // },
-    {
-      children: [
-        // first the files
-        ...files.map((item) => ({
-          icon: <FileIcon fileName={item.name} fileType={item.type} size={20} />,
-          key: item.id,
-          label: (
-            <CheckboxItem
-              checked={item.enabled}
-              id={item.id}
-              label={item.name}
-              onUpdate={async (id, enabled) => {
-                setUpdating(true);
-                await toggleFile(id, enabled);
-                setUpdating(false);
-              }}
-            />
-          ),
-        })),
-
-        // then the knowledge bases
-        ...knowledgeBases.map((item) => ({
-          icon: <RepoIcon />,
-          key: item.id,
-          label: (
-            <CheckboxItem
-              checked={item.enabled}
-              id={item.id}
-              label={item.name}
-              onUpdate={async (id, enabled) => {
-                setUpdating(true);
-                await toggleKnowledgeBase(id, enabled);
-                setUpdating(false);
-              }}
-            />
-          ),
-        })),
-      ],
-      key: 'relativeFilesOrKnowledgeBases',
-      label: t('knowledgeBase.relativeFilesOrKnowledgeBases'),
-      type: 'group',
-    },
-    {
-      type: 'divider',
-    },
-    {
-      extra: <Icon icon={ArrowRight} />,
-      icon: LibraryBig,
-      key: 'knowledge-base-store',
-      label: t('knowledgeBase.viewMore'),
-      onClick: () => {
-        setModalOpen(true);
+  const { t } = useTranslation('file');
+  const router = useRouter();
+  const account = useUserStore(authSelectors.currentUserScope);
+  const session = useChatStore((s) => s.activeId);
+  const topicId = useChatStore((s) => s.activeTopicId);
+  const topicScope = useChatStore(
+    (s) => s.topicMaps[session]?.find((row) => row.id === topicId)?.metadata?.knowledge,
+  );
+  const agent = useAgentStore((s) => agentSelectors.currentAgentConfig(s)?.id);
+  const key = selectionKey(account ?? '', session, topicId);
+  const selected = useNotebookSelections((s) => s[key]);
+  const { data, mutate } = useSWR(enabled && account ? ['notebook-selection', key] : null, () =>
+    lambdaClient.notebook.selection.query({ topicId }),
+  );
+  const choices = data?.notebooks ?? [];
+  const current =
+    session === 'inbox'
+      ? (choices.find((n) => n.inbox)?.id ?? agent)
+      : choices.find((n) => n.id === agent)?.id;
+  const fallback = { automatic: true, notebooks: current ? [current] : [] };
+  const scope = selected?.scope ?? data?.scope ?? topicScope ?? fallback;
+  const title = (n: (typeof choices)[number]) =>
+    n.inbox ? t('workspace.inbox') : n.id === 'library' ? t('workspace.library') : n.title;
+  const cache = (value: KnowledgeScope) => {
+    const books = choices.filter((n) => value.notebooks.includes(n.id));
+    useNotebookSelections.setState({
+      [key]: {
+        scope: value,
+        hasPages: books.some((n) => n.count > 0 || n.hasSources),
+        names: books.map((n) => ({ id: n.id, name: title(n) })),
       },
+    });
+  };
+  useEffect(() => {
+    if (!data || writes.has(key)) return;
+    const next =
+      topicScope ??
+      data.scope ??
+      (!topicId ? useNotebookSelections.getState()[key]?.scope : undefined);
+    if (next || current) cache(next ?? fallback);
+  }, [data, key, current, topicScope]);
+  const update = async (id: string, checked: boolean) => {
+    setUpdating(true);
+    const save = async () => {
+      if (authSelectors.currentUserScope(useUserStore.getState()) !== account) return;
+      const before = useNotebookSelections.getState()[key]?.scope ?? scope;
+      const next =
+        id === 'automatic'
+          ? { ...before, automatic: checked }
+          : {
+              ...before,
+              notebooks: checked
+                ? [...new Set([...before.notebooks, id])]
+                : before.notebooks.filter((n) => n !== id),
+            };
+      if (topicId) await lambdaClient.notebook.setSelection.mutate({ scope: next, topicId });
+      if (authSelectors.currentUserScope(useUserStore.getState()) !== account) return;
+      cache(next);
+      if (topicId && data) void mutate({ ...data, scope: next }, { revalidate: false });
+      const chat = useChatStore.getState();
+      const topic = chat.topicMaps[session]?.find((row) => row.id === topicId);
+      if (topic && topicId)
+        chat.internal_dispatchTopic(
+          {
+            id: topicId,
+            type: 'updateTopic',
+            value: { metadata: { ...topic.metadata, knowledge: next } },
+          },
+          undefined,
+          session,
+        );
+    };
+    const write = (writes.get(key) ?? Promise.resolve()).then(save, save);
+    writes.set(key, write);
+    try {
+      await write;
+    } catch {
+      message.error(t('workspace.failed'));
+    } finally {
+      if (writes.get(key) === write) writes.delete(key);
+      setUpdating(false);
+    }
+  };
+  const items: ItemType[] = [
+    {
+      key: 'automatic',
+      label: (
+        <CheckboxItem
+          id="automatic"
+          label={t('workspace.automatic')}
+          checked={scope.automatic}
+          onUpdate={update}
+        />
+      ),
+    },
+    { type: 'divider' },
+    ...choices.map((n) => ({
+      key: n.id,
+      label: (
+        <CheckboxItem
+          id={n.id}
+          checked={scope.notebooks.includes(n.id)}
+          label={title(n) + ' · ' + n.count}
+          onUpdate={update}
+        />
+      ),
+    })),
+    { type: 'divider' },
+    {
+      key: 'open',
+      icon: LibraryBig,
+      label: t('workspace.open'),
+      onClick: () => router.push('/knowledge'),
     },
   ];
-
   return items;
 };

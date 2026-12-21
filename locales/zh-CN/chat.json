@@ -254,7 +254,7 @@
     },
     "relativeFilesOrKnowledgeBases": "关联文件/知识库",
     "title": "知识库",
-    "uploadGuide": "上传过的文件可以在「知识库」中查看哦",
+    "uploadGuide": "选择本话题可访问的笔记本，并设置是否自动检索。",
     "viewMore": "查看更多"
   },
   "memberSelection": {

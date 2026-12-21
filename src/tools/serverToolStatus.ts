@@ -2,6 +2,7 @@ import { UIChatMessage } from '@lobechat/types';
 
 import { conversationToolIds, isConversationTool } from '@/tools/conversation';
 import { DalleManifest } from '@/tools/dalle';
+import { KnowledgeIdentifier } from '@/tools/knowledge/model';
 import { MemoryManifest } from '@/tools/memory';
 import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
 import { SkillLoaderManifest } from '@/tools/skills';
@@ -12,6 +13,7 @@ import { isToolResultSuccessful } from './status';
 
 const LEGACY_SERVER_TOOL_IDENTIFIERS = new Set([
   ...conversationToolIds,
+  KnowledgeIdentifier,
   MemoryManifest.identifier,
   SkillLoaderManifest.identifier,
   TopicHistoryIdentifier,

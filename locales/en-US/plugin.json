@@ -1,4 +1,7 @@
 {
+  "knowledgeTool": {
+    "title": "Knowledge Base"
+  },
   "confirm": "Confirm",
   "debug": {
     "arguments": "Call Arguments",

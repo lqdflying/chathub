@@ -87,6 +87,7 @@ export interface ChatTopicMetadata {
    * boundary from the remaining post-cursor window.
    */
   reportedInputTokenFloorAfterMessageId?: string;
+  knowledge?: { automatic: boolean; notebooks: string[] };
   skillIds?: string[];
 }
 
@@ -137,6 +138,7 @@ export const ChatTopicMetadataSchema = z.object({
   model: z.string().optional(),
   provider: z.string().optional(),
   reportedInputTokenFloorAfterMessageId: z.string().min(1).optional(),
+  knowledge: z.object({ automatic: z.boolean(), notebooks: z.array(z.string().min(1)) }).optional(),
   skillIds: z.array(z.string().refine(isSkillName)).max(MAX_ACTIVE_SKILLS).optional(),
 }) satisfies z.ZodType<ChatTopicMetadata>;
 

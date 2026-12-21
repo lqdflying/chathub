@@ -1,4 +1,5 @@
 import type { BuiltinToolManifest } from '@lobechat/types';
+import { KnowledgeIdentifier } from '@/tools/knowledge/model';
 
 export const TodoIdentifier = 'lobe-todo';
 export const AskUserIdentifier = 'lobe-ask-user';
@@ -132,4 +133,5 @@ export const conversationManifests: BuiltinToolManifest[] = [
 ];
 
 export const conversationToolIds = conversationManifests.map(({ identifier }) => identifier);
-export const isConversationTool = (id?: string | null) => !!id && conversationToolIds.includes(id);
+export const isConversationTool = (id?: string | null) =>
+  !!id && (id === KnowledgeIdentifier || conversationToolIds.includes(id));

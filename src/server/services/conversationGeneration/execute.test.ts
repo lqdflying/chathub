@@ -70,6 +70,7 @@ const messageMocks = vi.hoisted(() => ({
   queryMainTopicBoundaryRows: vi.fn(),
   update: vi.fn(),
   updateMetadata: vi.fn(),
+  updateMessageRAG: vi.fn(),
   updateTranslate: vi.fn(),
 }));
 
@@ -163,6 +164,8 @@ vi.mock('@/database/models/chatGroup', () => ({
 vi.mock('@/database/models/message', () => ({
   MessageModel: class {
     create = messageMocks.create;
+    replaceMessageQuery = async () => ({ id: 'query' });
+    updateMessageRAG = messageMocks.updateMessageRAG;
     findById = messageMocks.findById;
     findToolMessageByCall = messageMocks.findToolMessageByCall;
     lockCompactionCandidateRows = messageMocks.lockCompactionCandidateRows;
@@ -190,10 +193,17 @@ vi.mock('@/database/models/user', () => ({
     getUserState = userMocks.getUserState;
   },
 }));
-vi.mock('@/database/models/chunk', () => ({
-  ChunkModel: class {
-    async semanticSearchForChatWithStats() {
-      return { chunks: [{ text: 'RETRIEVED_FACT' }], stats: { selectedCount: 1 } };
+vi.mock('@/server/services/knowledge/search', () => ({
+  messageScope: async () => ({ automatic: true, notebooks: ['assistant'] }),
+  retrieveKnowledge: async () => ({
+    chunks: [{ id: 'retrieved-chunk', text: 'RETRIEVED_FACT', similarity: 0.8 }],
+    stats: { selectedCount: 1 },
+  }),
+}));
+vi.mock('@/database/models/embedding', () => ({
+  EmbeddingModel: class {
+    async create() {
+      return 'vector';
     }
   },
 }));
@@ -4303,6 +4313,10 @@ describe('executeConversationGeneration context overflow self-healing', () => {
 
     const calls = vi.mocked(buildConversationChatPayload).mock.calls;
     expect(calls).toHaveLength(2);
+    expect(messageMocks.updateMessageRAG).toHaveBeenCalledWith(row.assistantMessageId, {
+      ragQueryId: 'query',
+      fileChunks: [{ id: 'retrieved-chunk', similarity: 0.8 }],
+    });
     // Retrieval really happened on the first build (not a vacuous assertion)...
     expect(calls[0][0].messages.find((m: any) => m.id === 'u2')?.content).toContain(
       'RETRIEVED_FACT',

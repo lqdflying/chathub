@@ -1,4 +1,7 @@
 export default {
+  knowledgeTool: {
+    title: '知识库',
+  },
   confirm: '确定',
   debug: {
     arguments: '调用参数',

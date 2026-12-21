@@ -39,6 +39,7 @@ import { runTopicHistoryTool } from '@/server/services/topicHistory';
 import { builtinTools, isBuiltinToolIdentifier } from '@/tools';
 import { conversationToolIds, isConversationTool } from '@/tools/conversation';
 import { DalleManifest } from '@/tools/dalle';
+import { KnowledgeIdentifier } from '@/tools/knowledge/model';
 import { MemoryApiName, MemoryManifest } from '@/tools/memory';
 import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
 import { SkillLoaderManifest } from '@/tools/skills';
@@ -410,6 +411,13 @@ export const invokeConversationTool = async ({
   const identifier = payload.identifier;
   const args = parseArgs(payload.arguments);
 
+  if (identifier === KnowledgeIdentifier && !config.plugins?.includes(identifier))
+    return {
+      content: JSON.stringify({ error: 'Knowledge Base is disabled.' }),
+      inputHash,
+      shouldContinue: true,
+      success: false,
+    };
   if (isConversationTool(identifier)) {
     signal?.throwIfAborted();
     const result = await prepareConversationTool(db, userId, {
@@ -838,6 +846,7 @@ export const findUnsupportedConversationTool = async ({
 > => {
   const allowedBuiltins = new Set([
     ...conversationToolIds,
+    KnowledgeIdentifier,
     MemoryManifest.identifier,
     SkillLoaderManifest.identifier,
     TopicHistoryIdentifier,

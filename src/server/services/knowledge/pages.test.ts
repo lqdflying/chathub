@@ -1,0 +1,302 @@
+// @vitest-environment node
+import type { LobeChatDatabase } from '@lobechat/database';
+import { getTestDB } from '@lobechat/database/test-utils';
+import { eq, inArray } from 'drizzle-orm';
+import { makeWorkerUtils } from 'graphile-worker';
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { EmbeddingModel } from '@/database/models/embedding';
+import { MessageModel } from '@/database/models/message';
+import { TopicModel } from '@/database/models/topic';
+import {
+  agents,
+  agentsToSessions,
+  files,
+  knowledgePages,
+  messagePlugins,
+  messages,
+  sessions,
+  topics,
+  users,
+} from '@/database/schemas';
+import { KnowledgeIdentifier, attachmentMarkdown } from '@/tools/knowledge/model';
+
+import {
+  decideConversationTool,
+  prepareConversationTool,
+  previewKnowledge,
+} from '../conversationTools';
+import { indexPage } from './indexing';
+import { getPage, pageDetail, references, writePage } from './pages';
+import { messageScope, retrieveKnowledge, scopeFiles, searchKnowledge } from './search';
+
+const vector = () => [1, ...Array.from({ length: 1023 }, () => 0)];
+vi.mock('@/server/services/rag', () => ({
+  resolveRagEmbeddingConfig: async () => ({ config: {}, fingerprint: 'kb-test' }),
+  RagEmbeddingService: class {
+    async embed(input: string | string[]) {
+      return (Array.isArray(input) ? input : [input]).map(vector);
+    }
+  },
+}));
+vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn() }));
+
+it('extracts file IDs and links without treating code as an attachment', () => {
+  expect(
+    references(
+      '[note](/knowledge/pages/abc) [[Title]] ![a](/webapi/knowledge/f1) `[ignore](/webapi/knowledge/f2)`',
+    ),
+  ).toEqual({ targets: ['abc'], fileIds: ['f1'], wikiTitles: ['Title'] });
+});
+
+describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreSQL', () => {
+  let db: LobeChatDatabase;
+  const userId = randomUUID(),
+    other = randomUUID(),
+    agentId = randomUUID(),
+    second = randomUUID(),
+    sessionId = randomUUID(),
+    topicId = randomUUID();
+  const initial = {
+    title: 'DNS',
+    markdown: '## Resolver\n\nnetworking',
+    notebook: agentId,
+    parentId: null,
+    deleted: false,
+  };
+  beforeAll(async () => {
+    db = (await getTestDB()) as LobeChatDatabase;
+    const worker = await makeWorkerUtils({ connectionString: process.env.DATABASE_TEST_URL });
+    await worker.migrate();
+    await worker.release();
+    await db.insert(users).values([{ id: userId }, { id: other }]);
+    await db.insert(agents).values([
+      { id: agentId, userId, title: 'Azure', plugins: [KnowledgeIdentifier] },
+      { id: second, userId, title: 'Coding' },
+    ]);
+    await db.insert(sessions).values({ id: sessionId, userId });
+    await db.insert(agentsToSessions).values({ agentId, sessionId, userId });
+    await db.insert(topics).values({
+      id: topicId,
+      sessionId,
+      userId,
+      metadata: { knowledge: { automatic: false, notebooks: [agentId] } },
+    });
+  });
+  afterAll(async () => {
+    await db.delete(knowledgePages).where(eq(knowledgePages.userId, userId));
+    await db.delete(users).where(inArray(users.id, [userId, other]));
+  });
+  it('rejects stale saves, foreign objects and cycles, and keeps links and history', async () => {
+    const page = await db.transaction((tx) => writePage(tx, userId, initial));
+    const [file] = await db
+      .insert(files)
+      .values({
+        userId,
+        name: 'pic.png',
+        size: 10,
+        fileType: 'image/png',
+        url: 'private/image.png',
+      })
+      .returning();
+    const child = await db.transaction((tx) =>
+      writePage(tx, userId, {
+        ...initial,
+        title: 'Child',
+        parentId: page.id,
+        markdown: '[parent](/knowledge/pages/' + page.id + ') ' + attachmentMarkdown(file),
+      }),
+    );
+    expect((await pageDetail(db, userId, page.id)).backlinks[0].id).toBe(child.id);
+    expect(await scopeFiles(db, userId, [agentId])).toContain(file.id);
+    expect(await scopeFiles(db, userId, [second])).not.toContain(file.id);
+    await expect(db.delete(files).where(eq(files.id, file.id))).rejects.toThrow();
+    await expect(
+      db.transaction((tx) =>
+        writePage(tx, other, {
+          ...initial,
+          notebook: 'library',
+          markdown: attachmentMarkdown(file),
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(getPage(db, other, page.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    const edit = { ...initial, id: page.id, revision: page.revision };
+    await expect(
+      db.transaction((tx) => writePage(tx, userId, { ...edit, parentId: child.id })),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await db.transaction((tx) => writePage(tx, userId, { ...edit, title: 'Updated' }));
+    await expect(db.transaction((tx) => writePage(tx, userId, edit))).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    expect((await pageDetail(db, userId, page.id)).history).toHaveLength(2);
+  });
+  it('indexes only current revisions and enforces scope on keyword and pgvector results', async () => {
+    const page = await db.transaction((tx) =>
+      writePage(tx, userId, { ...initial, notebook: second, title: 'private-term' }),
+    );
+    await indexPage(db, page);
+    const retrieve = (notebooks: string[], automatic = true) =>
+      retrieveKnowledge(db, userId, { automatic, notebooks }, vector(), 'kb-test', 'networking');
+    const [hit] = (await retrieve([second])).chunks;
+    expect(hit.fileId).toBe('page:' + page.id);
+    const [question, answer] = await db
+      .insert(messages)
+      .values([
+        { userId, sessionId, topicId, role: 'user', content: 'query' },
+        { userId, sessionId, topicId, role: 'assistant', content: 'response' },
+      ])
+      .returning();
+    const model = new MessageModel(db, userId);
+    const embeddingsId = await new EmbeddingModel(db, userId).create({
+      embeddings: vector(),
+      model: 'kb-test',
+    });
+    const saved = await model.replaceMessageQuery({
+      messageId: question.id,
+      embeddingsId,
+      rewriteQuery: 'query',
+      userQuery: 'query',
+    });
+    await model.updateMessageRAG(answer.id, {
+      ragQueryId: saved.id,
+      fileChunks: [{ id: hit.id, similarity: hit.similarity }],
+    });
+    const rows = await model.query({ sessionId, topicId });
+    expect(rows.find((row) => row.id === answer.id)?.chunksList).toMatchObject([
+      { fileId: 'page:' + page.id, filename: 'private-term' },
+    ]);
+    expect((await retrieve([second], false)).chunks).toEqual([]);
+    expect((await retrieve([])).chunks).toEqual([]);
+    expect((await retrieve([agentId])).chunks).toEqual([]);
+    expect(await searchKnowledge(db, userId, [agentId], 'private-term')).toEqual([]);
+    const edited = await db.transaction((tx) =>
+      writePage(tx, userId, {
+        ...initial,
+        id: page.id,
+        revision: page.revision,
+        notebook: second,
+        title: 'changed-term',
+      }),
+    );
+    await indexPage(db, page);
+    expect((await retrieve([second])).chunks).toEqual([]);
+    expect((await searchKnowledge(db, userId, [second], 'changed-term'))[0].id).toBe(page.id);
+    await indexPage(db, edited);
+    expect((await retrieve([second])).chunks[0].fileName).toBe('changed-term');
+    await db.transaction((tx) =>
+      writePage(tx, userId, {
+        ...initial,
+        id: page.id,
+        revision: edited.revision,
+        notebook: second,
+        deleted: true,
+      }),
+    );
+    expect((await retrieve([second])).chunks).toEqual([]);
+  });
+  it('requires assistant opt-in and a fresh user approval even with automatic retrieval disabled', async () => {
+    const [parent] = await db
+      .insert(messages)
+      .values({ userId, sessionId, topicId, role: 'assistant', content: '' })
+      .returning();
+    await new TopicModel(db, userId).update(topicId, {
+      metadata: { knowledge: { automatic: true, notebooks: [second] } },
+    });
+    expect(await messageScope(db, userId, parent.id)).toEqual({
+      automatic: false,
+      notebooks: [agentId],
+    });
+    const args = { title: 'Draft', markdown: 'approved text', notebook: agentId };
+    const input = {
+      parentId: parent.id,
+      identifier: KnowledgeIdentifier,
+      apiName: 'kb_create',
+      args,
+    };
+    expect(
+      await prepareConversationTool(db, userId, { ...input, args: { ...args, notebook: second } }),
+    ).toHaveProperty('error');
+    const prepared = await prepareConversationTool(db, userId, input);
+    if (!('proposalHash' in prepared)) throw new Error(JSON.stringify(prepared));
+    const [tool] = await db
+      .insert(messages)
+      .values({
+        userId,
+        sessionId,
+        topicId,
+        parentId: parent.id,
+        role: 'tool',
+        content: JSON.stringify(prepared),
+      })
+      .returning();
+    await db.insert(messagePlugins).values({
+      id: tool.id,
+      userId,
+      apiName: input.apiName,
+      identifier: input.identifier,
+      arguments: JSON.stringify(args),
+      type: 'builtin',
+    });
+    const decision = {
+      messageId: tool.id,
+      proposalHash: prepared.proposalHash,
+      decision: { action: 'approve' as const },
+    };
+    expect((await previewKnowledge(db, userId, tool.id, prepared.proposalHash)).after).toContain(
+      'approved text',
+    );
+    expect(await searchKnowledge(db, userId, [agentId], 'approved text')).toEqual([]);
+    await expect(decideConversationTool(db, other, decision)).rejects.toThrow();
+    expect(await decideConversationTool(db, userId, decision)).toMatchObject({
+      status: 'approved',
+    });
+    await expect(decideConversationTool(db, userId, decision)).rejects.toThrow();
+    const [created] = await searchKnowledge(db, userId, [agentId], 'approved text');
+    expect(created.title).toBe('Draft');
+    const read = { ...input, apiName: 'kb_read', args: { id: created.id } };
+    expect(await prepareConversationTool(db, userId, read)).toMatchObject({
+      data: { markdown: 'approved text' },
+    });
+    const edit = {
+      ...input,
+      apiName: 'kb_update',
+      args: { pageId: created.id, revision: 1, append: 'New paragraph' },
+    };
+    const pending = await prepareConversationTool(db, userId, edit);
+    if (!('proposalHash' in pending)) throw new Error(JSON.stringify(pending));
+    const [request] = await db
+      .insert(messages)
+      .values({
+        userId,
+        sessionId,
+        topicId,
+        parentId: parent.id,
+        role: 'tool',
+        content: JSON.stringify(pending),
+      })
+      .returning();
+    await db.insert(messagePlugins).values({
+      id: request.id,
+      userId,
+      apiName: edit.apiName,
+      identifier: input.identifier,
+      arguments: JSON.stringify(edit.args),
+      type: 'builtin',
+    });
+    await db.transaction((tx) =>
+      writePage(tx, userId, { ...initial, id: created.id, revision: 1, markdown: 'User edit' }),
+    );
+    const stale = { messageId: request.id, proposalHash: pending.proposalHash };
+    await expect(
+      decideConversationTool(db, userId, { ...stale, decision: { action: 'approve' } }),
+    ).rejects.toThrow();
+    expect(
+      await decideConversationTool(db, userId, { ...stale, decision: { action: 'reject' } }),
+    ).toMatchObject({ status: 'rejected' });
+    expect((await getPage(db, userId, created.id)).markdown).toBe('User edit');
+    await db.update(agents).set({ plugins: [] }).where(eq(agents.id, agentId));
+    expect(await prepareConversationTool(db, userId, read)).toHaveProperty('error');
+  });
+});

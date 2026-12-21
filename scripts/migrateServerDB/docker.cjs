@@ -4,6 +4,7 @@ const { drizzle } = require('drizzle-orm/node-postgres');
 const migrator = require('drizzle-orm/node-postgres/migrator');
 const { PGVECTOR_HINT } = require('./errorHint');
 const { ensureAgentAssistantMemoryColumn } = require('./ensureAgentAssistantMemory.cjs');
+const { ensureKnowledgePages } = require('./ensureKnowledgePages.cjs');
 const { ensureAsyncTaskMetadataColumn } = require('./ensureAsyncTaskMetadataColumn.cjs');
 const { ensureChatGroupMembershipOwnership } = require('./ensureChatGroupMembershipOwnership.cjs');
 const { ensureConversationVersionColumn } = require('./ensureConversationVersion.cjs');
@@ -52,6 +53,7 @@ const runMigrations = async () => {
 
   await ensureAgentAssistantMemoryColumn(client);
   await ensureAsyncTaskMetadataColumn(client);
+  await ensureKnowledgePages(client);
   await ensureChatGroupMembershipOwnership(client);
   await ensureConversationVersionColumn(client);
   await ensureMcpOAuthTokensTable(client);

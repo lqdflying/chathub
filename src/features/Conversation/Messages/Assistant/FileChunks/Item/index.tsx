@@ -29,6 +29,17 @@ const ChunkItem = memo<ChunkItemProps>(
         key={id}
         onClick={(e) => {
           e.stopPropagation();
+          if (fileId.startsWith('page:')) {
+            window.open(
+              '/knowledge/pages/' +
+                encodeURIComponent(fileId.slice(5)) +
+                '?chunk=' +
+                encodeURIComponent(id),
+              '_blank',
+              'noopener',
+            );
+            return;
+          }
           openFilePreview({ chunkId: id, chunkText: text, chunks, fileId });
         }}
       >

@@ -6,6 +6,7 @@ import {
 import type { AssistantMemoryMeta, LobeAgentChatConfig, MemoryEntryOrigin } from '@lobechat/types';
 import dayjs, { type Dayjs } from 'dayjs';
 
+import { KnowledgeIdentifier } from '@/tools/knowledge/model';
 import { TopicHistoryIdentifier } from '@/tools/topicHistory';
 
 const PREAMBLE_PATTERNS = [
@@ -664,6 +665,7 @@ export const isMemoryWriteTainted = (
     if (!identifier || identifier === MEMORY_TOOL_IDENTIFIER) return false;
     return (
       identifier === WEB_BROWSING_IDENTIFIER ||
+      identifier === KnowledgeIdentifier ||
       identifier === TopicHistoryIdentifier ||
       !isBuiltinIdentifier(identifier)
     );

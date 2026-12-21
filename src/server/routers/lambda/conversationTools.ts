@@ -7,6 +7,7 @@ import {
   loadSavedAssistantRole,
   prepareConversationTool,
   previewAssistantRole,
+  previewKnowledge,
 } from '@/server/services/conversationTools';
 import { decisionInput } from '@/tools/conversation/schema';
 
@@ -26,6 +27,11 @@ export const conversationToolsRouter = router({
       }),
     )
     .mutation(({ ctx, input }) => prepareConversationTool(ctx.serverDB, ctx.userId, input)),
+  previewKnowledge: procedure
+    .input(decisionInput.pick({ messageId: true, proposalHash: true }))
+    .query(({ ctx, input }) =>
+      previewKnowledge(ctx.serverDB, ctx.userId, input.messageId, input.proposalHash),
+    ),
   previewRole: procedure
     .input(decisionInput.pick({ messageId: true, proposalHash: true }))
     .query(({ ctx, input }) =>

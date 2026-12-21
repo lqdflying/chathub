@@ -94,6 +94,7 @@ import {
 } from '@/store/chat/utils/deferredBrowserGeneration';
 import { getFileStoreState } from '@/store/file/store';
 import { globalHelpers } from '@/store/global/helpers';
+import { getNotebookSelection, moveNotebookSelection } from '@/store/knowledgeBase/selection';
 import { getSessionStoreState } from '@/store/session';
 import { getSkillSelectionKey, getSkillStoreState } from '@/store/skill';
 import { useUserStore } from '@/store/user';
@@ -569,10 +570,14 @@ export const generateAIChatV2: StateCreator<
         alt: f.file?.name || f.id,
       }));
 
+    const knowledge = !activeTopicId
+      ? getNotebookSelection(requestedScope, activeId)?.scope
+      : undefined;
     const messageMetadata =
-      metadata || activatedSkillIds?.length
+      metadata || activatedSkillIds?.length || knowledge
         ? {
             ...metadata,
+            ...(knowledge && { knowledge }),
             ...(activatedSkillIds?.length
               ? { skills: { activated: [...new Set(activatedSkillIds)] } }
               : {}),
@@ -1036,6 +1041,7 @@ export const generateAIChatV2: StateCreator<
       }
 
       if (data.isCreateNewTopic && data.topicId) {
+        moveNotebookSelection(requestedScope, activeId, data.topicId, knowledge);
         const stillOnSendingConversation = isCurrentConversation();
         conversationContext = { ...conversationContext, topicId: data.topicId };
         const alreadyOnTopic =
@@ -1812,7 +1818,6 @@ export const generateAIChatV2: StateCreator<
             chunks,
             userQuery: lastMsg.content,
             rewriteQuery,
-            knowledge: agentRuntime.enabledKnowledge,
           });
 
           // 3. add the retrieve context messages to the messages history

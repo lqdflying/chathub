@@ -24,6 +24,7 @@ import {
   findDeferredBrowserGenerationLaneForConversation,
 } from '@/store/chat/utils/deferredBrowserGeneration';
 import { findMessageInMessagesMap, messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { getNotebookSelection } from '@/store/knowledgeBase/selection';
 import { useUserStore } from '@/store/user';
 import { systemAgentSelectors } from '@/store/user/selectors';
 import { ChatSemanticSearchChunk } from '@/types/chunk';
@@ -81,18 +82,9 @@ export interface ChatRAGAction {
   rewriteQuery: (id: string) => Promise<void>;
 }
 
-const knowledgeIds = () => agentSelectors.currentKnowledgeIds(useAgentStore.getState());
 const hasEnabledKnowledge = () => agentSelectors.hasEnabledKnowledge(useAgentStore.getState());
 
 const ragRetrievalSeqByMessageId = new Map<string, number>();
-
-const userFilesFromMessages = (
-  messages: Array<{ fileList?: Array<{ id: string }> | null; role?: string }> | undefined,
-) =>
-  (messages || [])
-    .filter((message) => message.role === 'user' && message.fileList && message.fileList.length > 0)
-    .flatMap((message) => message.fileList || [])
-    .map((file) => file.id);
 
 const createRagDispatchContext = (
   hit:
@@ -211,13 +203,6 @@ export const chatRag: StateCreator<ChatStore, [['zustand/devtools', never]], [],
       const retrievalSeq = (ragRetrievalSeqByMessageId.get(id) ?? 0) + 1;
       ragRetrievalSeqByMessageId.set(id, retrievalSeq);
       get().internal_toggleMessageRAGLoading(true, id);
-      const knowledge = knowledgeIds();
-      const fileIds = knowledge.fileIds.concat(
-        mapHit
-          ? userFilesFromMessages(get().messagesMap[mapHit.mapKey])
-          : chatSelectors.currentUserFiles(get()).map((file) => file.id),
-      );
-
       try {
         const status = await ragProviderService.getStatus();
         if (!status.configured) {
@@ -244,8 +229,6 @@ export const chatRag: StateCreator<ChatStore, [['zustand/devtools', never]], [],
 
         // 2. retrieve chunks from semantic search
         const result = await ragService.semanticSearchForChat({
-          fileIds,
-          knowledgeIds: knowledge.knowledgeBaseIds,
           messageId: id,
           rewriteQuery: rewriteQuery || userQuery,
           userQuery,
@@ -361,7 +344,13 @@ export const chatRag: StateCreator<ChatStore, [['zustand/devtools', never]], [],
   },
 
   internal_shouldUseRAG: () => {
-    //  if there is enabled knowledge, try with ragQuery
+    const account = captureAccountMutationSnapshot(useUserStore.getState());
+    const { activeId, activeTopicId, topicMaps } = get();
+    const entry = account && getNotebookSelection(account.scope, activeId, activeTopicId);
+    const scope =
+      entry?.scope ??
+      topicMaps?.[activeId]?.find((t) => t.id === activeTopicId)?.metadata?.knowledge;
+    if (scope) return scope.automatic && scope.notebooks.length > 0 && (!entry || entry.hasPages);
     return hasEnabledKnowledge();
   },
 

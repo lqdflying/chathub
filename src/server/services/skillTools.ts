@@ -11,6 +11,7 @@ import { readSkillToolResult, skillArguments, skillProposalHash } from '@/servic
 import type { SkillProposal } from '@/services/skill/proposal';
 import { AskUserIdentifier, RoleIdentifier } from '@/tools/conversation';
 import { isWaitingForUser } from '@/tools/conversation/schema';
+import { KnowledgeIdentifier } from '@/tools/knowledge/model';
 import {
   SkillCreateApiName,
   SkillLoaderApiName,
@@ -171,6 +172,7 @@ export const canResumeToolTurn = async (
         eq(messagePlugins.userId, userId),
         inArray(messagePlugins.identifier, [
           SkillLoaderManifest.identifier,
+          KnowledgeIdentifier,
           AskUserIdentifier,
           RoleIdentifier,
         ]),

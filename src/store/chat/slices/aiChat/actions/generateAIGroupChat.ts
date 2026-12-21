@@ -4,6 +4,7 @@ import {
   GroupMemberInfo,
   buildGroupChatSystemPrompt,
   filterMessagesForAgent,
+  knowledgeBaseQAPrompts,
 } from '@lobechat/prompts';
 import {
   ChatErrorType,
@@ -51,6 +52,7 @@ import {
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { findLatestToolTurn } from '@/store/chat/utils/toolTurn';
 import { globalHelpers } from '@/store/global/helpers';
+import { getNotebookSelection } from '@/store/knowledgeBase/selection';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 import { userGeneralSettingsSelectors, userProfileSelectors } from '@/store/user/selectors';
@@ -71,6 +73,11 @@ import {
 } from '../../message/supervisor';
 import { prepareTopicHistoryContinuation } from '../../plugin/topicHistoryResults';
 import { notifyToolCallPersistenceFailure } from './persistenceNotification';
+
+type SupervisorState = Pick<
+  ChatStoreState,
+  'supervisorDecisionAbortControllers' | 'supervisorDebounceTimers' | 'supervisorTodos'
+>;
 
 const n = setNamespace('aiGroupChat');
 const log = debug('lobe-chat:group-chat');
@@ -361,7 +368,12 @@ export const chatAiGroupChat: StateCreator<
           files: files?.map((f) => f.id),
           role: 'user',
           groupId,
-          metadata,
+          metadata: activeTopicId
+            ? metadata
+            : {
+                ...metadata,
+                knowledge: getNotebookSelection(accountMutationSnapshot.scope, groupId)?.scope,
+              },
           sessionId: useSessionStore.getState().activeId,
           topicId: activeTopicId,
           targetId: targetMemberId,
@@ -620,6 +632,9 @@ export const chatAiGroupChat: StateCreator<
               locale: globalHelpers.getCurrentLanguage(),
               model: groupConfig.orchestratorModel,
               provider: groupConfig.orchestratorProvider,
+              ragQuery: get().internal_shouldUseRAG()
+                ? messages.findLast((m) => m.role === 'user')?.content
+                : undefined,
             },
             conversationVersion: resolvedConversationVersion,
             expectedConversationVersion: resolvedConversationVersion,
@@ -672,7 +687,7 @@ export const chatAiGroupChat: StateCreator<
 
       // Store the AbortController in state
       set(
-        produce((state: ChatStoreState) => {
+        produce((state: SupervisorState) => {
           state.supervisorDecisionAbortControllers[groupId] = abortController;
         }),
         false,
@@ -756,7 +771,7 @@ export const chatAiGroupChat: StateCreator<
       } finally {
         if (isCurrentConversation()) {
           set(
-            produce((state: ChatStoreState) => {
+            produce((state: SupervisorState) => {
               if (state.supervisorDecisionAbortControllers[groupId] === abortController) {
                 delete state.supervisorDecisionAbortControllers[groupId];
               }
@@ -1030,6 +1045,10 @@ export const chatAiGroupChat: StateCreator<
         if (!isCurrentConversation()) return;
         if (assistantId) history?.trackGroupReply(assistantId);
 
+        const knowledgeQuery =
+          !isToolContinuation && get().internal_shouldUseRAG()
+            ? messages.findLast((m) => m.role === 'user')
+            : undefined;
         if (assistantId && isClientDurableConversationGenerationEnabled()) {
           const agentIdempotencyKey = conversationGenerationIdempotencyKey(
             'group-agent',
@@ -1067,6 +1086,7 @@ export const chatAiGroupChat: StateCreator<
                   imageGeneration: getDurableImageGenerationSnapshot(agentData.plugins),
                   locale: globalHelpers.getCurrentLanguage(),
                   systemRole: groupChatSystemPrompt,
+                  ragQuery: knowledgeQuery?.content,
                 }),
                 groupId,
                 targetId,
@@ -1169,6 +1189,29 @@ export const chatAiGroupChat: StateCreator<
 
         // TODO: Use context engineering
         const messagesForAPI = [systemMessage, ...messagesWithAuthors];
+        if (assistantId && knowledgeQuery?.content) {
+          const result = await get().internal_retrieveChunks(
+            knowledgeQuery.id,
+            knowledgeQuery.content,
+            [],
+          );
+          if (!isCurrentConversation()) return;
+          const index = messagesForAPI.findIndex((row) => row.id === knowledgeQuery.id);
+          if (index >= 0 && result.chunks.length) {
+            const prompt = knowledgeBaseQAPrompts({
+              chunks: result.chunks,
+              userQuery: knowledgeQuery.content,
+            });
+            messagesForAPI[index] = {
+              ...messagesForAPI[index],
+              content: knowledgeQuery.content + '\n\n' + prompt,
+            };
+            await get().internal_updateMessageRAG(assistantId, {
+              ragQueryId: result.queryId,
+              fileChunks: result.chunks.map(({ id, similarity }) => ({ id, similarity })),
+            });
+          }
+        }
 
         if (assistantId) {
           const { finalized, isFunctionCall, persistenceAmbiguous, persistenceFailure } =
@@ -1338,7 +1381,7 @@ export const chatAiGroupChat: StateCreator<
 
         // Clean up the timer from state before executing
         set(
-          produce((state: ChatStoreState) => {
+          produce((state: SupervisorState) => {
             delete state.supervisorDebounceTimers[groupId];
           }),
           false,
@@ -1368,7 +1411,7 @@ export const chatAiGroupChat: StateCreator<
         pendingSupervisorCaptureIds.set(groupId, activeContextExportCaptureId);
       }
       set(
-        produce((state: ChatStoreState) => {
+        produce((state: SupervisorState) => {
           state.supervisorDebounceTimers[groupId] = timerId as any;
         }),
         false,
@@ -1397,7 +1440,7 @@ export const chatAiGroupChat: StateCreator<
 
         // Remove timer from state
         set(
-          produce((state: ChatStoreState) => {
+          produce((state: SupervisorState) => {
             delete state.supervisorDebounceTimers[groupId];
           }),
           false,
@@ -1412,7 +1455,7 @@ export const chatAiGroupChat: StateCreator<
 
         // Remove abort controller from state
         set(
-          produce((state: ChatStoreState) => {
+          produce((state: SupervisorState) => {
             delete state.supervisorDecisionAbortControllers[groupId];
           }),
           false,
@@ -1470,7 +1513,7 @@ export const chatAiGroupChat: StateCreator<
       const key = messageMapKey(groupId, topicId);
 
       set(
-        produce((state: ChatStoreState) => {
+        produce((state: SupervisorState) => {
           state.supervisorTodos[key] = todos;
         }),
         false,

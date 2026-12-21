@@ -39,7 +39,10 @@ import {
   todoArgs,
 } from '@/tools/conversation/schema';
 
+import { KnowledgeIdentifier } from '@/tools/knowledge/model';
 import { withConversationWriteLockOrThrow } from './conversationWriteLock';
+import { writePage } from './knowledge/pages';
+import { knowledgeAccess, prepareKnowledgeChange, readKnowledge } from './knowledge/tools';
 import { canResumeToolTurn } from './skillTools';
 
 type Database = LobeChatDatabase | Transaction;
@@ -158,6 +161,14 @@ export const loadSavedAssistantRole = async (db: Database, userId: string, paren
   if (speaker) return speaker.instructions ?? '';
 };
 
+const resolveAccess = async (db: Database, userId: string, parentId: string) => {
+  const parent = await findRoleParent(db, userId, parentId);
+  if (!parent) throw conflict();
+  const speaker = await findSpeaker(db, userId, parent);
+  if (!speaker) throw conflict();
+  return knowledgeAccess(db, userId, parentId, parent, speaker.id);
+};
+
 export const prepareConversationTool = async (
   db: Database,
   userId: string,
@@ -169,6 +180,19 @@ export const prepareConversationTool = async (
   },
 ) => {
   const { apiName, args, identifier, parentId } = input;
+  if (identifier === KnowledgeIdentifier) {
+    try {
+      const access = await resolveAccess(db, userId, parentId);
+      if (['kb_list', 'kb_read', 'kb_search'].includes(apiName))
+        return { data: await readKnowledge(access, apiName, args) };
+      const { proposalHash } = await prepareKnowledgeChange(access, apiName, args);
+      return { proposalHash, status: 'pending' as const };
+    } catch {
+      return {
+        error: 'Check Knowledge Base access, selected notebooks, arguments and current revision.',
+      };
+    }
+  }
   if (identifier === TodoIdentifier && apiName === TodoApi) {
     const parsed = todoArgs.safeParse(args);
     return parsed.success
@@ -267,6 +291,28 @@ const rolePreview = async (
   return { ...speaker, proposed: draft.data.instructions };
 };
 
+const knowledgePreview = async (
+  db: Database,
+  userId: string,
+  row: Awaited<ReturnType<typeof getPendingRequest>>,
+  hash: string,
+) => {
+  if (row.identifier !== KnowledgeIdentifier || !row.apiName) throw conflict();
+  const access = await resolveAccess(db, userId, row.parentId);
+  const change = await prepareKnowledgeChange(access, row.apiName, row.args);
+  if (change.proposalHash !== hash) throw conflict();
+  return change;
+};
+
+export const previewKnowledge = async (
+  db: LobeChatDatabase,
+  userId: string,
+  messageId: string,
+  hash: string,
+) =>
+  (await knowledgePreview(db, userId, await getPendingRequest(db, userId, messageId, hash), hash))
+    .preview;
+
 export const previewAssistantRole = async (
   db: LobeChatDatabase,
   userId: string,
@@ -286,7 +332,14 @@ export const decideConversationTool = async (
     let result:
       | { status: 'approved' | 'rejected' | 'skipped' }
       | { answers: Answer[]; status: 'answered' };
-    if (row.identifier === RoleIdentifier && row.apiName === RoleApi) {
+    if (row.identifier === KnowledgeIdentifier) {
+      if (decision.action === 'approve') {
+        const change = await knowledgePreview(tx, userId, row, proposalHash);
+        await writePage(tx, userId, change.input);
+        result = { status: 'approved' };
+      } else if (decision.action === 'reject') result = { status: 'rejected' };
+      else throw conflict();
+    } else if (row.identifier === RoleIdentifier && row.apiName === RoleApi) {
       if (decision.action === 'approve') {
         const speaker = await rolePreview(tx, userId, row, proposalHash);
         const [updated] = await tx

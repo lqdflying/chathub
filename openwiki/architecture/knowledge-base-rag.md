@@ -6,63 +6,49 @@ chat-provider credentials, or `DEFAULT_FILES_CONFIG`. Without a complete RAG
 provider configuration, document parsing can still run, but vector indexing,
 semantic search, chat retrieval, and RAG evaluations are unavailable.
 
-## Knowledge route and mobile shell contract
+## Notebook workspace
 
-The Next.js App Router is the single owner of Knowledge history. The catch-all
-`/knowledge/[[...path]]` route mounts `KnowledgeRouter`, which renders
-`KnowledgeRoutes` — a pathname-based renderer that derives `/knowledge`,
-`/knowledge/bases`, and `/knowledge/bases/:id` from `usePathname`, reads query
-state with `useSearchParams`, and navigates with `useRouter`. There is no
-secondary in-memory router and no manual `window.history.replaceState`, so the
-browser or hardware Back button follows real Knowledge surfaces instead of
-leaving the section.
+The Next.js catch-all route opens the assistant notebook catalogue at
+`/knowledge` and the editor at `/knowledge/pages/:id`. The mobile shell
+provides the same tree in its drawer. `/knowledge/sources`, existing file
+links and `/knowledge/bases/:id` retain the file manager and chunk viewer.
 
-Navigation contract:
+A notebook is an owned agent ID. A null agent means the account Library.
+Deleting an agent clears its page references. The notebook router delegates
+writes to `writePage`, which serializes hierarchy changes per account, checks
+the expected revision and rejects parent cycles. Markdown is the canonical
+body. A save replaces link and attachment relations, snapshots the title and
+body and queues indexing in the same transaction. Attachments reference
+owned file IDs. The authenticated `/webapi/knowledge/:id` route resolves them
+to S3 bytes. A referenced file cannot be removed while still linked.
 
-- Category and named-Knowledge-Base selections call `router.push` so Back
-  returns to the preceding workspace (`useFileCategory`,
-  `KnowledgeBaseItem`, `KnowledgeBase` create flow).
-- `router.replace` is reserved for canonical redirects and modal dismissal:
-  the mobile shell canonicalizes `/knowledge/bases` to `/knowledge` while
-  opening the navigation drawer, and `useSetFileModalId` replaces when
-  dismissing a directly linked `?file=<id>` preview.
-- A category tap always targets the home workspace `/knowledge` (even from a
-  base-detail route), so switching categories visibly changes the filtered
-  list rather than silently rewriting the detail URL. Opening a named
-  Knowledge Base (`KnowledgeBaseItem`) pushes a bare `/knowledge/bases/:id`
-  and deliberately drops current filters — they are a home-workspace concept.
-- Across category/filter navigation on the same workspace, `category`, `q`,
-  `sorter`, and `sortType` are preserved; detail-only `file` and legacy
-  `files` are stripped before reaching home.
+CodeMirror decorations render Markdown without converting the stored body to
+editor JSON. The page picker inserts ordinary Markdown links containing stable
+IDs. The server parses references outside code blocks using remark. The ZIP
+export rewrites attachment references to relative paths inside the bundle.
 
-Layout contract:
+## Notebook retrieval
 
-- The root `App` and route viewport carry explicit `width: '100%'` so the
-  centered global app container cannot shrink Knowledge to the intrinsic menu
-  width.
-- On compact screens (`maxWidth: 768`) `KnowledgeRouter` renders
-  `KnowledgeMobileShell`, which owns the safe `ChatHeader` (title + navigation
-  + upload), a left navigation `Drawer` with categories and Knowledge Bases,
-  and the single bottom tab-bar safe-area reservation through
-  `MobileContentLayout` `withNav`. Route content therefore must not add a
-  second `MOBILE_TABBAR_SAFE_HEIGHT` reservation; `KnowledgeRouteContainer`
-  is desktop-only padding now.
-- Desktop layout (`KnowledgeHome/DesktopLayout` + `KnowledgeRouteContainer`)
-  retains the `FileSidePanel` sidebar, hotkeys, and deep-link behavior.
+`topics.metadata.knowledge` stores the automatic flag and notebook IDs.
+A missing selection uses the current assistant. An explicit empty list has no
+access. The draft travels with topic creation and temporary user messages.
+Summary updates preserve the saved selection. Both chat producers resolve
+scope from persisted messages and topic ownership. The file set includes
+page attachments and enabled assistant assignments. Selecting the Library
+also includes existing Knowledge uploads and collections.
 
-`FileManager` accepts a `mobile` prop threaded through its header, list,
-toolbar, row, and chunk drawer. Mobile mode hides the desktop panel toggle and
-duplicate title, uses a flexible full-width search field, collapses fixed
-date/size columns under the filename, keeps row menus and selection reachable
-without hover, and opens the chunk drawer at full viewport width. The mobile
-header does **not** render an upload button — the mobile shell owns the single
-upload affordance, so only one `DragUpload` (and one set of window-level
-paste/drop handlers) is mounted. Desktop rendering and file/RAG request
-semantics are unchanged.
+Graphile Worker coalesces pending `index_knowledge_page` jobs by page ID.
+The worker embeds Markdown chunks with the configured RAG provider and
+checks the revision again under lock before publishing. `knowledge_page_chunks`
+links pages to the existing chunks and embeddings. Search merges page and
+file candidates by cosine similarity. Only ready, current revisions with the
+active fingerprint qualify. Literal searches also read saved Markdown and
+extracted file text. A page citation carries a `page:` source ID and opens
+the matching chunk in the page editor.
 
 ## Content boundary
 
-Knowledge is document-only. `isChunkableFile` is the deployment-aware positive
+The source manager lists parseable documents. `isChunkableFile` is the deployment-aware positive
 capability check used by upload, file queries, Knowledge Base association,
 async parse actions, and reindexing. Supported inputs are PDF, DOCX, PPTX,
 EPUB, CSV, Markdown, LaTeX, plain text, and the text/source extensions routed
@@ -200,16 +186,16 @@ document nearest-neighbor candidates.
 
 ## Chat retrieval and transient context
 
-When enabled Knowledge is attached to an assistant, chat RAG remains automatic.
+Automatic RAG runs when the topic enables retrieval for selected notebooks.
 On a browser-fallback send (durable enqueue deferred), retrieve must keep the
 assistant on `chatLoadingIds` for the whole retrieve + model path so leaving
 the topic does not look like a dead producer. See
 [Claude-like background generation](claude-like-background-generation.md).
 If the current message has history and no cached RAG query, the internal query
-rewrite model first produces the semantic-search query. There is no user-facing
-per-document embedding switch or per-message retrieval tool: parsing starts
-embedding by default, `CHUNKS_AUTO_EMBEDDING=0` disables that automatic handoff
-deployment-wide, and explicit reindex controls remain available. Provider
+rewrite model first produces the semantic-search query. The optional
+Knowledge Base tool group can also search on demand. Source file parsing
+starts embedding by default. `CHUNKS_AUTO_EMBEDDING=0` disables that handoff
+for file parsing. Provider
 readiness still governs whether usable vectors exist.
 
 The retrieval result is rendered into the full
@@ -396,6 +382,12 @@ configured sidecar get an informative unsupported state without a failing
 action.
 
 ## Source map
+
+- `src/features/KnowledgeWorkspace/`
+- `src/server/routers/lambda/notebook.ts`
+- `src/server/services/knowledge/`
+- `packages/database/src/schemas/knowledge.ts`
+- `src/tools/knowledge/`
 
 - `packages/types/src/rag.ts`
 - `packages/utils/src/isChunkableFile.ts`

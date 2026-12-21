@@ -99,6 +99,11 @@ vi.mock('./routes/KnowledgeBasesList', () => ({
   default: () => <div data-testid="knowledge-bases-list" />,
 }));
 
+vi.mock('@/features/KnowledgeWorkspace', () => ({
+  default: ({ mobile, id }: any) => (
+    <div data-testid="notebooks" data-page={id} data-mobile={String(mobile)} />
+  ),
+}));
 vi.mock('./routes/KnowledgeHome', () => ({
   default: ({ mobile }: { mobile?: boolean }) => (
     <div data-mobile={String(mobile)} data-testid="knowledge-home" />
@@ -152,13 +157,23 @@ afterEach(() => {
 });
 
 describe('KnowledgeRouter', () => {
+  it('opens a notebook page by ID and preserves legacy file links', () => {
+    layoutState.pathname = '/knowledge/pages/abc';
+    const view = render(<KnowledgeRouter />);
+    expect(screen.getByTestId('notebooks').getAttribute('data-page')).toBe('abc');
+    layoutState.pathname = '/knowledge';
+    layoutState.search = 'file=old';
+    view.unmount();
+    render(<KnowledgeRouter />);
+    expect(screen.getByTestId('knowledge-home')).toBeTruthy();
+  });
   it('renders a full-width root and the banner above a desktop workspace', () => {
     render(<KnowledgeRouter />);
 
     const root = screen.getByTestId('knowledge-root');
     expect(root.style.width).toBe('100%');
     expect(screen.getByTestId('rag-banner')).toBeTruthy();
-    expect(screen.getByTestId('knowledge-home').getAttribute('data-mobile')).toBe('false');
+    expect(screen.getByTestId('notebooks').getAttribute('data-mobile')).toBe('false');
   });
 
   it('renders the mobile shell with the banner and content for the home route', () => {
@@ -167,7 +182,7 @@ describe('KnowledgeRouter', () => {
     render(<KnowledgeRouter />);
 
     expect(screen.getByTestId('mobile-content-layout').getAttribute('data-withnav')).toBe('true');
-    expect(screen.getByTestId('knowledge-home').getAttribute('data-mobile')).toBe('true');
+    expect(screen.getByTestId('notebooks').getAttribute('data-mobile')).toBe('true');
   });
 
   it('renders the drawer menus once the navigation button is opened', () => {

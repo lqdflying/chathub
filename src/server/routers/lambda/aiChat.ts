@@ -32,6 +32,7 @@ import { withConversationWriteLockOrThrow } from '@/server/services/conversation
 import { FileService } from '@/server/services/file';
 import { sanitizeServerToolMessagesForClient } from '@/server/services/serverToolMessage';
 import { contextExportRedactions, sanitizeContextExportValue } from '@/services/chat/contextExport';
+import { knowledgeScope } from '@/tools/knowledge/model';
 import { getXorPayload } from '@/utils/server';
 
 const log = debug('lobe-lambda-router:ai-chat');
@@ -354,8 +355,13 @@ export const aiChatRouter = router({
                   .filter((id): id is string => typeof id === 'string' && isSkillName(id))
                   .slice(0, MAX_ACTIVE_SKILLS)
               : [];
+            const knowledge = knowledgeScope.safeParse(
+              input.newUserMessage.metadata?.knowledge,
+            ).data;
             const topicItem = await topicModel.create({
-              ...(skillIds.length && { metadata: { skillIds } }),
+              ...((skillIds.length || knowledge) && {
+                metadata: { ...(skillIds.length && { skillIds }), ...(knowledge && { knowledge }) },
+              }),
               clientId: input.newTopic.clientId ?? input.newTopic.id,
               id: input.newTopic.id,
               messages: input.newTopic.topicMessageIds,

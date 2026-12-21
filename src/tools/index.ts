@@ -3,6 +3,7 @@ import { LobeBuiltinTool } from '@lobechat/types';
 import { ArtifactsManifest } from './artifacts';
 import { conversationManifests } from './conversation';
 import { DalleManifest } from './dalle';
+import { KnowledgeManifest } from './knowledge';
 import { MemoryManifest } from './memory';
 import { LEGACY_BUILTIN_TOOL_ALIASES, SandboxIdentifier, isSandboxToolIdentifier } from './sandbox';
 import { SkillLoaderManifest } from './skills';
@@ -32,6 +33,7 @@ export const builtinTools: LobeBuiltinTool[] = [
     manifest: DalleManifest,
     type: 'builtin',
   },
+  { identifier: KnowledgeManifest.identifier, manifest: KnowledgeManifest, type: 'builtin' },
   {
     identifier: TopicHistoryManifest.identifier,
     manifest: TopicHistoryManifest,

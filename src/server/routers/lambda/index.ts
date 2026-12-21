@@ -24,6 +24,7 @@ import { imageRouter } from './image';
 import { knowledgeBaseRouter } from './knowledgeBase';
 import { marketRouter } from './market';
 import { messageRouter } from './message';
+import { notebookRouter } from './notebook';
 import { openaiCodexRouter } from './openaiCodex';
 import { xaiOAuthRouter } from './xaiOAuth';
 import { picbedRouter } from './picbed';
@@ -63,6 +64,7 @@ export const lambdaRouter = router({
   healthcheck: publicProcedure.query(() => "i'm live!"),
   image: imageRouter,
   knowledgeBase: knowledgeBaseRouter,
+  notebook: notebookRouter,
   market: marketRouter,
   message: messageRouter,
   openaiCodex: openaiCodexRouter,

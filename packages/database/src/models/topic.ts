@@ -31,7 +31,7 @@ export interface CreateTopicParams {
   groupId?: string | null;
   id?: string;
   messages?: string[];
-  metadata?: Pick<NonNullable<TopicItem['metadata']>, 'skillIds'>;
+  metadata?: Pick<NonNullable<TopicItem['metadata']>, 'knowledge' | 'skillIds'>;
   sessionId?: string | null;
   title?: string;
 }
@@ -713,7 +713,7 @@ export class TopicModel {
         ...data,
         // Compaction and summary writes may carry an older picker snapshot.
         ...(data.metadata && {
-          metadata: sql`(${JSON.stringify(data.metadata)}::jsonb - 'skillIds') || jsonb_strip_nulls(jsonb_build_object('skillIds', ${topics.metadata}->'skillIds'))`,
+          metadata: sql`(${JSON.stringify(data.metadata)}::jsonb - 'skillIds' - 'knowledge') || jsonb_strip_nulls(jsonb_build_object('skillIds', ${topics.metadata}->'skillIds', 'knowledge', ${topics.metadata}->'knowledge'))`,
         }),
         lastActivityAt,
         updatedAt: new Date(),

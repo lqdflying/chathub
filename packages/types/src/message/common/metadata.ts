@@ -87,5 +87,6 @@ export interface MessageMetadata extends ModelUsage, ModelPerformance {
   serverExecuted?: boolean;
   /** Finished server-tool outcome for message reads that do not join plugin state. */
   serverToolSuccess?: boolean;
+  knowledge?: { automatic: boolean; notebooks: string[] };
   skills?: SkillMessageMetadata;
 }

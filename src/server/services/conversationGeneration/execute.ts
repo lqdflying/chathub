@@ -30,8 +30,8 @@ import { TRPCError } from '@trpc/server';
 
 import { AgentModel } from '@/database/models/agent';
 import { ChatGroupModel } from '@/database/models/chatGroup';
-import { ChunkModel } from '@/database/models/chunk';
 import { ConversationGenerationModel } from '@/database/models/conversationGeneration';
+import { EmbeddingModel } from '@/database/models/embedding';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
@@ -87,6 +87,7 @@ import {
   withConversationWriteLockOrThrow,
 } from '@/server/services/conversationWriteLock';
 import { loadHistoryCompressModel } from '@/server/services/historyCompress';
+import { messageScope, retrieveKnowledge } from '@/server/services/knowledge/search';
 import { persistMemoryCompactionIfCurrent } from '@/server/services/memoryCompactionPersist';
 import { RagEmbeddingService, resolveRagEmbeddingConfig } from '@/server/services/rag/embedding';
 import {
@@ -100,6 +101,7 @@ import { resolveOpenAICompatibleChatRoute } from '@/services/chat/openAICompatib
 import { latestUserSkillIds } from '@/services/skill/context';
 import type { InlineCompactionInput } from '@/services/topic/type';
 import { DalleManifest } from '@/tools/dalle';
+import { KnowledgeIdentifier } from '@/tools/knowledge/model';
 import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
 import { isConversationTool } from '@/tools/conversation';
 import { SkillLoaderManifest } from '@/tools/skills';
@@ -1205,7 +1207,7 @@ const executeChat = async (
   if (operation.config.ragQuery) {
     await updateOperation(model, operation, { phase: 'retrieving' });
     const preRagMessages = workingMessages;
-    workingMessages = await injectRag(db, operation, workingMessages, agent);
+    workingMessages = await injectRag(db, operation, workingMessages);
     const augmented = workingMessages.find(
       (item, index) => item.content !== preRagMessages[index]?.content,
     );
@@ -1798,7 +1800,8 @@ const executeChat = async (
               assistantMessage: { ...assistantMessage, tools } as UIChatMessage,
               attempt: operation.attempt,
               config:
-                tool.identifier === TopicHistoryIdentifier
+                tool.identifier === TopicHistoryIdentifier ||
+                tool.identifier === KnowledgeIdentifier
                   ? {
                       ...operation.config,
                       plugins: operation.config.plugins ?? agent?.plugins ?? undefined,
@@ -2177,7 +2180,6 @@ const injectRag = async (
   db: LobeChatDatabase,
   operation: ConversationGenerationOperation,
   messages: UIChatMessage[],
-  agent?: { files?: Array<{ enabled?: boolean | null; id?: string | null }> } | null,
 ) => {
   const query = operation.config.ragQuery;
   if (!query) return messages;
@@ -2191,29 +2193,35 @@ const injectRag = async (
     },
     async () => {
       const startedAt = Date.now();
-      const fileIds = (agent?.files || [])
-        .filter((file) => file?.enabled && file.id)
-        .map((file) => file.id as string);
+      const messageId =
+        operation.userMessageId || [...messages].reverse().find((item) => item.role === 'user')?.id;
+      if (!messageId) return messages;
       logKnowledgeDebugSafe('retrieval_started', {
-        directFileCount: fileIds.length,
+        directFileCount: 0,
         knowledgeBaseCount: 0,
         phase: 'retrieval',
         queryCharacters: query.length,
         queryRewritten: false,
       });
       try {
+        const scope = await messageScope(
+          db,
+          operation.userId,
+          messageId,
+          operation.agentId ?? undefined,
+        );
+        if (!scope.automatic || !scope.notebooks.length) return messages;
         const resolved = await resolveRagEmbeddingConfig(db, operation.userId);
         if (!resolved.config || !resolved.fingerprint) return messages;
         const embeddings = await new RagEmbeddingService(resolved.config).embed(query, 'query');
-        const { chunks, stats } = await new ChunkModel(
+        const { chunks, stats } = await retrieveKnowledge(
           db,
           operation.userId,
-        ).semanticSearchForChatWithStats({
-          embedding: embeddings[0],
-          fileIds: fileIds.length > 0 ? fileIds : undefined,
-          fingerprint: resolved.fingerprint,
+          scope,
+          embeddings[0],
+          resolved.fingerprint,
           query,
-        });
+        );
         logKnowledgeDebugSafe('vector_search_settled', {
           ...stats,
           outcome: 'completed',
@@ -2228,6 +2236,23 @@ const injectRag = async (
         if (!Array.isArray(chunks) || chunks.length === 0) return messages;
         const lastUser = [...messages].reverse().find((item) => item.role === 'user');
         if (!lastUser) return messages;
+        if (operation.assistantMessageId) {
+          const messagesModel = new MessageModel(db, operation.userId);
+          const embeddingsId = await new EmbeddingModel(db, operation.userId).create({
+            embeddings: embeddings[0],
+            model: resolved.fingerprint,
+          });
+          const saved = await messagesModel.replaceMessageQuery({
+            embeddingsId,
+            messageId,
+            rewriteQuery: query,
+            userQuery: query,
+          });
+          await messagesModel.updateMessageRAG(operation.assistantMessageId, {
+            ragQueryId: saved.id,
+            fileChunks: chunks.map((c) => ({ id: c.id, similarity: c.similarity })),
+          });
+        }
         const prompt = knowledgeBaseQAPrompts({
           chunks,
           userQuery: lastUser.content,

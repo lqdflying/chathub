@@ -49,6 +49,7 @@ import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { buildPendingTopicClientIdKey } from '@/store/chat/utils/pendingTopicClientId';
 import { enqueueTitleSummaryPersistence } from '@/store/chat/utils/titleSummaryOperation';
 import { globalHelpers } from '@/store/global/helpers';
+import { getNotebookSelection, moveNotebookSelection } from '@/store/knowledgeBase/selection';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 import { getSkillSelectionKey, getSkillStoreState, skillSelectors } from '@/store/skill';
@@ -1250,7 +1251,16 @@ export const chatTopic: StateCreator<
       : skillSelectors.selectedSkillIds(getSkillSelectionKey({ sessionId: requestedContainerId }))(
           getSkillStoreState(),
         );
-    const params = skillIds.length ? { ...input, metadata: { skillIds } } : input;
+    const knowledge = !get().activeTopicId
+      ? getNotebookSelection(accountMutationSnapshot.scope, requestedContainerId)?.scope
+      : undefined;
+    const params =
+      skillIds.length || knowledge
+        ? {
+            ...input,
+            metadata: { ...(skillIds.length && { skillIds }), ...(knowledge && { knowledge }) },
+          }
+        : input;
     const tmpId = `topic-temp-${nanoid(8)}`;
     get().internal_dispatchTopic(
       { type: 'addTopic', value: { ...params, id: tmpId } },
@@ -1305,6 +1315,12 @@ export const chatTopic: StateCreator<
         get().conversationClearGeneration === requestedGeneration;
       if (!persistenceCurrent) return;
 
+      moveNotebookSelection(
+        accountMutationSnapshot.scope,
+        requestedContainerId,
+        topicId,
+        knowledge,
+      );
       pinCommittedTopic(topicId);
       try {
         await get().refreshTopic({

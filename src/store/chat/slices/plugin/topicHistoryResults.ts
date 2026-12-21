@@ -6,6 +6,7 @@ import type { ChatStore } from '@/store/chat/store';
 import { resolveConversationClearGeneration } from '@/store/chat/utils/conversationClearGeneration';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { useUserStore } from '@/store/user';
+import { KnowledgeIdentifier } from '@/tools/knowledge/model';
 import { TopicHistoryIdentifier } from '@/tools/topicHistory';
 
 type Store = Pick<StoreApi<ChatStore>, 'getState' | 'subscribe'>;
@@ -32,7 +33,8 @@ const buffers = new WeakMap<
 
 const matchesTool = (row: UIChatMessage, result: PendingResult) =>
   row.role === 'tool' &&
-  row.plugin?.identifier === TopicHistoryIdentifier &&
+  (row.plugin?.identifier === TopicHistoryIdentifier ||
+    row.plugin?.identifier === KnowledgeIdentifier) &&
   row.parentId === result.assistantId &&
   (row.threadId ?? null) === (result.threadId ?? null);
 
