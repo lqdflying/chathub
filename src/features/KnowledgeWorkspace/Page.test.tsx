@@ -44,7 +44,11 @@ vi.mock('@/store/user', () => ({
 vi.mock('@/store/user/selectors', () => ({ authSelectors: { currentUserScope: () => 'owner' } }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/components/AntdStaticMethods', () => ({ message: { error: vi.fn() } }));
-vi.mock('@lobehub/ui', () => ({ Markdown: () => null }));
+vi.mock('./MarkdownPreview', () => ({
+  Attachment: () => null,
+  PageFiles: { Provider: ({ children }: React.PropsWithChildren) => children },
+  default: () => null,
+}));
 vi.mock('./style', () => ({ useStyles: () => ({ styles: {} }) }));
 vi.mock('./CopyReference', () => ({ default: () => null, useCopyActions: () => () => [] }));
 vi.mock('./FormatBar', () => ({ default: () => null }));

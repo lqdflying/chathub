@@ -70,10 +70,17 @@ to system context budgeting. The live estimate uses the selected notebooks.
 Calibration excludes samples with unresolved Knowledge references.
 `kb_read` normalizes the same link formats under the opt-in tool's access checks.
 
-The editor's Live preview expands common [Notion writing shortcuts](https://www.notion.com/help/keyboard-shortcuts)
-and uses CodeMirror decorations and folds. Source mode preserves literal
-input. The read renderer uses Markdown nodes for `[TOC]` and quoted
-`[!TOGGLE]` blocks. Raw HTML stays disabled.
+Live preview uses [CodeMirror decorations](https://codemirror.net/examples/decoration/)
+to render inactive blocks. A state field supplies replacements that span line
+breaks. [React portals](https://react.dev/reference/react-dom/createPortal)
+keep the mounted blocks in the current theme and locale. The focused block
+exposes its Markdown for editing. Task checkboxes dispatch document edits
+so undo and autosave apply. Source mode preserves literal input.
+
+`MarkdownPreview` shares chat's code actions, highlighting preferences and
+table controls between Live preview and Read. Read processes the full page
+so `[TOC]` can resolve headings. Quoted `[!TOGGLE]` blocks render as details.
+Raw HTML stays disabled and fenced HTML and SVG open as source.
 
 ## Notebook retrieval
 

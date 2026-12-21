@@ -1,7 +1,6 @@
 'use client';
 
 import type { EditorView } from '@codemirror/view';
-import { Markdown } from '@lobehub/ui';
 import {
   Alert,
   Breadcrumb,
@@ -15,20 +14,20 @@ import {
   Tag,
   Typography,
 } from 'antd';
-import { Download, Ellipsis, FileText, Paperclip, Plus } from 'lucide-react';
+import { Ellipsis, Paperclip, Plus } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 
 import { message } from '@/components/AntdStaticMethods';
+import { knowledgeLinks } from '@/helpers/knowledgeReference';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
 import {
   LibraryId,
   type PageInput,
   attachmentMarkdown,
-  attachmentRoot,
   notebookRoot,
   pageRoot,
 } from '@/tools/knowledge/model';
@@ -36,10 +35,10 @@ import {
 import { useCopyActions } from './CopyReference';
 import Editor from './Editor';
 import FormatBar from './FormatBar';
+import MarkdownPreview, { Attachment, PageFiles } from './MarkdownPreview';
 import { type Catalog, type Detail, api } from './catalog';
 import { pageDraft } from './drafts';
 import { exportPage, uploadAttachment } from './files';
-import { notebookBlocks } from './reading';
 import { useStyles } from './style';
 
 export default function Page({
@@ -146,6 +145,13 @@ export default function Page({
       await refresh();
       router.push(pageRoot + result.id);
     });
+  const inlineFiles = new Set<string>();
+  if (files.length && (draft.deleted || mode !== 'source')) {
+    for (const { from, ref } of knowledgeLinks(draft.markdown, globalThis.location?.origin)) {
+      if (ref.kind === 'file' && draft.markdown.slice(from - 2, from) === '](')
+        inlineFiles.add(ref.id);
+    }
+  }
   const active = catalog.pages.filter((p) => !p.deleted);
   const byId = new Map(active.map((item) => [item.id, item]));
   const ancestors = [];
@@ -239,6 +245,7 @@ export default function Page({
             ...ancestors,
           ]}
         />
+        <Tag bordered={false}>{labels[page.indexStatus as keyof typeof labels]}</Tag>
         {draft.deleted ? (
           <Button onClick={() => run(() => apply({ deleted: false }))}>{t('restore')}</Button>
         ) : (
@@ -324,49 +331,31 @@ export default function Page({
           value={draft.title}
           variant="borderless"
         />
-        <Tag>{labels[page.indexStatus as keyof typeof labels]}</Tag>
         {!draft.deleted && mode !== 'read' && <FormatBar editor={editor} />}
-        {draft.deleted || mode === 'read' ? (
-          <Markdown
-            allowHtml={false}
-            enableGithubAlert
-            enableLatex
-            remarkPlugins={[notebookBlocks]}
-          >
-            {draft.markdown}
-          </Markdown>
-        ) : (
-          <Editor
-            focusText={focusText ?? undefined}
-            live={mode === 'live'}
-            onChange={(markdown) => edit({ markdown })}
-            onFiles={upload}
-            onReady={(view) => {
-              editor.current = view;
-            }}
-            pages={active}
-            value={draft.markdown}
-          />
-        )}
-        {files
-          .filter((f) => !f.fileType.startsWith('image/'))
-          .map((f) => (
-            <div className={styles.card} key={f.id}>
-              <FileText size={18} />
-              <span>
-                {f.name} · {Math.ceil(f.size / 1024)} KB
-              </span>
-              <Button href={attachmentRoot + f.id} target="_blank" type="link">
-                {t('preview')}
-              </Button>
-              <Button
-                aria-label={t('download')}
-                download={f.name}
-                href={attachmentRoot + f.id}
-                icon={<Download size={15} />}
-              />
-            </div>
-          ))}
+        <PageFiles.Provider value={files}>
+          {draft.deleted || mode === 'read' ? (
+            <MarkdownPreview>{draft.markdown}</MarkdownPreview>
+          ) : (
+            <Editor
+              focusText={focusText ?? undefined}
+              live={mode === 'live'}
+              onChange={(markdown) => edit({ markdown })}
+              onFiles={upload}
+              onReady={(view) => {
+                editor.current = view;
+              }}
+              pages={active}
+              value={draft.markdown}
+            />
+          )}
+          {files
+            .filter((f) => !f.fileType.startsWith('image/') && !inlineFiles.has(f.id))
+            .map((f) => (
+              <div key={f.id}>
+                <Attachment id={f.id} />
+              </div>
+            ))}
+        </PageFiles.Provider>
         {!!backlinks.length && (
           <>
             <Typography.Title level={5}>{t('backlinks')}</Typography.Title>

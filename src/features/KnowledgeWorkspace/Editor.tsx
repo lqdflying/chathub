@@ -6,11 +6,13 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import { Compartment, type EditorState, type Range, StateField } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, keymap } from '@codemirror/view';
-import { useEffect, useRef } from 'react';
+import { type ReactPortal, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { knowledgeLinks, parseKnowledgeLink, referencePath } from '@/helpers/knowledgeReference';
-import { attachmentRoot, pageRoot } from '@/tools/knowledge/model';
+import { pageRoot } from '@/tools/knowledge/model';
 
+import { LiveBlock, type MountPreview, focusChanged } from './LiveBlock';
 import { blocks, inCode, insertBlock, liveFormatting } from './formatting';
 
 class TaskBox extends WidgetType {
@@ -27,7 +29,10 @@ class TaskBox extends WidgetType {
     const box = document.createElement('input');
     box.type = 'checkbox';
     box.checked = this.checked;
-    box.setAttribute('aria-label', view.state.doc.lineAt(this.position).text.slice(6));
+    box.setAttribute(
+      'aria-label',
+      view.state.sliceDoc(this.position + 3, view.state.doc.lineAt(this.position).to).trim(),
+    );
     box.addEventListener('change', () => {
       view.dispatch({
         changes: {
@@ -57,7 +62,7 @@ class Reference extends WidgetType {
     const link = document.createElement('a');
     link.href = this.href;
     link.target = '_blank';
-    link.rel = 'noopener';
+    link.rel = 'noopener noreferrer';
     if (this.image) {
       const image = document.createElement('img');
       image.alt = this.label;
@@ -66,18 +71,61 @@ class Reference extends WidgetType {
       link.append(image);
     } else {
       link.textContent = this.label;
-      link.className = this.href.startsWith(attachmentRoot) ? 'kb-file' : 'kb-link';
+      link.className = 'kb-link';
     }
     return link;
   }
 }
 
-function decorate(state: EditorState) {
+const focused = StateField.define({
+  create: () => false,
+  update: (value, tr) => tr.effects.find((effect) => effect.is(focusChanged))?.value ?? value,
+});
+
+function shouldPreviewBlock(name: string, text: string) {
+  if (name === 'Paragraph') return /\$[^\n$]+\$|\$\$/.test(text);
+  if (['Blockquote', 'OrderedList', 'BulletList'].includes(name)) {
+    // Editable task markers must stay in CodeMirror so toggling a task remains undoable.
+    return !/^\s*(?:>\s*)*(?:[*+-]|\d+[).])\s+\[[ Xx]]/m.test(text);
+  }
+  return [
+    'FencedCode',
+    'CodeBlock',
+    'Table',
+    'HorizontalRule',
+    'SetextHeading1',
+    'SetextHeading2',
+  ].includes(name);
+}
+
+function decorate(state: EditorState, mount: MountPreview) {
   const ranges: Range<Decoration>[] = [];
-  const cursor = state.selection.main;
+  const hasFocus = state.field(focused);
+  const editingRange = (from: number, to: number) =>
+    hasFocus &&
+    state.selection.ranges.some((selection) => selection.from <= to && selection.to >= from);
+  const rendered = new Set<number>();
   syntaxTree(state).iterate({
-    enter: ({ from, to, name }) => {
-      const editing = cursor.from <= to && cursor.to >= from;
+    enter: ({ from, to, name, node }) => {
+      const editing = editingRange(from, to);
+      if (!editing && node.parent?.name === 'Document') {
+        const start = state.doc.lineAt(from).from;
+        const end = state.doc.lineAt(to).to;
+        const text = state.sliceDoc(start, end);
+        if (shouldPreviewBlock(name, text) && !editingRange(start, end)) {
+          ranges.push(
+            Decoration.replace({ block: true, widget: new LiveBlock(mount, text) }).range(
+              start,
+              end,
+            ),
+          );
+          rendered.add(from);
+          return false;
+        }
+      }
+      if (name === 'ListMark' && node.nextSibling?.name === 'Task') {
+        ranges.push(Decoration.replace({}).range(from, node.nextSibling.from));
+      }
       if (name === 'TaskMarker') {
         const checked = state.sliceDoc(from, to).toLowerCase() === '[x]';
         ranges.push(Decoration.replace({ widget: new TaskBox(checked, from) }).range(from, to));
@@ -95,7 +143,7 @@ function decorate(state: EditorState) {
                 to + i,
               ),
             );
-            if (cursor.from > to + i + end.length || cursor.to < from) {
+            if (!editingRange(from, to + i + end.length)) {
               ranges.push(
                 Decoration.replace({}).range(from, to),
                 Decoration.replace({}).range(to + i, to + i + end.length),
@@ -115,12 +163,26 @@ function decorate(state: EditorState) {
       if (name === 'Link' || name === 'Image') {
         const match = state.sliceDoc(from, to).match(/^!?\[([^\]]*)]\(([^)]+)\)$/);
         const ref = match && parseKnowledgeLink(match[2], window.location.origin);
+        if (
+          match &&
+          !ref &&
+          !editing &&
+          name === 'Link' &&
+          /^(?:https?:\/\/|mailto:)/i.test(match[2])
+        ) {
+          const widget = new Reference(match[2], match[1], false);
+          ranges.push(Decoration.replace({ widget }).range(from, to));
+          return false;
+        }
         if (match && ref && (!editing || ref.kind === 'file')) {
-          const widget = new Reference(
-            referencePath(ref),
-            match[1],
-            name === 'Image' && ref.kind === 'file',
-          );
+          const widget =
+            ref.kind === 'file' && name === 'Link'
+              ? new LiveBlock(mount, match[1], ref.id)
+              : new Reference(
+                  referencePath(ref),
+                  match[1],
+                  name === 'Image' && ref.kind === 'file',
+                );
           ranges.push(Decoration.replace({ widget }).range(from, to));
           return false;
         }
@@ -131,39 +193,50 @@ function decorate(state: EditorState) {
       ) {
         ranges.push(Decoration.mark({ class: 'kb-' + name }).range(from, to));
         if (!editing) {
-          const width = name.startsWith('ATXHeading')
-            ? Number(name.at(-1)) + 1
-            : name === 'StrongEmphasis' || name === 'Strikethrough'
-              ? 2
-              : 1;
-          if (to - from > width * 2 || (name.startsWith('ATXHeading') && to - from > width)) {
-            ranges.push(Decoration.replace({}).range(from, from + width));
-            if (!name.startsWith('ATXHeading'))
-              ranges.push(Decoration.replace({}).range(to - width, to));
+          const { firstChild, lastChild } = node;
+          if (firstChild?.from === from && firstChild.to < to) {
+            const end = firstChild.to + (name.startsWith('ATXHeading') ? 1 : 0);
+            ranges.push(Decoration.replace({}).range(from, end));
+          }
+          if (
+            lastChild &&
+            lastChild.from > from &&
+            lastChild.to === to &&
+            lastChild.name.endsWith('Mark')
+          ) {
+            ranges.push(Decoration.replace({}).range(lastChild.from, to));
           }
         }
       }
     },
   });
   for (const { ref, from, to } of knowledgeLinks(state.doc.toString(), window.location.origin)) {
-    if ((cursor.from <= to && cursor.to >= from) || inCode(state, from + 1)) continue;
+    if (editingRange(from, to) || inCode(state, from + 1)) continue;
     let node = syntaxTree(state).resolveInner(from + 1);
-    while (node.parent && !['Link', 'Image', 'LinkReference'].includes(node.name))
+    while (
+      node.parent &&
+      node.parent.name !== 'Document' &&
+      !['Link', 'Image', 'LinkReference'].includes(node.name)
+    )
       node = node.parent;
-    if (node.parent) continue;
+    if (rendered.has(node.from) || ['Link', 'Image', 'LinkReference'].includes(node.name)) continue;
     const widget = new Reference(referencePath(ref), state.sliceDoc(from, to), false);
     ranges.push(Decoration.replace({ widget }).range(from, to));
   }
   return Decoration.set(ranges, true);
 }
-const preview = StateField.define({
-  create: decorate,
-  provide: (field) => EditorView.decorations.from(field),
-  update: (value, tr) =>
-    tr.docChanged || tr.selection || syntaxTree(tr.startState) !== syntaxTree(tr.state)
-      ? decorate(tr.state)
-      : value,
-});
+const createPreview = (mount: MountPreview) =>
+  StateField.define({
+    create: (state) => decorate(state, mount),
+    provide: (field) => EditorView.decorations.from(field),
+    update: (value, tr) =>
+      tr.docChanged ||
+      tr.selection ||
+      tr.effects.some((e) => e.is(focusChanged)) ||
+      syntaxTree(tr.startState) !== syntaxTree(tr.state)
+        ? decorate(tr.state, mount)
+        : value,
+  });
 
 interface Props {
   focusText?: string;
@@ -178,6 +251,23 @@ export default function Editor(props: Props) {
   const root = useRef<HTMLDivElement>(null);
   const current = useRef(props);
   current.current = props;
+  const resize = useRef<ResizeObserver | null>(null);
+  const [portals, setPortals] = useState<ReactPortal[]>([]);
+  const [preview] = useState(() => {
+    // React portals keep the chat renderer in the current theme and locale.
+    const mounted = new Map<HTMLElement, ReactPortal>();
+    let id = 0;
+    return createPreview((host, content) => {
+      if (content) {
+        mounted.set(host, createPortal(content, host, String(++id)));
+        resize.current?.observe(host);
+      } else {
+        mounted.delete(host);
+        resize.current?.unobserve(host);
+      }
+      setPortals([...mounted.values()]);
+    });
+  });
   const mode = useRef(new Compartment());
   const editor = useRef<EditorView | null>(null);
   useEffect(() => {
@@ -207,11 +297,15 @@ export default function Editor(props: Props) {
         })),
       };
     };
+    // Highlighting, expanding a toggle and wrapping long lines can all resize a mounted block.
+    resize.current = new ResizeObserver(() => editor.current?.requestMeasure());
     const view = new EditorView({
       doc: initial.value,
       extensions: [
         markdown({ base: markdownLanguage }),
         history(),
+        focused,
+        EditorView.focusChangeEffect.of((_, value) => focusChanged.of(value)),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         EditorView.lineWrapping,
         autocompletion({ override: [complete] }),
@@ -241,6 +335,8 @@ export default function Editor(props: Props) {
     editor.current = view;
     initial.onReady(view);
     return () => {
+      resize.current?.disconnect();
+      resize.current = null;
       initial.onReady(null);
       view.destroy();
       editor.current = null;
@@ -266,5 +362,10 @@ export default function Editor(props: Props) {
         selection: { anchor: at },
       });
   }, [props.focusText]);
-  return <div ref={root} />;
+  return (
+    <>
+      <div className={props.live ? 'kb-live' : 'kb-source'} ref={root} />
+      {portals}
+    </>
+  );
 }

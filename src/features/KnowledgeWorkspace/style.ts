@@ -55,7 +55,32 @@ export const useStyles = createStyles(({ css, token }) => ({
   paper: css`
     margin: auto;
     max-width: 900px;
-    padding: clamp(20px, 5vw, 72px) clamp(16px, 4vw, 48px) 96px;
+    padding: clamp(20px, 4vw, 48px) clamp(16px, 4vw, 48px) 80px;
+    .kb-markdown {
+      min-width: 0;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      .languageTitle {
+        justify-content: flex-start;
+        color: ${token.colorTextSecondary};
+      }
+      [data-code-type='highlighter'] {
+        border-radius: 10px;
+        box-shadow: inset 0 0 0 1px ${token.colorBorderSecondary};
+      }
+      .markdown-alert {
+        padding-block: 12px;
+        border-start-end-radius: 8px;
+        border-end-end-radius: 8px;
+        background: ${token.colorFillQuaternary};
+      }
+      table {
+        max-width: 100%;
+      }
+    }
+    > .kb-markdown {
+      margin-top: 24px;
+    }
     .cm-editor {
       font-size: 16px;
       color: ${token.colorText};
@@ -64,18 +89,59 @@ export const useStyles = createStyles(({ css, token }) => ({
       outline: none;
     }
     .cm-content {
-      padding: 12px 0 80px;
+      min-width: 0;
+      padding: 16px 0 40px;
       caret-color: ${token.colorText};
     }
     .cm-scroller {
       font-family: inherit;
-      line-height: 1.85;
+      line-height: 1.7;
       overflow: visible;
       min-height: 42vh;
+    }
+    .kb-source .cm-scroller {
+      font-family: ${token.fontFamilyCode};
+      font-size: 14px;
     }
     .cm-line {
       padding: 0;
       overflow-wrap: anywhere;
+    }
+    .kb-live .cm-line:has(> br:only-child) {
+      line-height: 0.95;
+    }
+    .kb-block {
+      position: relative;
+      display: flow-root;
+      white-space: normal;
+      max-width: 100%;
+    }
+    .kb-edit-block {
+      position: absolute;
+      inset-inline-start: -27px;
+      inset-block-start: 1px;
+      z-index: 1;
+      display: grid;
+      place-items: center;
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      cursor: pointer;
+      border: 0;
+      border-radius: 6px;
+      color: ${token.colorTextTertiary};
+      background: ${token.colorBgContainer};
+      &:hover,
+      &:focus-visible {
+        color: ${token.colorText};
+        background: ${token.colorFillTertiary};
+      }
+    }
+    @media (hover: hover) {
+      .kb-block:not(:hover, :focus-within) .kb-edit-block,
+      .cm-editor:not(:hover, :focus-within) .cm-foldGutter {
+        opacity: 0;
+      }
     }
     .cm-tooltip {
       background: ${token.colorBgElevated};
@@ -97,13 +163,16 @@ export const useStyles = createStyles(({ css, token }) => ({
       font-weight: 650;
     }
     .kb-ATXHeading1 {
-      font-size: 1.75em;
+      font-size: 1.8em;
     }
     .kb-ATXHeading2 {
-      font-size: 1.4em;
+      font-size: 1.5em;
     }
     .kb-ATXHeading3 {
-      font-size: 1.2em;
+      font-size: 1.25em;
+    }
+    .kb-ATXHeading4 {
+      font-size: 1.125em;
     }
     .kb-Emphasis {
       font-style: italic;
@@ -112,15 +181,22 @@ export const useStyles = createStyles(({ css, token }) => ({
       text-decoration: line-through;
     }
     .kb-InlineCode {
-      background: ${token.colorFillSecondary};
-      font-family: monospace;
+      border: 1px solid ${token.colorBorderSecondary};
+      border-radius: 5px;
+      background: ${token.colorFillQuaternary};
+      padding: 0.12em 0.35em;
+      font-family: ${token.fontFamilyCode};
+      font-size: 0.9em;
     }
     .cm-gutters {
+      z-index: 0;
+      pointer-events: none;
       background: transparent;
       color: ${token.colorTextTertiary};
       border: none;
     }
-    .cm-foldGutter {
+    .cm-foldGutter .cm-gutterElement > span {
+      pointer-events: auto;
       cursor: pointer;
     }
     .cm-foldPlaceholder {
@@ -156,7 +232,11 @@ export const useStyles = createStyles(({ css, token }) => ({
       color: ${token.colorTextTertiary};
       border-bottom: 1px solid ${token.colorBorder};
     }
-    input[type='checkbox'] {
+    .cm-line input[type='checkbox'] {
+      width: 16px;
+      height: 16px;
+      margin: 0 3px 0 0;
+      vertical-align: -2px;
       cursor: pointer;
       accent-color: ${token.colorPrimary};
     }
@@ -179,15 +259,63 @@ export const useStyles = createStyles(({ css, token }) => ({
     .kb-depth-3 {
       padding-inline-start: 32px;
     }
+    .kb-file-host {
+      display: inline-block;
+      vertical-align: middle;
+      max-width: 100%;
+    }
     .kb-file {
-      padding: 5px 12px;
-      border-radius: 8px;
+      display: inline-flex;
+      max-width: 100%;
+      vertical-align: middle;
+      align-items: center;
+      border-radius: 10px;
       border: 1px solid ${token.colorBorder};
+      background: ${token.colorBgContainer};
+      box-shadow: ${token.boxShadowTertiary};
+      &.kb-file > a {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        color: ${token.colorText};
+        font-size: 14px;
+        font-weight: 500;
+        padding: 10px 12px;
+        text-decoration: none;
+        min-width: 0;
+        &:hover {
+          color: ${token.colorLink};
+        }
+      }
+      svg {
+        flex: none;
+        color: ${token.colorTextSecondary};
+      }
+      a:first-child svg {
+        color: ${token.colorPrimary};
+      }
+      span {
+        overflow-wrap: anywhere;
+        white-space: normal;
+      }
+      small {
+        white-space: nowrap;
+        color: ${token.colorTextTertiary};
+      }
+      > a:last-child {
+        flex: none;
+        border-inline-start: 1px solid ${token.colorBorderSecondary};
+      }
     }
     img {
       max-width: 100%;
       max-height: 60vh;
-      border-radius: 8px;
+      object-fit: contain;
+      border-radius: 10px;
+    }
+    .cm-line > a > img {
+      vertical-align: middle;
+      box-shadow: 0 0 0 1px ${token.colorBorderSecondary};
     }
     a {
       color: ${token.colorLink};
@@ -221,7 +349,7 @@ export const useStyles = createStyles(({ css, token }) => ({
     overflow: auto;
   `,
   title: css`
-    font-size: clamp(26px, 3vw, 38px);
+    font-size: clamp(28px, 3.5vw, 38px);
     padding: 0;
     font-weight: 700;
     letter-spacing: -0.03em;
