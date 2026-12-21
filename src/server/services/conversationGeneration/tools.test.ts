@@ -4,6 +4,7 @@ import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { memoryEntryOriginKey } from '@/helpers/assistantMemory';
+import * as conversationTools from '@/server/services/conversationTools';
 import { ArtifactsManifest } from '@/tools/artifacts';
 import { DalleManifest } from '@/tools/dalle';
 import { MemoryApiName, MemoryManifest } from '@/tools/memory';
@@ -150,6 +151,33 @@ describe('executeConversationToolStep', () => {
       success: true,
     });
   });
+
+  it.each([false, true])(
+    'stops a repeated Knowledge failure only when blocked (%s)',
+    async (retryBlocked) => {
+      const prepare = vi.spyOn(conversationTools, 'prepareConversationTool').mockResolvedValueOnce({
+        error: 'File unavailable',
+        reason: 'file_unavailable',
+        retryBlocked,
+      });
+      try {
+        const identifier = 'lobe-knowledge-base';
+        const result = await executeConversationToolStep({
+          assistantMessage,
+          attempt: 1,
+          config: { ...operationConfig, plugins: [identifier] },
+          db: {} as any,
+          operationId: 'operation-1',
+          payload: payload({ apiName: 'kb_attach', identifier, type: 'builtin' }),
+          userId: 'user-1',
+        });
+        expect(prepare).toHaveBeenCalledOnce();
+        expect(result).toMatchObject({ shouldContinue: !retryBlocked, success: false });
+      } finally {
+        prepare.mockRestore();
+      }
+    },
+  );
 
   it('gates Topic History on the enabled plugins and continues with the source result', async () => {
     const request = {

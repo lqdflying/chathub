@@ -24,6 +24,7 @@ const Knowledge = memo(() => {
   if (!enableKnowledgeBase) return null;
   const content = (
     <Action
+      disabled={!items.length}
       dropdown={{
         maxHeight: 500,
         maxWidth: 480,

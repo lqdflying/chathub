@@ -10,6 +10,7 @@ import { lambdaClient } from '@/libs/trpc/client';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
+import { isPendingUncreatedTopicId } from '@/store/chat/utils/pendingTopicClientId';
 import { selectionKey, useNotebookSelections } from '@/store/knowledgeBase/selection';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
@@ -31,14 +32,18 @@ export const useControls = ({
   const session = useChatStore((s) => s.activeId);
   const group = useChatStore((s) => s.activeSessionType === 'group');
   const topicId = useChatStore((s) => s.activeTopicId);
+  const pending = useChatStore((s) =>
+    isPendingUncreatedTopicId(s.pendingTopicClientIds, s.activeTopicId),
+  );
   const topicScope = useChatStore(
     (s) => s.topicMaps[session]?.find((row) => row.id === topicId)?.metadata?.knowledge,
   );
   const agent = useAgentStore((s) => agentSelectors.currentAgentConfig(s)?.id);
   const key = selectionKey(account ?? '', session, topicId);
   const selected = useNotebookSelections((s) => s[key]);
-  const { data, mutate } = useSWR(enabled && account ? ['notebook-selection', key] : null, () =>
-    lambdaClient.notebook.selection.query({ topicId }),
+  const { data, mutate } = useSWR(
+    enabled && account && !pending ? ['notebook-selection', key] : null,
+    () => lambdaClient.notebook.selection.query({ topicId }),
   );
   const choices = data?.notebooks ?? [];
   const current = group
@@ -112,6 +117,7 @@ export const useControls = ({
       setUpdating(false);
     }
   };
+  if (pending) return [];
   const items: ItemType[] = [
     {
       key: 'automatic',

@@ -1316,6 +1316,38 @@ describe('ChatPluginAction', () => {
   });
 
   describe('invokeBuiltinTool', () => {
+    it.each([false, true])('respects the Knowledge retry decision (%s)', async (retryBlocked) => {
+      const prepare = vi.spyOn(conversationToolsService, 'prepare').mockResolvedValueOnce({
+        error: 'File unavailable',
+        reason: 'file_unavailable',
+        retryBlocked,
+      });
+      useChatStore.setState({
+        activeId: 'session',
+        activeTopicId: 'topic',
+        internal_updateMessageContent: vi.fn(),
+        messagesMap: {
+          [messageMapKey('session', 'topic')]: [
+            {
+              id: 'tool',
+              parentId: 'parent',
+              role: 'tool',
+              sessionId: 'session',
+              topicId: 'topic',
+            } as UIChatMessage,
+          ],
+        },
+      });
+      const result = await useChatStore.getState().invokeBuiltinTool('tool', {
+        apiName: 'kb_attach',
+        arguments: '{}',
+        identifier: 'lobe-knowledge-base',
+        type: 'builtin',
+      } as ChatToolPayload);
+      expect(prepare).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({ outcome: 'failed', shouldContinue: !retryBlocked });
+    });
+
     it.each([false, true])('keeps history on the requesting topic and honors Stop (%s)', async (stop) => {
       const read = createDeferred<Record<string, unknown>>();
       const invoke = vi.spyOn(topicService, 'runHistoryTool').mockReturnValue(read.promise);

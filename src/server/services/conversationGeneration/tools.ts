@@ -426,7 +426,9 @@ export const invokeConversationTool = async ({
     return {
       content: JSON.stringify(result),
       inputHash,
-      shouldContinue: !('status' in result && result.status === 'pending'),
+      shouldContinue:
+        !('status' in result && result.status === 'pending') &&
+        !('retryBlocked' in result && result.retryBlocked),
       success: !('error' in result),
     };
   }

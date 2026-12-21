@@ -53,9 +53,9 @@ const ChangeProposal = ({
   const { failed, save, saving } = useDecision({ messageId, proposalHash });
   const [preview, setPreview] = useState<{
     id: string;
-    title?: string | null;
     instructions?: string | null;
     proposed: string;
+    title?: string | null;
   }>();
   const [stale, setStale] = useState(false);
   useEffect(() => {
@@ -63,7 +63,7 @@ const ChangeProposal = ({
     const request = knowledge
       ? conversationToolsService
           .previewKnowledge(messageId, proposalHash)
-          .then((p) => ({ id: p.api, title: p.api, instructions: p.before, proposed: p.after }))
+          .then((p) => ({ id: p.api, instructions: p.before, proposed: p.after, title: p.api }))
       : conversationToolsService.previewRole(messageId, proposalHash);
     void request
       .then((value) => {
@@ -93,7 +93,13 @@ const ChangeProposal = ({
       )}
       {(stale || failed) && (
         <Typography.Text role="alert" type="danger">
-          {t(stale ? 'conversationTools.stale' : 'conversationTools.failed')}
+          {t(
+            stale
+              ? knowledge
+                ? 'conversationTools.knowledgeStale'
+                : 'conversationTools.stale'
+              : 'conversationTools.failed',
+          )}
         </Typography.Text>
       )}
       <Flexbox gap={8} horizontal style={{ flexWrap: 'wrap' }}>
@@ -268,6 +274,7 @@ const Questions = ({
 };
 
 const ConversationRender = ({
+  apiName,
   args,
   content,
   identifier,
@@ -280,6 +287,7 @@ const ConversationRender = ({
   if (!result || 'error' in result)
     return (
       <Typography.Text type="danger">
+        {identifier === KnowledgeIdentifier && apiName && <strong>{apiName} · </strong>}
         {result?.error ?? t('conversationTools.failed')}
       </Typography.Text>
     );
@@ -336,9 +344,18 @@ const ConversationRender = ({
       </Flexbox>
     );
   }
+  const receipt = () => {
+    if (identifier !== KnowledgeIdentifier) return t(`conversationTools.${result.status}`);
+    if (result.status === 'rejected') return t('conversationTools.knowledgeRejected');
+    if (apiName === 'kb_create') return t('conversationTools.knowledgeCreated');
+    if (apiName === 'kb_attach') return t('conversationTools.knowledgeAttached');
+    if (apiName === 'kb_delete') return t('conversationTools.knowledgeTrashed');
+    if (apiName === 'kb_update') return t('conversationTools.knowledgeUpdated');
+    return t('conversationTools.knowledgeApproved');
+  };
   return (
     <Flexbox gap={8} style={card}>
-      <Typography.Text strong>{t(`conversationTools.${result.status}`)}</Typography.Text>
+      <Typography.Text strong>{receipt()}</Typography.Text>
       {identifier === AskUserIdentifier &&
         form.success &&
         form.data.questions.map(({ question }, i) => {

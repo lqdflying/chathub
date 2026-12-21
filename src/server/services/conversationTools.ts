@@ -2,6 +2,7 @@ import { INBOX_SESSION_ID } from '@lobechat/const';
 import type { LobeChatDatabase, Transaction } from '@lobechat/database';
 import { TRPCError } from '@trpc/server';
 import { and, desc, eq, gt, inArray, isNull, lte } from 'drizzle-orm';
+import isEqual from 'fast-deep-equal';
 
 import {
   agents,
@@ -38,11 +39,18 @@ import {
   roleReadArgs,
   todoArgs,
 } from '@/tools/conversation/schema';
-
+import { KnowledgeManifest } from '@/tools/knowledge';
 import { KnowledgeIdentifier } from '@/tools/knowledge/model';
+import { safeParseJSON } from '@/utils/safeParseJSON';
+
 import { withConversationWriteLockOrThrow } from './conversationWriteLock';
-import { writePage } from './knowledge/pages';
-import { knowledgeAccess, prepareKnowledgeChange, readKnowledge } from './knowledge/tools';
+import { missing, writePage } from './knowledge/pages';
+import {
+  knowledgeAccess,
+  knowledgeFailure,
+  prepareKnowledgeChange,
+  readKnowledge,
+} from './knowledge/tools';
 import { canResumeToolTurn } from './skillTools';
 
 type Database = LobeChatDatabase | Transaction;
@@ -69,8 +77,7 @@ const findRoleParent = async (db: Database, userId: string, parentId: string) =>
 
 type RoleParent = Awaited<ReturnType<typeof findRoleParent>>;
 
-// Check persisted decisions even if the provider emits a tool absent from its request.
-const hasRoleDecision = async (db: Database, userId: string, parent: RoleParent) => {
+const currentTurnTools = async (db: Database, userId: string, parent: RoleParent) => {
   const scope = and(
     eq(messages.userId, userId),
     parent.topicId ? eq(messages.topicId, parent.topicId) : isNull(messages.topicId),
@@ -100,20 +107,53 @@ const hasRoleDecision = async (db: Database, userId: string, parent: RoleParent)
         parent.groupId && parent.agentId ? eq(messages.agentId, parent.agentId) : undefined,
       ),
     );
+  return and(
+    eq(messages.userId, userId),
+    eq(messages.role, 'tool'),
+    eq(messagePlugins.userId, userId),
+    inArray(messages.parentId, turnParents),
+  );
+};
+
+// Check persisted decisions even if the provider emits a tool absent from its request.
+const hasRoleDecision = async (db: Database, userId: string, parent: RoleParent) => {
+  const scope = await currentTurnTools(db, userId, parent);
   const results = await db
     .select({ content: messages.content })
     .from(messages)
     .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
+    .where(and(scope, eq(messagePlugins.identifier, RoleIdentifier)));
+  return results.some(({ content }) => readRoleDecision(content));
+};
+
+// Intervening reads can hide a repeated failure from the consecutive-batch loop guard.
+const repeatedKnowledgeFailure = async (
+  db: Database,
+  userId: string,
+  parentId: string,
+  apiName: string,
+  args: unknown,
+  reason: string,
+) => {
+  const parent = await findRoleParent(db, userId, parentId);
+  if (!parent) return false;
+  const scope = await currentTurnTools(db, userId, parent);
+  const previous = await db
+    .select({ args: messagePlugins.arguments, content: messages.content })
+    .from(messages)
+    .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
     .where(
       and(
-        eq(messages.userId, userId),
-        eq(messages.role, 'tool'),
-        eq(messagePlugins.userId, userId),
-        eq(messagePlugins.identifier, RoleIdentifier),
-        inArray(messages.parentId, turnParents),
+        scope,
+        eq(messagePlugins.identifier, KnowledgeIdentifier),
+        eq(messagePlugins.apiName, apiName),
       ),
     );
-  return results.some(({ content }) => readRoleDecision(content));
+  return previous.some(
+    (row) =>
+      safeParseJSON(row.content ?? '')?.reason === reason &&
+      isEqual(safeParseJSON(row.args ?? ''), args),
+  );
 };
 
 const findSpeaker = async (db: Database, userId: string, parent: RoleParent) => {
@@ -163,9 +203,9 @@ export const loadSavedAssistantRole = async (db: Database, userId: string, paren
 
 const resolveAccess = async (db: Database, userId: string, parentId: string) => {
   const parent = await findRoleParent(db, userId, parentId);
-  if (!parent) throw conflict();
+  if (!parent) throw missing();
   const speaker = await findSpeaker(db, userId, parent);
-  if (!speaker) throw conflict();
+  if (!speaker) throw missing();
   return knowledgeAccess(db, userId, parentId, parent, speaker.id);
 };
 
@@ -181,15 +221,43 @@ export const prepareConversationTool = async (
 ) => {
   const { apiName, args, identifier, parentId } = input;
   if (identifier === KnowledgeIdentifier) {
+    const operation = KnowledgeManifest.api.some((entry) => entry.name === apiName)
+      ? apiName
+      : 'unknown';
     try {
       const access = await resolveAccess(db, userId, parentId);
-      if (['kb_list', 'kb_read', 'kb_search'].includes(apiName))
-        return { data: await readKnowledge(access, apiName, args) };
+      if (['kb_list', 'kb_read', 'kb_search'].includes(apiName)) {
+        const data = await readKnowledge(access, apiName, args);
+        logGenerationDebugSafe('builtin_tool_settled', {
+          operation,
+          outcome: 'completed',
+          toolName: identifier,
+        });
+        return { data };
+      }
       const { proposalHash } = await prepareKnowledgeChange(access, apiName, args);
+      logGenerationDebugSafe('builtin_tool_settled', {
+        operation,
+        outcome: 'pending',
+        toolName: identifier,
+      });
       return { proposalHash, status: 'pending' as const };
-    } catch {
+    } catch (error) {
+      const failure = knowledgeFailure(error, apiName);
+      const retryBlocked =
+        failure.reason !== 'internal_error' &&
+        (await repeatedKnowledgeFailure(db, userId, parentId, apiName, args, failure.reason));
+      logGenerationDebugSafe('builtin_tool_settled', {
+        operation,
+        outcome: 'failed',
+        reason: failure.reason,
+        retryBlocked,
+        toolName: identifier,
+      });
       return {
-        error: 'Check Knowledge Base access, selected notebooks, arguments and current revision.',
+        ...failure,
+        error: (retryBlocked ? 'Repeated attempt stopped. ' : '') + failure.error,
+        retryBlocked,
       };
     }
   }
@@ -309,9 +377,11 @@ export const previewKnowledge = async (
   userId: string,
   messageId: string,
   hash: string,
-) =>
-  (await knowledgePreview(db, userId, await getPendingRequest(db, userId, messageId, hash), hash))
-    .preview;
+) => {
+  const request = await getPendingRequest(db, userId, messageId, hash);
+  const { preview } = await knowledgePreview(db, userId, request, hash);
+  return preview;
+};
 
 export const previewAssistantRole = async (
   db: LobeChatDatabase,

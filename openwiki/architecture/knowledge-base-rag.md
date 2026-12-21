@@ -82,6 +82,9 @@ A missing selection uses the current assistant. In a group, the server checks
 that the speaker belongs to the group and is enabled before using their
 notebook. Explicit selections override the default. An empty list has no
 access. The draft travels with topic creation and temporary user messages.
+While a client-generated topic ID is pending, the Knowledge control uses
+[SWR conditional fetching](https://swr.vercel.app/docs/conditional-fetching)
+to postpone `notebook.selection` until the server has saved the topic.
 Summary updates preserve the saved selection. Both chat producers resolve
 scope from persisted messages and topic ownership. The file set includes
 page attachments and enabled assistant assignments. Selecting the Library
@@ -95,6 +98,22 @@ file candidates by cosine similarity. Only ready, current revisions with the
 active fingerprint qualify. Literal searches also read saved Markdown and
 extracted file text. A page citation carries a `page:` source ID and opens
 the matching chunk in the page editor.
+
+### Knowledge tool attachments and retries
+
+`kb_attach` checks file ownership and the page revision when preparing,
+previewing and approving a change. An owned file must belong to a selected
+source, a `messages_files` row in the topic, or a successful Sandbox result
+in that topic. The last case requires an exact `files[].fileId` match on a
+built-in Sandbox tool message. Approval inserts a Markdown reference to the
+existing file. It does not copy S3 bytes.
+
+With `CHATHUB_GENERATION_DEBUG=1`, filter `builtin_tool_settled` by
+`toolName=lobe-knowledge-base`. The server logs the operation, outcome,
+failure reason and retry decision without arguments, IDs or file contents.
+The worker and browser stop automatic continuation when the same operation
+with unchanged arguments fails again for the same reason in a user turn.
+Intervening reads do not reset this check. A corrected request can succeed.
 
 ## Content boundary
 

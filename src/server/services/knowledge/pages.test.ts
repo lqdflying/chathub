@@ -23,6 +23,7 @@ import {
   knowledgeRevisions,
   messagePlugins,
   messages,
+  messagesFiles,
   sessions,
   topics,
   users,
@@ -421,6 +422,214 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
     ]) {
       expect(await read(link)).toHaveProperty('error');
     }
+  });
+
+  const addTopicMessage = async (
+    role: 'tool' | 'user' | 'assistant',
+    content = '',
+    parentId?: string,
+  ) => {
+    const [row] = await db
+      .insert(messages)
+      .values({ role, content, parentId, userId, topicId, sessionId })
+      .returning();
+    return row.id;
+  };
+
+  it('stops the same failed attachment across intervening reads only for the current turn', async () => {
+    const page = await db.transaction((tx) => writePage(tx, userId, initial));
+    const args = { fileId: 'private-file-id', pageId: page.id, revision: page.revision };
+    const prepare = (parentId: string, input: unknown = args) =>
+      prepareConversationTool(db, userId, {
+        apiName: 'kb_attach',
+        identifier: KnowledgeIdentifier,
+        args: input,
+        parentId,
+      });
+    await addTopicMessage('user');
+    const parent = await addTopicMessage('assistant');
+    const failure = await prepare(parent);
+    expect(failure).toMatchObject({ reason: 'file_unavailable', retryBlocked: false });
+    await db.insert(messagePlugins).values({
+      id: await addTopicMessage('tool', JSON.stringify(failure), parent),
+      userId,
+      identifier: KnowledgeIdentifier,
+      arguments: JSON.stringify(args),
+      apiName: 'kb_attach',
+      type: 'builtin',
+    });
+    const reader = await addTopicMessage('assistant');
+    const read = await prepareConversationTool(db, userId, {
+      identifier: KnowledgeIdentifier,
+      apiName: 'kb_read',
+      parentId: reader,
+      args: { id: page.id },
+    });
+    expect(read).toHaveProperty('data');
+    await addTopicMessage('tool', JSON.stringify(read), reader);
+    const retry = await addTopicMessage('assistant');
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.stubEnv('CHATHUB_GENERATION_DEBUG', '1');
+    try {
+      expect(await prepare(retry)).toMatchObject({
+        reason: 'file_unavailable',
+        retryBlocked: true,
+      });
+      const entry = log.mock.calls.find(
+        ([tag]) => tag === '[chathub-generation-debug:builtin_tool_settled]',
+      );
+      expect(JSON.parse(entry![1])).toMatchObject({
+        operation: 'kb_attach',
+        outcome: 'failed',
+        reason: 'file_unavailable',
+        retryBlocked: true,
+      });
+      expect(JSON.stringify(entry)).not.toContain(page.id);
+      expect(JSON.stringify(entry)).not.toContain(args.fileId);
+    } finally {
+      vi.unstubAllEnvs();
+      log.mockRestore();
+    }
+    expect(await prepare(retry, { ...args, fileId: 'other' })).toMatchObject({
+      retryBlocked: false,
+    });
+    expect(await prepare(retry, { ...args, revision: null })).toMatchObject({
+      reason: 'invalid_arguments',
+    });
+    await addTopicMessage('user');
+    expect(await prepare(await addTopicMessage('assistant'))).toMatchObject({
+      retryBlocked: false,
+    });
+  });
+
+  it('attaches only verified topic files and rechecks access at approval before moving a page to Trash', async () => {
+    const page = await db.transaction((tx) => writePage(tx, userId, initial));
+    const image = {
+      fileType: 'image/png',
+      name: 'export.png',
+      size: 12,
+      url: 'private/export.png',
+    };
+    const [file, foreign] = await db
+      .insert(files)
+      .values([
+        { ...image, userId },
+        { ...image, userId: other },
+      ])
+      .returning();
+    const [elsewhere] = await db.insert(topics).values({ sessionId, userId }).returning();
+    const exported = JSON.stringify({
+      success: true,
+      files: [
+        { fileId: file.id, filename: file.name },
+        { fileId: foreign.id, filename: foreign.name },
+      ],
+    });
+    const sandbox = await addTopicMessage('tool', exported);
+    await db.insert(messagePlugins).values({
+      id: sandbox,
+      userId,
+      identifier: 'lobe-sandbox--work',
+      apiName: 'exportFile',
+      type: 'builtin',
+    });
+    const parentId = await addTopicMessage('assistant');
+    const target = { pageId: page.id, revision: 1 };
+    const attach = { ...target, fileId: file.id };
+    const prepare = (apiName: string, args: unknown) =>
+      prepareConversationTool(db, userId, {
+        apiName,
+        args,
+        identifier: KnowledgeIdentifier,
+        parentId,
+      });
+    const requestApproval = async (apiName: string, args: unknown) => {
+      const result = await prepare(apiName, args);
+      expect(result).toMatchObject({ status: 'pending' });
+      if (!('proposalHash' in result)) throw new Error('Expected proposal');
+      const id = await addTopicMessage('tool', JSON.stringify(result), parentId);
+      await db.insert(messagePlugins).values({
+        id,
+        userId,
+        identifier: KnowledgeIdentifier,
+        apiName,
+        arguments: JSON.stringify(args),
+        type: 'builtin',
+      });
+      return {
+        messageId: id,
+        proposalHash: result.proposalHash,
+        decision: { action: 'approve' as const },
+      };
+    };
+    expect(await prepare('kb_attach', { ...attach, fileId: foreign.id })).toMatchObject({
+      reason: 'file_unavailable',
+    });
+    expect(
+      await prepare('kb_attach', {
+        ...attach,
+        fileId: 'https://elsewhere.example/webapi/knowledge/' + file.id,
+      }),
+    ).toMatchObject({ reason: 'file_unavailable' });
+    const proposal = await requestApproval('kb_attach', attach);
+    expect((await pageDetail(db, userId, page.id)).files).toEqual([]);
+    await db.update(messages).set({ topicId: elsewhere.id }).where(eq(messages.id, sandbox));
+    await expect(decideConversationTool(db, userId, proposal)).rejects.toThrow();
+    expect(await prepare('kb_attach', attach)).toMatchObject({ reason: 'file_unavailable' });
+    await db.update(messages).set({ topicId }).where(eq(messages.id, sandbox));
+    await db
+      .update(messagePlugins)
+      .set({ identifier: KnowledgeIdentifier })
+      .where(eq(messagePlugins.id, sandbox));
+    expect(await prepare('kb_attach', attach)).toMatchObject({ reason: 'file_unavailable' });
+    await db
+      .update(messagePlugins)
+      .set({ identifier: 'lobe-sandbox' })
+      .where(eq(messagePlugins.id, sandbox));
+    await db
+      .update(messages)
+      .set({ content: JSON.stringify({ success: false, files: [{ fileId: file.id }] }) })
+      .where(eq(messages.id, sandbox));
+    expect(await prepare('kb_attach', attach)).toMatchObject({ reason: 'file_unavailable' });
+    await db
+      .insert(messagesFiles)
+      .values({ fileId: file.id, userId, messageId: await addTopicMessage('user') });
+    expect(await prepare('kb_attach', attach)).toMatchObject({ status: 'pending' });
+    expect(
+      await prepare('kb_attach', { ...attach, fileId: '/webapi/knowledge/' + file.id }),
+    ).toMatchObject({ status: 'pending' });
+    await db.delete(messagesFiles).where(eq(messagesFiles.fileId, file.id));
+    await db.update(messages).set({ content: exported }).where(eq(messages.id, sandbox));
+    expect(await decideConversationTool(db, userId, proposal)).toMatchObject({
+      pageId: page.id,
+      status: 'approved',
+    });
+    const saved = await pageDetail(db, userId, page.id);
+    expect(saved.files).toMatchObject([{ id: file.id }]);
+    expect(saved.page.markdown).toContain(attachmentMarkdown(file));
+    expect(await prepare('kb_list', {})).toMatchObject({
+      data: { sources: expect.arrayContaining([expect.objectContaining({ id: file.id })]) },
+    });
+    expect(await prepare('kb_search', { query: file.name })).toMatchObject({
+      data: { hits: expect.arrayContaining([expect.objectContaining({ id: page.id })]) },
+    });
+    expect(await prepare('kb_attach', attach)).toMatchObject({ reason: 'stale_revision' });
+    const rename = await requestApproval('kb_update', {
+      pageId: page.id,
+      revision: saved.page.revision,
+      title: 'Renamed after attachment',
+    });
+    await decideConversationTool(db, userId, rename);
+    const updated = await getPage(db, userId, page.id);
+    expect(updated.title).toBe('Renamed after attachment');
+    expect(updated.markdown).toBe(saved.page.markdown);
+    const remove = await requestApproval('kb_delete', {
+      pageId: page.id,
+      revision: updated.revision,
+    });
+    expect((await getPage(db, userId, page.id)).deleted).toBe(false);
+    await decideConversationTool(db, userId, remove);
+    expect((await getPage(db, userId, page.id)).deleted).toBe(true);
   });
 
   it('requires assistant opt-in and a fresh user approval even with automatic retrieval disabled', async () => {

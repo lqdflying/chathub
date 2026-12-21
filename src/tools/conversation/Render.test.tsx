@@ -3,6 +3,7 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { conversationToolsService } from '@/services/conversationTools';
+import { KnowledgeIdentifier } from '@/tools/knowledge/model';
 
 import ConversationRender from './Render';
 import { AskUserIdentifier, RoleIdentifier, RoleReadIdentifier, TodoIdentifier } from './index';
@@ -47,6 +48,25 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 describe('conversation tool cards', () => {
+  it.each([
+    ['kb_create', 'approved', 'knowledgeCreated'],
+    ['kb_update', 'approved', 'knowledgeUpdated'],
+    ['kb_attach', 'approved', 'knowledgeAttached'],
+    ['kb_delete', 'approved', 'knowledgeTrashed'],
+    ['kb_create', 'rejected', 'knowledgeRejected'],
+  ])('shows a Knowledge Base receipt for %s %s', (apiName, status, label) => {
+    render(
+      <ConversationRender
+        apiName={apiName}
+        args={{}}
+        content={{ pageId: 'page', status }}
+        identifier={KnowledgeIdentifier}
+        messageId="kb"
+      />,
+    );
+    expect(screen.getByText('conversationTools.' + label)).toBeTruthy();
+    expect(screen.queryByText('conversationTools.' + status)).toBeNull();
+  });
   const ask = (content: object = pending) => (
     <ConversationRender
       args={{ questions }}

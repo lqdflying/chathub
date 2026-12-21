@@ -703,7 +703,9 @@ export const chatPlugin: StateCreator<
           data,
           outcome,
           shouldContinue:
-            !isHardCancelled() && !('status' in result && result.status === 'pending'),
+            !isHardCancelled() &&
+            !('status' in result && result.status === 'pending') &&
+            !('retryBlocked' in result && result.retryBlocked),
         };
       }
       let data;
@@ -1281,8 +1283,13 @@ export const chatPlugin: StateCreator<
           .catch(() => undefined);
       }
     }
-    // A sibling tool must not resume the model before the user responds.
+    // A successful sibling must not restart a blocked retry or bypass an approval.
+    const blockedRetry = completedResults.some(
+      ({ outcome, payload, shouldContinue }) =>
+        payload.identifier === KnowledgeIdentifier && outcome === 'failed' && shouldContinue === false,
+    );
     if (
+      blockedRetry ||
       completedResults.some(
         ({ outcome, payload, shouldContinue }) =>
           (payload.identifier === SkillLoaderManifest.identifier || isConversationTool(payload.identifier)) &&
@@ -1291,7 +1298,7 @@ export const chatPlugin: StateCreator<
       )
     ) {
       logToolLoopContinue('tool_loop_continue_skipped', assistantId, get(), {
-        reason: 'tool_input_pending',
+        reason: blockedRetry ? 'knowledge_retry_blocked' : 'tool_input_pending',
         ...outcomeCounts,
       });
       if (deferredLane) get().internal_clearDurableLaneDeferred(deferredLane.key);

@@ -1,5 +1,6 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { TRPCError } from '@trpc/server';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { sha256 } from 'js-sha256';
 import { z } from 'zod';
 
@@ -9,6 +10,7 @@ import {
   chunks,
   fileChunks,
   files,
+  messagePlugins,
   messages,
   messagesFiles,
   knowledgePages as pages,
@@ -20,6 +22,8 @@ import {
   attachmentMarkdown,
   pageInput,
 } from '@/tools/knowledge/model';
+import { isSandboxToolIdentifier } from '@/tools/sandbox/const';
+import { safeParseJSON } from '@/utils/safeParseJSON';
 
 import { type Database, getPage, listNotebooks, missing, references, stale } from './pages';
 import { messageScope, pageScope, readTopicDraft, scopeFiles, searchKnowledge } from './search';
@@ -39,6 +43,83 @@ const drafts = {
   kb_delete: target.strict(),
   kb_update: target.extend(z.object({ ...fields, append: text }).partial().shape).strict(),
 };
+
+const errors = {
+  file_unavailable:
+    'Use the fileId of a file uploaded or exported in this topic, or a source in a selected notebook. Do not retry the same file ID.',
+  knowledge_disabled: 'Enable Knowledge Base tools for this assistant before using them.',
+  no_notebooks: 'Select a notebook in the Knowledge Base menu before running this tool.',
+  notebook_unavailable: 'Use a selected notebook ID from kb_list.',
+  parent_unavailable:
+    'Choose a parent page in the destination notebook or use an empty parentId for the root.',
+};
+
+class KnowledgeToolError extends TRPCError {
+  constructor(readonly reason: keyof typeof errors) {
+    super({ code: 'BAD_REQUEST', message: errors[reason] });
+  }
+}
+
+export function knowledgeFailure(error: unknown, api: string) {
+  if (error instanceof KnowledgeToolError) return { error: error.message, reason: error.reason };
+  if (error instanceof z.ZodError)
+    return {
+      error:
+        api === 'kb_attach'
+          ? 'kb_attach requires only pageId, fileId and the current integer revision from kb_read.'
+          : 'Invalid Knowledge Base arguments. Check the tool schema before retrying.',
+      reason: 'invalid_arguments',
+    };
+  if (error instanceof TRPCError && error.code === 'CONFLICT')
+    return {
+      error: 'The page changed. Read it with kb_read and use its latest revision.',
+      reason: 'stale_revision',
+    };
+  if (error instanceof TRPCError && error.code === 'NOT_FOUND')
+    return {
+      error:
+        'Knowledge item unavailable in the selected notebooks. Use kb_list to check accessible IDs.',
+      reason: 'not_found',
+    };
+  return { error: 'Knowledge Base request failed. Try again later.', reason: 'internal_error' };
+}
+
+// Sandbox exports are stored in tool results, unlike user uploads in messages_files.
+async function isTopicFile(db: Database, userId: string, topicId: string, fileId: string) {
+  const topic = and(eq(messages.userId, userId), eq(messages.topicId, topicId));
+  const [upload] = await db
+    .select({ id: messages.id })
+    .from(messagesFiles)
+    .innerJoin(messages, eq(messages.id, messagesFiles.messageId))
+    .where(and(topic, eq(messagesFiles.userId, userId), eq(messagesFiles.fileId, fileId)))
+    .limit(1);
+  if (upload) return true;
+  const outputs = await db
+    .select({ content: messages.content, identifier: messagePlugins.identifier })
+    .from(messages)
+    .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
+    .where(
+      and(
+        topic,
+        eq(messages.role, 'tool'),
+        eq(messagePlugins.userId, userId),
+        eq(messagePlugins.type, 'builtin'),
+        isNull(messagePlugins.error),
+        inArray(messagePlugins.apiName, ['exportFile', 'runPython', 'python', 'getJobResult']),
+        sql`strpos(${messages.content}, ${fileId}) > 0`,
+      ),
+    );
+  return outputs.some(({ content, identifier }) => {
+    if (!isSandboxToolIdentifier(identifier)) return false;
+    const result = safeParseJSON(content ?? '');
+    return (
+      result?.success === true &&
+      Array.isArray(result.files) &&
+      result.files.some((file) => file?.fileId === fileId)
+    );
+  });
+}
+
 type Parent = {
   groupId: string | null;
   messageOrder: bigint;
@@ -53,18 +134,20 @@ export async function knowledgeAccess(
   parent: Parent,
   speakerId: string,
 ) {
-  if (!serverFeatureFlags(userId).enableKnowledgeBase) throw missing();
+  if (!serverFeatureFlags(userId).enableKnowledgeBase)
+    throw new KnowledgeToolError('knowledge_disabled');
   const [speaker] = await db
     .select({ plugins: agents.plugins })
     .from(agents)
     .where(and(eq(agents.id, speakerId), eq(agents.userId, userId)));
-  if (!speaker?.plugins?.includes(KnowledgeIdentifier)) throw missing();
+  if (!speaker?.plugins?.includes(KnowledgeIdentifier))
+    throw new KnowledgeToolError('knowledge_disabled');
   const draft = parent.topicId ? undefined : await readTopicDraft(db, userId, parent);
   const scope = draft ?? (await messageScope(db, userId, parentId, speakerId));
   const catalog = await listNotebooks(db, userId);
   const notebooks = catalog.filter((n) => scope.notebooks.includes(n.id));
   const ids = notebooks.map((n) => n.id);
-  if (!ids.length) throw missing();
+  if (!ids.length) throw new KnowledgeToolError('no_notebooks');
   const fileIds = await scopeFiles(db, userId, ids);
   return { db, fileIds, ids, notebooks, parentId, speakerId, topicId: parent.topicId, userId };
 }
@@ -183,7 +266,7 @@ export async function prepareKnowledgeChange(access: Access, api: string, args: 
         ? drafts.kb_create.parse(args)
         : {};
   const notebook = patch.notebook ?? old?.agentId ?? LibraryId;
-  if (!ids.includes(notebook)) throw missing();
+  if (!ids.includes(notebook)) throw new KnowledgeToolError('notebook_unavailable');
   const parent =
     patch.parentId !== undefined
       ? patch.parentId || null
@@ -192,7 +275,8 @@ export async function prepareKnowledgeChange(access: Access, api: string, args: 
         : null;
   if (parent) {
     const container = await getPage(db, userId, parent);
-    if (container.deleted || (container.agentId ?? LibraryId) !== notebook) throw missing();
+    if (container.deleted || (container.agentId ?? LibraryId) !== notebook)
+      throw new KnowledgeToolError('parent_unavailable');
   }
   let markdown = patch.markdown ?? old?.markdown ?? '';
   if (patch.append) {
@@ -200,33 +284,23 @@ export async function prepareKnowledgeChange(access: Access, api: string, args: 
     markdown += '\n' + patch.append;
   }
   if (api === 'kb_attach') {
-    const { fileId } = drafts.kb_attach.parse(args);
+    const { fileId: raw } = drafts.kb_attach.parse(args);
+    const ref = parseKnowledgeLink(raw, process.env.APP_URL);
+    const fileId = ref?.kind === 'file' ? ref.id : raw;
     const [file] = await db
       .select()
       .from(files)
       .where(and(eq(files.userId, userId), eq(files.id, fileId)));
-    if (!file) throw missing();
+    if (!file) throw new KnowledgeToolError('file_unavailable');
     if (!fileIds.includes(file.id)) {
-      if (!topicId) throw missing();
-      const [linked] = await db
-        .select({ id: messages.id })
-        .from(messagesFiles)
-        .innerJoin(messages, eq(messages.id, messagesFiles.messageId))
-        .where(
-          and(
-            eq(messagesFiles.userId, userId),
-            eq(messages.userId, userId),
-            eq(messages.topicId, topicId),
-            eq(messagesFiles.fileId, file.id),
-          ),
-        )
-        .limit(1);
-      if (!linked) throw missing();
+      if (!topicId || !(await isTopicFile(db, userId, topicId, file.id)))
+        throw new KnowledgeToolError('file_unavailable');
       fileIds.push(file.id);
     }
     markdown += '\n\n' + attachmentMarkdown(file);
   }
-  if (references(markdown).fileIds.some((id) => !fileIds.includes(id))) throw missing();
+  if (references(markdown).fileIds.some((id) => !fileIds.includes(id)))
+    throw new KnowledgeToolError('file_unavailable');
   const input = pageInput.parse({
     deleted: api === 'kb_delete',
     id: old?.id,
