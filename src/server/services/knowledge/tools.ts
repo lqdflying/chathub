@@ -1,6 +1,6 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import { TRPCError } from '@trpc/server';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { sha256 } from 'js-sha256';
 import { z } from 'zod';
 
@@ -46,7 +46,7 @@ const drafts = {
 
 const errors = {
   file_unavailable:
-    'Use the fileId of a file uploaded or exported in this topic, or a source in a selected notebook. Do not retry the same file ID.',
+    'Use a file uploaded or exported in this topic, or a selected source. Do not re-export the same file to retry. Ask the user to attach it to this topic if needed.',
   knowledge_disabled: 'Enable Knowledge Base tools for this assistant before using them.',
   no_notebooks: 'Select a notebook in the Knowledge Base menu before running this tool.',
   notebook_unavailable: 'Use a selected notebook ID from kb_list.',
@@ -103,7 +103,15 @@ async function isTopicFile(db: Database, userId: string, topicId: string, fileId
         topic,
         eq(messages.role, 'tool'),
         eq(messagePlugins.userId, userId),
-        eq(messagePlugins.type, 'builtin'),
+        isNull(messages.error),
+        // Older workers stored Sandbox results as default plugins.
+        or(
+          eq(messagePlugins.type, 'builtin'),
+          and(
+            eq(messagePlugins.type, 'default'),
+            sql`${messages.metadata} @> '{"serverExecuted":true,"serverToolSuccess":true}'::jsonb`,
+          ),
+        ),
         isNull(messagePlugins.error),
         inArray(messagePlugins.apiName, ['exportFile', 'runPython', 'python', 'getJobResult']),
         sql`strpos(${messages.content}, ${fileId}) > 0`,
@@ -118,6 +126,45 @@ async function isTopicFile(db: Database, userId: string, topicId: string, fileId
       result.files.some((file) => file?.fileId === fileId)
     );
   });
+}
+
+const attachmentId = (raw: string) => {
+  const ref = parseKnowledgeLink(raw, process.env.APP_URL);
+  return ref?.kind === 'file' ? ref.id : raw;
+};
+
+// Each export can allocate a new ID for the same stored bytes. Compare only after access failed.
+export async function repeatsFailedAttachment(
+  db: Database,
+  userId: string,
+  args: unknown,
+  previous: unknown[],
+) {
+  const current = drafts.kb_attach.safeParse(args);
+  if (!current.success) return false;
+  const { fileId, pageId, revision } = current.data;
+  const priorIds = previous.flatMap((input) => {
+    const prior = drafts.kb_attach.safeParse(input);
+    return prior.success && prior.data.pageId === pageId && prior.data.revision === revision
+      ? [attachmentId(prior.data.fileId)]
+      : [];
+  });
+  if (!priorIds.length) return false;
+  const hashes = db
+    .select({ hash: files.fileHash })
+    .from(files)
+    .where(and(eq(files.userId, userId), inArray(files.id, priorIds)));
+  const [match] = await db
+    .select({ id: files.id })
+    .from(files)
+    .where(
+      and(
+        eq(files.userId, userId),
+        eq(files.id, attachmentId(fileId)),
+        inArray(files.fileHash, hashes),
+      ),
+    );
+  return !!match;
 }
 
 type Parent = {
@@ -285,8 +332,7 @@ export async function prepareKnowledgeChange(access: Access, api: string, args: 
   }
   if (api === 'kb_attach') {
     const { fileId: raw } = drafts.kb_attach.parse(args);
-    const ref = parseKnowledgeLink(raw, process.env.APP_URL);
-    const fileId = ref?.kind === 'file' ? ref.id : raw;
+    const fileId = attachmentId(raw);
     const [file] = await db
       .select()
       .from(files)

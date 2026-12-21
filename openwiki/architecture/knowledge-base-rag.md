@@ -104,16 +104,29 @@ the matching chunk in the page editor.
 `kb_attach` checks file ownership and the page revision when preparing,
 previewing and approving a change. An owned file must belong to a selected
 source, a `messages_files` row in the topic, or a successful Sandbox result
-in that topic. The last case requires an exact `files[].fileId` match on a
-built-in Sandbox tool message. Approval inserts a Markdown reference to the
-existing file. It does not copy S3 bytes.
+in that topic. The worker classifies Sandbox calls as `builtin`, including
+profile-specific identifiers. For older `default` rows, the
+[PostgreSQL JSONB containment check](https://www.postgresql.org/docs/16/functions-json.html)
+requires both `serverExecuted` and `serverToolSuccess` to be true. Both paths
+require a recognised Sandbox identifier, a file-producing API, no message or
+plugin error, a successful result and an exact `files[].fileId` match.
+Approval inserts a Markdown reference without copying the S3 object.
 
 With `CHATHUB_GENERATION_DEBUG=1`, filter `builtin_tool_settled` by
 `toolName=lobe-knowledge-base`. The server logs the operation, outcome,
 failure reason and retry decision without arguments, IDs or file contents.
 The worker and browser stop automatic continuation when the same operation
 with unchanged arguments fails again for the same reason in a user turn.
-Intervening reads do not reset this check. A corrected request can succeed.
+Intervening reads do not reset this check. If `kb_attach` fails with
+`file_unavailable`, the server also compares the content hashes of owned
+files for the same page and revision. A new export ID can represent the same
+bytes. This comparison runs only after a failure and never grants access.
+
+For a canary check, start with a streamed `exportFile` call in a test topic.
+Pass its returned file ID and the page ID and revision from `kb_read` to
+`kb_attach`. Verify the preview, approve and read the page back. Check for
+one attachment and the original text. Seeding a plugin row directly skips
+the worker classification exercised by `knowledgeAttachments.test.ts`.
 
 ## Content boundary
 

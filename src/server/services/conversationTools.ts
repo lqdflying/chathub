@@ -50,6 +50,7 @@ import {
   knowledgeFailure,
   prepareKnowledgeChange,
   readKnowledge,
+  repeatsFailedAttachment,
 } from './knowledge/tools';
 import { canResumeToolTurn } from './skillTools';
 
@@ -149,11 +150,12 @@ const repeatedKnowledgeFailure = async (
         eq(messagePlugins.apiName, apiName),
       ),
     );
-  return previous.some(
-    (row) =>
-      safeParseJSON(row.content ?? '')?.reason === reason &&
-      isEqual(safeParseJSON(row.args ?? ''), args),
-  );
+  const failures = previous
+    .filter((row) => safeParseJSON(row.content ?? '')?.reason === reason)
+    .map((row) => safeParseJSON(row.args ?? ''));
+  if (failures.some((input) => isEqual(input, args))) return true;
+  if (apiName !== 'kb_attach' || reason !== 'file_unavailable') return false;
+  return repeatsFailedAttachment(db, userId, args, failures);
 };
 
 const findSpeaker = async (db: Database, userId: string, parent: RoleParent) => {

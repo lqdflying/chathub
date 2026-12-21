@@ -18,6 +18,7 @@ import {
   embeddings,
   fileChunks,
   files,
+  globalFiles,
   knowledgePageChunks,
   knowledgePages,
   knowledgeRevisions,
@@ -120,7 +121,7 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
     const [message] = await db
       .insert(messages)
       .values({ userId, sessionId, role: 'user', content: 'query' })
-      .returning();
+      .returning({ id: messages.id });
     expect(await messageScope(db, userId, message.id, second)).toEqual({
       automatic: true,
       notebooks: [agentId],
@@ -134,7 +135,7 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
     const [user] = await db
       .insert(messages)
       .values({ userId, topicId: topic.id, groupId: group.id, role: 'user', content: 'query' })
-      .returning();
+      .returning({ id: messages.id });
     expect(await messageScope(db, userId, user.id, agentId)).toEqual({
       automatic: true,
       notebooks: [agentId],
@@ -287,7 +288,7 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
         { userId, sessionId, topicId, role: 'user', content: 'query' },
         { userId, sessionId, topicId, role: 'assistant', content: 'response' },
       ])
-      .returning();
+      .returning({ id: messages.id });
     const model = new MessageModel(db, userId);
     const embeddingsId = await new EmbeddingModel(db, userId).create({
       embeddings: vector(),
@@ -340,7 +341,7 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
     const [question] = await db
       .insert(messages)
       .values({ userId, sessionId, topicId, role: 'user', content: 'source' })
-      .returning();
+      .returning({ id: messages.id });
     const saved = await db.transaction((tx) =>
       writePage(tx, userId, {
         ...initial,
@@ -378,7 +379,7 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
     const [parent] = await db
       .insert(messages)
       .values({ role: 'assistant', userId, topicId, sessionId, content: '' })
-      .returning();
+      .returning({ id: messages.id });
     const file = {
       name: 'source.pdf',
       fileType: 'application/pdf',
@@ -432,7 +433,7 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
     const [row] = await db
       .insert(messages)
       .values({ role, content, parentId, userId, topicId, sessionId })
-      .returning();
+      .returning({ id: messages.id });
     return row.id;
   };
 
@@ -502,6 +503,88 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
     });
   });
 
+  it('recognizes re-exported bytes only for failed attachments to the same page revision and turn', async () => {
+    const page = await db.transaction((tx) => writePage(tx, userId, initial));
+    const image = {
+      fileType: 'image/png',
+      name: 'diagram.png',
+      size: 12,
+      url: 'private/diagram.png',
+    };
+    const hash = randomUUID();
+    const changedHash = randomUUID();
+    await db
+      .insert(globalFiles)
+      .values([hash, changedHash].map((hashId) => ({ ...image, creator: userId, hashId })));
+    const [first, repeated, changed, foreign] = await db
+      .insert(files)
+      .values([
+        { ...image, fileHash: hash, userId },
+        { ...image, fileHash: hash, userId },
+        { ...image, fileHash: changedHash, userId },
+        { ...image, fileHash: hash, userId: other },
+      ])
+      .returning();
+    try {
+      const args = { fileId: first.id, pageId: page.id, revision: page.revision };
+      const call = { apiName: 'kb_attach', identifier: KnowledgeIdentifier };
+      const userMessageId = await addTopicMessage('user');
+      const parentId = await addTopicMessage('assistant');
+      const failure = await prepareConversationTool(db, userId, { ...call, args, parentId });
+      expect(failure).toMatchObject({ reason: 'file_unavailable', retryBlocked: false });
+      await db.insert(messagePlugins).values({
+        ...call,
+        userId,
+        type: 'builtin',
+        arguments: JSON.stringify(args),
+        id: await addTopicMessage('tool', JSON.stringify(failure), parentId),
+      });
+      const read = await prepareConversationTool(db, userId, {
+        ...call,
+        apiName: 'kb_read',
+        args: { id: page.id },
+        parentId: await addTopicMessage('assistant'),
+      });
+      expect(read).toHaveProperty('data');
+      const retry = async (fileId: string, target = page) =>
+        prepareConversationTool(db, userId, {
+          ...call,
+          parentId: await addTopicMessage('assistant'),
+          args: { fileId, pageId: target.id, revision: target.revision },
+        });
+      expect(await retry(repeated.id)).toMatchObject({
+        reason: 'file_unavailable',
+        retryBlocked: true,
+      });
+      expect(await retry(changed.id)).toMatchObject({ retryBlocked: false });
+      expect(await retry(foreign.id)).toMatchObject({ retryBlocked: false });
+      const different = await db.transaction((tx) => writePage(tx, userId, initial));
+      expect(await retry(repeated.id, different)).toMatchObject({ retryBlocked: false });
+      await db
+        .insert(messagesFiles)
+        .values({ fileId: repeated.id, userId, messageId: userMessageId });
+      expect(await retry(repeated.id)).toMatchObject({ status: 'pending' });
+      await db.delete(messagesFiles).where(eq(messagesFiles.messageId, userMessageId));
+      expect(await retry(repeated.id)).toMatchObject({ retryBlocked: true });
+      const edited = await db.transaction((tx) =>
+        writePage(tx, userId, {
+          ...initial,
+          id: page.id,
+          revision: page.revision,
+        }),
+      );
+      expect(await retry(repeated.id, edited)).toMatchObject({
+        reason: 'file_unavailable',
+        retryBlocked: false,
+      });
+    } finally {
+      await db
+        .delete(files)
+        .where(inArray(files.id, [first.id, repeated.id, changed.id, foreign.id]));
+      await db.delete(globalFiles).where(inArray(globalFiles.hashId, [hash, changedHash]));
+    }
+  });
+
   it('attaches only verified topic files and rechecks access at approval before moving a page to Trash', async () => {
     const page = await db.transaction((tx) => writePage(tx, userId, initial));
     const image = {
@@ -546,7 +629,7 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
     const requestApproval = async (apiName: string, args: unknown) => {
       const result = await prepare(apiName, args);
       expect(result).toMatchObject({ status: 'pending' });
-      if (!('proposalHash' in result)) throw new Error('Expected proposal');
+      if (!('proposalHash' in result) || !result.proposalHash) throw new Error('Expected proposal');
       const id = await addTopicMessage('tool', JSON.stringify(result), parentId);
       await db.insert(messagePlugins).values({
         id,
@@ -573,6 +656,25 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
     ).toMatchObject({ reason: 'file_unavailable' });
     const proposal = await requestApproval('kb_attach', attach);
     expect((await pageDetail(db, userId, page.id)).files).toEqual([]);
+    await db.update(messagePlugins).set({ type: 'default' }).where(eq(messagePlugins.id, sandbox));
+    expect(await prepare('kb_attach', attach)).toMatchObject({ reason: 'file_unavailable' });
+    const setWorkerStatus = (serverExecuted: boolean, serverToolSuccess: boolean) =>
+      db
+        .update(messages)
+        .set({ metadata: { serverExecuted, serverToolSuccess } })
+        .where(eq(messages.id, sandbox));
+    await setWorkerStatus(true, false);
+    expect(await prepare('kb_attach', attach)).toMatchObject({ reason: 'file_unavailable' });
+    await setWorkerStatus(false, true);
+    expect(await prepare('kb_attach', attach)).toMatchObject({ reason: 'file_unavailable' });
+    await setWorkerStatus(true, true);
+    expect(await prepare('kb_attach', attach)).toMatchObject({ status: 'pending' });
+    expect(
+      (await previewKnowledge(db, userId, proposal.messageId, proposal.proposalHash)).after,
+    ).toContain(attachmentMarkdown(file));
+    await setWorkerStatus(true, false);
+    await expect(decideConversationTool(db, userId, proposal)).rejects.toThrow();
+    await setWorkerStatus(true, true);
     await db.update(messages).set({ topicId: elsewhere.id }).where(eq(messages.id, sandbox));
     await expect(decideConversationTool(db, userId, proposal)).rejects.toThrow();
     expect(await prepare('kb_attach', attach)).toMatchObject({ reason: 'file_unavailable' });
@@ -636,7 +738,7 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
     const [parent] = await db
       .insert(messages)
       .values({ userId, sessionId, topicId, role: 'assistant', content: '' })
-      .returning();
+      .returning({ id: messages.id });
     await new TopicModel(db, userId).update(topicId, {
       metadata: { knowledge: { automatic: true, notebooks: [second] } },
     });
@@ -655,7 +757,8 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
       await prepareConversationTool(db, userId, { ...input, args: { ...args, notebook: second } }),
     ).toHaveProperty('error');
     const prepared = await prepareConversationTool(db, userId, input);
-    if (!('proposalHash' in prepared)) throw new Error(JSON.stringify(prepared));
+    if (!('proposalHash' in prepared) || !prepared.proposalHash)
+      throw new Error(JSON.stringify(prepared));
     const [tool] = await db
       .insert(messages)
       .values({
@@ -666,7 +769,7 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
         role: 'tool',
         content: JSON.stringify(prepared),
       })
-      .returning();
+      .returning({ id: messages.id });
     await db.insert(messagePlugins).values({
       id: tool.id,
       userId,
@@ -719,7 +822,8 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
       args: { pageId: created.id, revision: 1, append: 'New paragraph' },
     };
     const pending = await prepareConversationTool(db, userId, edit);
-    if (!('proposalHash' in pending)) throw new Error(JSON.stringify(pending));
+    if (!('proposalHash' in pending) || !pending.proposalHash)
+      throw new Error(JSON.stringify(pending));
     const [request] = await db
       .insert(messages)
       .values({
@@ -730,7 +834,7 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
         role: 'tool',
         content: JSON.stringify(pending),
       })
-      .returning();
+      .returning({ id: messages.id });
     await db.insert(messagePlugins).values({
       id: request.id,
       userId,

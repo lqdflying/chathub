@@ -61,7 +61,7 @@ export const KnowledgeManifest: BuiltinToolManifest = {
     ),
     operation(
       'kb_attach',
-      'Propose attaching an uploaded or exported file from this topic or a selected source. Read the current page revision first.',
+      'Propose attaching an uploaded or exported file from this topic or a selected source. Read the current page revision first. If the file is unavailable, do not export the same bytes again to get a new ID. Ask the user for a topic upload or a selected source.',
       { fileId, pageId, revision },
       ['pageId', 'revision', 'fileId'],
     ),

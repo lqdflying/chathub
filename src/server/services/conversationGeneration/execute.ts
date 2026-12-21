@@ -1728,6 +1728,7 @@ const executeChat = async (
           identifier: item.function?.name?.split('____')[0] || item.function?.name,
           type:
             isConversationTool(item.function?.name?.split('____')[0]) ||
+            isSandboxToolIdentifier(item.function?.name?.split('____')[0]) ||
             item.function?.name?.startsWith(SkillLoaderManifest.identifier + '____') ||
             item.function?.name?.startsWith(TopicHistoryIdentifier + '____')
               ? 'builtin'
