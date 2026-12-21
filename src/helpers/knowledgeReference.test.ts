@@ -36,6 +36,34 @@ describe('explicit knowledge references', () => {
       ),
     ).toEqual([page, { id: 'agt_12', kind: 'notebook' }]);
   });
+  it('loads reference-style links once in use order and ignores unused or shadowed definitions', () => {
+    const content = [
+      '[Page][Ref] and [again][ref] then [Notes][]',
+      '',
+      '[unused]: /knowledge/notebooks/unused',
+      '[notes]: /knowledge/notebooks/notes',
+      '[ref]: ' + referencePath(page),
+      '[REF]: /knowledge/notebooks/shadowed',
+    ].join('\n');
+
+    expect(parseKnowledgeReferences([{ content, role: 'user' }], origin)).toEqual([
+      page,
+      { id: 'notes', kind: 'notebook' },
+    ]);
+  });
+
+  it('keeps excluded destinations and code examples out of reference-style links', () => {
+    const content = [
+      '[External][external] and [Attachment][file] and `[Example][example]`',
+      '',
+      '[external]: https://other.example.org' + referencePath(page),
+      '[file]: /webapi/knowledge/file-123',
+      '[example]: ' + referencePath(page),
+    ].join('\n');
+
+    expect(parseKnowledgeReferences([{ content, role: 'user' }], origin)).toEqual([]);
+  });
+
   it('uses the same copied path under different browser and worker origins', () => {
     const message = { role: 'user', content: referencePath(page) };
     expect(parseKnowledgeReferences([message], origin)).toEqual([page]);

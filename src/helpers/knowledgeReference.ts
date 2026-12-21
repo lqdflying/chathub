@@ -63,19 +63,46 @@ export function* knowledgeLinks(text: string, origin?: string) {
 const markdown = remark().use(remarkGfm);
 type MarkdownNodes = ReturnType<typeof markdown.parse>['children'];
 
+// Definitions may follow their uses. Keep the first destination for each
+// normalized label, even when it points outside Knowledge.
+function linkDefinitions(nodes: MarkdownNodes, urls = new Map<string, string>()) {
+  for (const node of nodes) {
+    if (node.type === 'definition' && !urls.has(node.identifier)) {
+      urls.set(node.identifier, node.url);
+    } else if ('children' in node) {
+      linkDefinitions(node.children, urls);
+    }
+  }
+  return urls;
+}
+
 // Only prose and link destinations can request notebook context. Code and HTML
 // nodes (including comments) are examples, even when they contain a valid ID.
-function* markdownReferences(nodes: MarkdownNodes, origin?: string): Generator<KnowledgeReference> {
+function* markdownReferences(
+  nodes: MarkdownNodes,
+  origin?: string,
+  definitions = linkDefinitions(nodes),
+): Generator<KnowledgeReference> {
   for (const node of nodes) {
-    if (node.type === 'text') {
-      for (const { ref } of knowledgeLinks(node.value, origin)) {
-        if (chatReference(ref)) yield ref;
+    switch (node.type) {
+      case 'text': {
+        for (const { ref } of knowledgeLinks(node.value, origin)) {
+          if (chatReference(ref)) yield ref;
+        }
+        break;
       }
-    } else if (node.type === 'link' || node.type === 'image') {
-      const ref = parseKnowledgeReference(node.url, origin);
-      if (ref) yield ref;
-    } else if ('children' in node) {
-      yield* markdownReferences(node.children, origin);
+      case 'link':
+      case 'image':
+      case 'linkReference':
+      case 'imageReference': {
+        const url = 'url' in node ? node.url : definitions.get(node.identifier);
+        const ref = url && parseKnowledgeReference(url, origin);
+        if (ref) yield ref;
+        break;
+      }
+      default: {
+        if ('children' in node) yield* markdownReferences(node.children, origin, definitions);
+      }
     }
   }
 }
