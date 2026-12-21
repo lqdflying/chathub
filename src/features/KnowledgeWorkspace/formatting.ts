@@ -300,11 +300,20 @@ export const blocks: Record<string, string> = {
   '/quote': blockPrefixes.quote,
   '/table': '| A | B |\n| --- | --- |\n| |cursor| |   |',
   '/tip': '> [!TIP]\n> ',
-  '/toc': '[TOC]\n',
+  '/toc': '[TOC]\n\n',
   '/todo': blockPrefixes.todo,
   '/toggle': '> [!TOGGLE] ',
   '/warning': '> [!WARNING]\n> ',
 };
+
+// A single line break can still join a contents marker or a quote to nearby prose.
+function paragraphGap(state: EditorState, pos: number, side: -1 | 1) {
+  const line = state.doc.lineAt(pos);
+  if (pos !== (side === -1 ? line.from : line.to)) return '\n\n';
+  const adjacent = line.number + side;
+  if (adjacent < 1 || adjacent > state.doc.lines) return '';
+  return state.doc.line(adjacent).text.trim() ? '\n' : '';
+}
 
 export function insertBlock(
   view: EditorView,
@@ -315,19 +324,35 @@ export function insertBlock(
 ) {
   const { state } = view;
   if (inCode(state, from, to)) return;
-  const [before, after = ''] = blocks[command].split('|cursor|');
-  const block = ['/code', '/math', '/table'].includes(command);
-  const lead = block && from > state.doc.lineAt(from).from ? '\n\n' : '';
-  const tail = block && to < state.doc.lineAt(to).to ? '\n\n' : '';
-  // Completion replaces the slash token but its trailing space is already in the document.
-  const reuseSpace =
-    before.endsWith(' ') && from < to && !selected && state.sliceDoc(to, to + 1) === ' ';
-  const content = before.startsWith('> ') ? selected.replaceAll('\n', '\n> ') : selected;
+  const [prefix, suffix = ''] = blocks[command].split('|cursor|');
+  const completing = from < to && !selected;
+  const atStart = from === state.doc.lineAt(from).from;
+  const atEnd = to === state.doc.lineAt(to).to;
+  let before = prefix + (prefix.startsWith('> ') ? selected.replaceAll('\n', '\n> ') : selected);
+  let after = suffix;
+  let end = to;
+  if (command === '/toc') {
+    // Keep [TOC] in its own paragraph, before any selected text.
+    if (selected) end = from;
+    before = paragraphGap(state, from, -1) + prefix;
+    const next = state.sliceDoc(end, end + 2);
+    if (next.startsWith('\n')) end += next === '\n\n' ? 2 : 1;
+  } else if (prefix.startsWith('> [!')) {
+    before = paragraphGap(state, from, -1) + before;
+    // At the start of a line, "/callout Keep" uses Keep as the note body.
+    const useLineText = completing && atStart && !atEnd;
+    if (!useLineText) after = paragraphGap(state, to, 1);
+  } else if (['/code', '/math', '/table'].includes(command)) {
+    if (!atStart) before = '\n\n' + before;
+    if (!atEnd) after += '\n\n';
+  }
+  if (completing && !after && prefix.endsWith(' ') && state.sliceDoc(to, to + 1) === ' ') end++;
+
   view.dispatch({
     annotations: isolateHistory.of('full'),
-    changes: { from, insert: lead + before + content + after + tail, to: reuseSpace ? to + 1 : to },
+    changes: { from, insert: before + after, to: end },
     scrollIntoView: true,
-    selection: { anchor: from + lead.length + before.length + content.length },
+    selection: { anchor: from + before.length },
     userEvent: 'input.complete',
   });
 }

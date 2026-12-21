@@ -136,6 +136,11 @@ describe('Markdown writing controls', () => {
     ['Hello /h1 plan', '/h1', 'Hello # plan'],
     ['/bullet item', '/bullet', '- item'],
     ['a/dividerb', '/divider', 'a\n---\nb'],
+    ['Hello /callout', '/callout', 'Hello \n\n> [!NOTE]\n> '],
+    ['/callout Keep', '/callout', '> [!NOTE]\n> Keep'],
+    ['/toggle Title', '/toggle', '> [!TOGGLE] Title'],
+    ['before\n/toc\nafter', '/toc', 'before\n\n[TOC]\n\nafter'],
+    ['before\n\n/toc\n\nafter', '/toc', 'before\n\n[TOC]\n\nafter'],
   ])('keeps surrounding text in place when completing %s', (doc, command, expected) => {
     const from = doc.indexOf(command);
     const view = edit(doc, from);
@@ -148,6 +153,46 @@ describe('Markdown writing controls', () => {
     insertBlock(view, '/h1', 0, 2);
     expect(view.state.doc.toString()).toBe('# Quarterly');
     expect(view.state.selection.main.head).toBe(2);
+  });
+
+  it.each([
+    ['/callout', '> [!NOTE]\n> '],
+    ['/tip', '> [!TIP]\n> '],
+    ['/warning', '> [!WARNING]\n> '],
+    ['/toggle', '> [!TOGGLE] '],
+    ['/toc', '[TOC]'],
+  ])('isolates %s from the prose on both sides of the cursor', (command, marker) => {
+    const view = edit('before after', 6);
+    insertBlock(view, command, 6, 6);
+    expect(view.state.doc.toString()).toBe('before\n\n' + marker + '\n\n after');
+    const beforeCursor = 'before\n\n' + marker + (command === '/toc' ? '\n\n' : '');
+    expect(view.state.selection.main.head).toBe(beforeCursor.length);
+    undo(view);
+    expect(view.state.doc.toString()).toBe('before after');
+    redo(view);
+    expect(view.state.doc.toString()).toBe('before\n\n' + marker + '\n\n after');
+  });
+
+  it('keeps the contents marker separate from text typed immediately after insertion', () => {
+    const view = edit('');
+    insertBlock(view, '/toc', 0, 0);
+    view.dispatch(view.state.replaceSelection('Introduction'));
+    expect(view.state.doc.toString()).toBe('[TOC]\n\nIntroduction');
+  });
+
+  it('inserts the contents marker before selected text without splitting that text', () => {
+    const view = edit('before selected text', 7, 15);
+    insertBlock(view, '/toc', 7, 15, 'selected');
+    expect(view.state.doc.toString()).toBe('before \n\n[TOC]\n\nselected text');
+  });
+
+  it('quotes only the selected lines when inserting a callout inside a paragraph', () => {
+    const selected = 'one\ntwo';
+    const from = 'before '.length;
+    const to = from + selected.length;
+    const view = edit('before ' + selected + ' after', from, to);
+    insertBlock(view, '/callout', from, to, selected);
+    expect(view.state.doc.toString()).toBe('before \n\n> [!NOTE]\n> one\n> two\n\n after');
   });
 
   it('changes the whole current line and maps the cursor through the new heading', () => {
