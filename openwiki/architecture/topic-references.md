@@ -4,6 +4,10 @@ Pasted references and the optional **Topic History** tool work independently.
 Both request builders load pasted references while assembling the system role,
 even when the assistant has no tools enabled.
 
+[Knowledge references](knowledge-base-rag.md#explicit-knowledge-references)
+are resolved separately against the notebooks selected for the topic. They
+do not consume the three conversation reference slots.
+
 ## Search
 
 `TopicModel.searchAccountTopics` matches the signed-in user's topic titles and `user` / `assistant` message text. It is not `queryByKeyword`: that method stays limited to the current session or group, and a missing container matches only topics with both ids null.

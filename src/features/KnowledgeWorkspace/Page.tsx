@@ -29,10 +29,14 @@ import {
   type PageInput,
   attachmentMarkdown,
   attachmentRoot,
+  notebookRoot,
   pageRoot,
 } from '@/tools/knowledge/model';
 
+import { useCopyActions } from './CopyReference';
 import Editor from './Editor';
+import FormatBar from './FormatBar';
+import { notebookBlocks } from './reading';
 import { type Catalog, type Detail, api } from './catalog';
 import { exportPage, uploadAttachment } from './files';
 import { useStyles } from './style';
@@ -202,7 +206,9 @@ export default function Page({
     value: n.id,
   }));
   const name = books.find((b) => b.value === draft.notebook)?.label;
+  const copyActions = useCopyActions();
   const items = [
+    ...copyActions({ id: page.id, kind: 'page' }),
     {
       key: 'move',
       label: t('move'),
@@ -264,7 +270,9 @@ export default function Page({
           items={[
             {
               title: (
-                <Typography.Link onClick={() => router.push('/knowledge')}>{name}</Typography.Link>
+                <Typography.Link onClick={() => router.push(notebookRoot + draft.notebook)}>
+                  {name}
+                </Typography.Link>
               ),
             },
             ...ancestors,
@@ -359,8 +367,16 @@ export default function Page({
           variant="borderless"
         />
         <Tag>{labels[page.indexStatus as keyof typeof labels]}</Tag>
+        {!draft.deleted && mode !== 'read' && <FormatBar editor={editor} />}
         {draft.deleted || mode === 'read' ? (
-          <Markdown allowHtml={false}>{draft.markdown}</Markdown>
+          <Markdown
+            allowHtml={false}
+            enableGithubAlert
+            enableLatex
+            remarkPlugins={[notebookBlocks]}
+          >
+            {draft.markdown}
+          </Markdown>
         ) : (
           <Editor
             focusText={focusText ?? undefined}

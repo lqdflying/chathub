@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as usage from '@/helpers/contextUsageEstimate';
 import * as inputBudget from '@/helpers/inputBudget';
+import * as knowledgeReferenceLoad from '@/server/services/knowledge/references';
 import * as topicReferenceLoad from '@/server/services/topicReference/load';
 
 import { buildCodexResponsesPayload } from '../../../../packages/model-runtime/src/providers/openai/codexResponses';
@@ -706,6 +707,31 @@ describe('buildConversationChatPayload', () => {
     });
 
     expect(result.payload).not.toHaveProperty('apiMode');
+  });
+
+  it('loads direct page references into the worker prompt without retrieval or KB tools', async () => {
+    const id = '01234567-89ab-cdef-0123-456789abcdef';
+    const load = vi
+      .spyOn(knowledgeReferenceLoad, 'loadKnowledgeReferences')
+      .mockResolvedValue('private notebook text');
+    const usageSpy = vi.spyOn(usage, 'estimateFixedContextOverheadTokens');
+    try {
+      const result = await buildConversationChatPayload({
+        config: { ...baseConfig, plugins: [] } as any,
+        db: {} as any,
+        messages: [
+          { id: 'u1', role: 'user', content: '[Notes](/knowledge/pages/' + id + ')' },
+        ] as any,
+        runtimeState,
+        userId: 'user-1',
+      });
+      expect(load).toHaveBeenCalledWith({}, 'user-1', 'u1', [{ id, kind: 'page' }]);
+      expect(usageSpy.mock.calls.at(-1)?.[0].systemRole).toContain('private notebook text');
+      expect(JSON.stringify(result.payload.messages)).toContain('private notebook text');
+    } finally {
+      load.mockRestore();
+      usageSpy.mockRestore();
+    }
   });
 
   it('injects a referenced topic into the system text and the overhead', async () => {

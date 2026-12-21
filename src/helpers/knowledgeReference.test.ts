@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  parseKnowledgeReference,
+  parseKnowledgeReferences,
+  referenceId,
+  referencePath,
+} from './knowledgeReference';
+
+const id = '01234567-89ab-cdef-0123-456789abcdef';
+const origin = 'https://chat.example.org';
+const page = { id, kind: 'page' as const };
+
+describe('explicit knowledge references', () => {
+  it('round trips both copy actions and recognizes a page mention and citation URL only once', () => {
+    expect(parseKnowledgeReference(referenceId(page))).toEqual(page);
+    expect(parseKnowledgeReference(origin + referencePath(page) + '?chunk=xyz', origin)).toEqual(
+      page,
+    );
+    expect(
+      parseKnowledgeReferences(
+        [
+          {
+            role: 'user',
+            content:
+              'See [notes](' +
+              referencePath(page) +
+              ') ' +
+              referenceId(page) +
+              ' ' +
+              origin +
+              '/knowledge/notebooks/agt_12',
+          },
+        ],
+        origin,
+      ),
+    ).toEqual([page, { id: 'agt_12', kind: 'notebook' }]);
+  });
+  it('ignores unrelated IDs, third-party hosts, model output and retrieval text', () => {
+    expect(
+      parseKnowledgeReferences(
+        [
+          { role: 'assistant', content: referenceId(page) },
+          { role: 'tool', content: referencePath(page) },
+          {
+            role: 'user',
+            content:
+              id +
+              ' https://other.example.org' +
+              referencePath(page) +
+              ' /knowledge/pages/invalid\n<knowledge_base_qa_info>' +
+              referenceId(page),
+          },
+        ],
+        origin,
+      ),
+    ).toEqual([]);
+  });
+  it('prefers the latest explicit links when the conversation exceeds the reference limit', () => {
+    expect(
+      parseKnowledgeReferences([
+        { role: 'user', content: 'kb-notebook:a kb-notebook:b kb-notebook:c' },
+        { role: 'user', content: referenceId(page) },
+      ])[0],
+    ).toEqual(page);
+  });
+});

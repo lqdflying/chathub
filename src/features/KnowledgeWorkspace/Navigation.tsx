@@ -9,8 +9,9 @@ import { useTranslation } from 'react-i18next';
 import { useSWRConfig } from 'swr';
 
 import { message } from '@/components/AntdStaticMethods';
-import { LibraryId, attachmentRoot, pageRoot } from '@/tools/knowledge/model';
+import { LibraryId, attachmentRoot, notebookRoot, pageRoot } from '@/tools/knowledge/model';
 
+import CopyReference from './CopyReference';
 import { api, useCatalog } from './catalog';
 import { importPage } from './files';
 import { useStyles } from './style';
@@ -78,6 +79,7 @@ export default function Navigation({ onSelect }: { onSelect?: () => void }) {
         <div className={styles.row}>
           <FileText size={14} />
           <span title={p.title}>{p.title}</span>
+          {!p.deleted && <CopyReference id={p.id} kind="page" />}
         </div>
       ),
     });
@@ -88,6 +90,7 @@ export default function Navigation({ onSelect }: { onSelect?: () => void }) {
       <div className={styles.row}>
         <BookOpen size={16} />
         <span>{book.inbox ? t('inbox') : book.id === LibraryId ? t('library') : book.title}</span>
+        <CopyReference id={book.id} kind="notebook" />
         <Button
           aria-label={t('newPage')}
           icon={<Plus size={15} />}
@@ -198,6 +201,8 @@ export default function Navigation({ onSelect }: { onSelect?: () => void }) {
           onSelect={(_, info) => {
             if (data.pages.some((p) => p.id === info.node.key))
               navigate(pageRoot + String(info.node.key));
+            else if (data.notebooks.some((book) => book.id === info.node.key))
+              navigate(notebookRoot + String(info.node.key));
           }}
           selectedKeys={[pathname.split('/').at(-1) ?? '']}
           treeData={tree}

@@ -19,12 +19,14 @@ import { memo, useEffect, useMemo, useRef } from 'react';
 import { useHotkeysContext } from 'react-hotkeys-hook';
 import { useTranslation } from 'react-i18next';
 
+import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import { preferenceSelectors, settingsSelectors } from '@/store/user/selectors';
 
 import PastedTextPlugin from '../pastedText/PastedTextPlugin';
 import { useChatInputStore, useStoreApi } from '../store';
 import Placeholder from './Placeholder';
+import { pageMentionMarkdown, withKnowledgeMentions } from './knowledgeMentions';
 import ReplacementTextPlugin from './ReplacementTextPlugin';
 
 const className = cx(css`
@@ -54,7 +56,15 @@ const InputEditor = memo<{ defaultRows?: number }>(({ defaultRows = 2 }) => {
 
   const useCmdEnterToSend = useUserStore(preferenceSelectors.useCmdEnterToSend);
 
-  const enableMention = !!mentionItems && mentionItems.length > 0;
+  const { enableKnowledgeBase } = useServerConfigStore(featureFlagsSelectors);
+  const showKnowledge = useChatInputStore(
+    (s) => enableKnowledgeBase && s.leftActions.includes('knowledgeBase'),
+  );
+  const suggestions = useMemo(
+    () => (showKnowledge ? withKnowledgeMentions(mentionItems) : mentionItems),
+    [showKnowledge, mentionItems],
+  );
+  const enableMention = !!suggestions && suggestions.length > 0;
 
   useEffect(() => {
     const fn = (e: BeforeUnloadEvent) => {
@@ -122,10 +132,13 @@ const InputEditor = memo<{ defaultRows?: number }>(({ defaultRows = 2 }) => {
       mentionOption={
         enableMention
           ? {
-              items: mentionItems,
+              items: suggestions,
               markdownWriter: (mention) => {
+                if (mention.metadata.knowledge && typeof mention.metadata.id === 'string')
+                  return pageMentionMarkdown(mention.metadata.id, String(mention.label));
                 return `<mention name="${mention.label}" id="${mention.metadata.id}" />`;
               },
+              maxLength: 75,
               onSelect: (editor, option) => {
                 editor.dispatchCommand(INSERT_MENTION_COMMAND, {
                   label: String(option.label),

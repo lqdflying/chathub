@@ -32,6 +32,8 @@ import { requestedCompletionCap, resolveInputBudgetTokens } from '@/helpers/inpu
 import { getSearchConfig } from '@/helpers/getSearchConfig';
 import { getModelContextWindowTokens } from '@/helpers/modelContextWindowTokens';
 import { createChatToolsEngine, createToolsEngine } from '@/helpers/toolEngineering';
+import { parseKnowledgeReferences } from '@/helpers/knowledgeReference';
+import { knowledgeReferences } from '@/services/knowledgeReferences';
 import { appendTopicReferenceBlock, parseTopicReferenceIds } from '@/helpers/topicReference';
 import { logSkillContextDebug } from '@/libs/logger/generationDebugClient';
 import { conversationToolsService } from '@/services/conversationTools';
@@ -190,9 +192,16 @@ class ChatService {
     const topicReferenceBlock = referenceIds.length
       ? await topicService.resolveTopicReferences({ excludeTopicId, ids: referenceIds })
       : '';
+    const knowledgeRefs = parseKnowledgeReferences(sanitizedMessages, globalThis.location?.origin);
+    const userMessage = knowledgeRefs.length
+      ? sanitizedMessages.findLast((row) => row.role === 'user')
+      : undefined;
+    const knowledgeBlock = userMessage?.id
+      ? await knowledgeReferences.load(userMessage.id, knowledgeRefs)
+      : '';
     const systemRole = appendTopicReferenceBlock(
       composeSystemRole(generalInstruction, agentConfig.systemRole),
-      topicReferenceBlock,
+      [topicReferenceBlock, knowledgeBlock].filter(Boolean).join('\n\n'),
     );
 
     const enableHistoryCount = agentChatConfigSelectors.enableHistoryCount(agentStoreState);

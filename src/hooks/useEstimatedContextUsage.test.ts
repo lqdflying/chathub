@@ -178,6 +178,7 @@ vi.mock('@/store/tool/selectors', () => ({
 }));
 
 vi.mock('@/store/user/selectors', () => ({
+  authSelectors: { currentUserScope: () => 'user:test' },
   userGeneralSettingsSelectors: {
     generalInstruction: () => 'chat instruction',
   },

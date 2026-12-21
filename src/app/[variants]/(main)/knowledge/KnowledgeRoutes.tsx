@@ -22,6 +22,7 @@ interface KnowledgeRoutesProps {
  * `router.push` (see `useFileCategory`, `KnowledgeBaseItem`, etc.).
  *
  * - `/knowledge`             -> notebooks and nested Markdown pages
+ * - `/knowledge/notebooks/:id` and `/knowledge/pages/:id` open stable Knowledge links.
  * - `/knowledge/bases`        -> desktop placeholder; mobile canonicalizes in the shell
  * - `/knowledge/bases/:id`    -> named knowledge base workspace
  */
@@ -29,15 +30,17 @@ const KnowledgeRoutes = memo<KnowledgeRoutesProps>(({ mobile = false }) => {
   const pathname = usePathname();
 
   const query = useSearchParams();
+  const notebook = pathname?.match(/^\/knowledge\/notebooks\/([^/]+)$/);
   const page = pathname?.match(/^\/knowledge\/pages\/([^/]+)$/);
   if (
+    notebook ||
     page ||
     (pathname === '/knowledge' &&
       !query.get('file') &&
       !query.get('files') &&
       !query.get('category'))
   )
-    return <Workspace id={page?.[1]} mobile={mobile} />;
+    return <Workspace id={page?.[1]} notebookId={notebook?.[1]} mobile={mobile} />;
   const detailMatch = pathname?.match(/^\/knowledge\/bases\/([^/]+)$/);
 
   if (detailMatch) {

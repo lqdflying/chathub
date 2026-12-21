@@ -1,6 +1,7 @@
 import { applyUserInputTemplate, formatSkillInstructionsBlock } from '@lobechat/context-engine';
 import { agentMemoryPrompt } from '@lobechat/prompts';
 import { useEffect, useMemo, useState } from 'react';
+import useSWR from 'swr';
 
 import { normalizeAssistantMemoryText } from '@/helpers/assistantMemory';
 import { countMessagesContextTokens, messageTextForTokenCount } from '@/helpers/contextMessageTokens';
@@ -43,6 +44,9 @@ import {
 } from '@/services/tokenEstimation';
 import { useModelSupportToolUse } from '@/hooks/useModelSupportToolUse';
 import { useTokenCount } from '@/hooks/useTokenCount';
+import { parseKnowledgeReferences } from '@/helpers/knowledgeReference';
+import { knowledgeReferences } from '@/services/knowledgeReferences';
+import { selectionKey, useNotebookSelections } from '@/store/knowledgeBase/selection';
 import { appendTopicReferenceBlock, parseTopicReferenceIds } from '@/helpers/topicReference';
 import { composeSystemRole } from '@/services/chat/composeSystemRole';
 import { topicService } from '@/services/topic';
@@ -58,7 +62,7 @@ import { toolSelectors } from '@/store/tool/selectors';
 import { fileChatSelectors } from '@/store/file/slices/chat/selectors';
 import { useFileStore } from '@/store/file/store';
 import { useUserStore } from '@/store/user';
-import { userGeneralSettingsSelectors } from '@/store/user/selectors';
+import { authSelectors, userGeneralSettingsSelectors } from '@/store/user/selectors';
 
 export interface EstimatedContextUsage {
   chatInstructionToken: number;
@@ -242,17 +246,30 @@ export const useEstimatedContextUsage = (
     return createConversationMessageRevision(chatSelectors.mainAIChats(state));
   });
   const activeTopicId = useChatStore((s) => s.activeTopicId);
-  const referenceIdKey = useMemo(() => {
+  const owner = useUserStore(authSelectors.currentUserScope);
+  const notebookKey = useChatStore((s) => selectionKey(owner ?? '', s.activeId, s.activeTopicId));
+  const selectedNotebooks = useNotebookSelections((s) => s[notebookKey]?.scope.notebooks);
+  const { referenceIdKey, knowledgeRefs } = useMemo(() => {
     const state = useChatStore.getState();
     const chats =
       conversationSource === 'portal'
         ? threadSelectors.portalAIChats(state)
         : chatSelectors.mainAIChats(state);
     const pending = estimateInput.trim() ? [{ content: estimateInput, role: 'user' }] : [];
-    return parseTopicReferenceIds([...chats, ...pending], { excludeTopicId: activeTopicId }).join(
-      '\n',
-    );
+    const rows = [...chats, ...pending];
+    return {
+      referenceIdKey: parseTopicReferenceIds(rows, { excludeTopicId: activeTopicId }).join('\n'),
+      knowledgeRefs: parseKnowledgeReferences(rows, globalThis.location?.origin),
+    };
   }, [activeTopicId, conversationSource, estimateInput, messageRevision]);
+  // Streaming changes message revisions frequently. Reload only when the reference IDs or scope change.
+  const { data: knowledgeBlock } = useSWR(
+    knowledgeRefs.length && selectedNotebooks?.length
+      ? ['notebook-estimate', owner, notebookKey, selectedNotebooks, knowledgeRefs]
+      : null,
+    () => knowledgeReferences.estimate(selectedNotebooks ?? [], knowledgeRefs),
+    { shouldRetryOnError: false },
+  );
   const [topicReferenceBlock, setTopicReferenceBlock] = useState('');
 
   useEffect(() => {
@@ -281,7 +298,7 @@ export const useEstimatedContextUsage = (
 
   const systemRoleWithReferences = appendTopicReferenceBlock(
     composedSystemRole,
-    topicReferenceBlock,
+    [topicReferenceBlock, knowledgeBlock].filter(Boolean).join('\n\n'),
   );
 
   const applyHistorySummary =

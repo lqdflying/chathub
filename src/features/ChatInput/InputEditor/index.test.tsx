@@ -55,6 +55,11 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+vi.mock('@/store/serverConfig', () => ({
+  featureFlagsSelectors: () => ({}),
+  useServerConfigStore: () => ({ enableKnowledgeBase: true }),
+}));
+
 vi.mock('@/store/user', () => ({
   useUserStore: (selector: (state: object) => unknown) => selector({}),
 }));
@@ -73,6 +78,7 @@ vi.mock('../store', () => ({
       editor: {},
       expand: false,
       handleSendButton: vi.fn(),
+      leftActions: [],
       mentionItems: undefined,
       slashMenuRef: { current: null },
       updateMarkdownContent: vi.fn(),
@@ -80,6 +86,7 @@ vi.mock('../store', () => ({
   useStoreApi: () => ({ setState: vi.fn() }),
 }));
 
+vi.mock('./knowledgeMentions', () => ({ withKnowledgeMentions: vi.fn() }));
 vi.mock('./Placeholder', () => ({ default: () => null }));
 vi.mock('./ReplacementTextPlugin', () => ({ default: () => null }));
 

@@ -7,6 +7,7 @@ import { selectScopedConversationMessages } from '@/helpers/conversationThreadMe
 import { countMessagesContextTokens, messageTextForTokenCount } from '@/helpers/contextMessageTokens';
 import { countContextTextTokens, warmContextTokenCache } from '@/helpers/contextTokenCount';
 import { fixedContextOverheadText } from '@/helpers/contextUsageEstimate';
+import { parseKnowledgeReferences } from '@/helpers/knowledgeReference';
 import { parseTopicReferenceIds } from '@/helpers/topicReference';
 import { requestedCompletionCap, resolveInputBudgetTokens } from '@/helpers/inputBudget';
 import { getModelContextWindowTokens } from '@/helpers/modelContextWindowTokens';
@@ -365,6 +366,10 @@ export const estimateContextUsageAsync = async ({
   // cursor, but this estimate does not. A sample that omits that block must
   // not train the token multiplier.
   const topicReferencesUnresolved =
+    parseKnowledgeReferences(
+      [...rawMessages, { content: input, role: 'user' }],
+      globalThis.location?.origin,
+    ).length > 0 ||
     parseTopicReferenceIds([...rawMessages, { content: input, role: 'user' }], {
       excludeTopicId: topicId,
     }).length > 0;

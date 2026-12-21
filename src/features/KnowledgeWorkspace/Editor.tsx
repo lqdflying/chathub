@@ -10,6 +10,37 @@ import { useEffect, useRef } from 'react';
 
 import { attachmentRoot, pageRoot } from '@/tools/knowledge/model';
 
+import { blocks, inCode, insertBlock, liveFormatting } from './formatting';
+
+class TaskBox extends WidgetType {
+  constructor(
+    readonly checked: boolean,
+    readonly position: number,
+  ) {
+    super();
+  }
+  eq(other: TaskBox) {
+    return other.checked === this.checked && other.position === this.position;
+  }
+  toDOM(view: EditorView) {
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = this.checked;
+    box.setAttribute('aria-label', view.state.doc.lineAt(this.position).text.slice(6));
+    box.addEventListener('change', () => {
+      view.dispatch({
+        changes: {
+          from: this.position + 1,
+          insert: box.checked ? 'x' : ' ',
+          to: this.position + 2,
+        },
+        userEvent: 'input',
+      });
+    });
+    return box;
+  }
+}
+
 class Reference extends WidgetType {
   constructor(
     readonly href: string,
@@ -46,6 +77,40 @@ function decorate(state: EditorState) {
   syntaxTree(state).iterate({
     enter: ({ from, to, name }) => {
       const editing = cursor.from <= to && cursor.to >= from;
+      if (name === 'TaskMarker') {
+        const checked = state.sliceDoc(from, to).toLowerCase() === '[x]';
+        ranges.push(Decoration.replace({ widget: new TaskBox(checked, from) }).range(from, to));
+      }
+      if (name === 'HTMLTag') {
+        const tag = state.sliceDoc(from, to);
+        if (tag === '<u>' || tag === '<mark>') {
+          const end = '</' + tag.slice(1);
+          const rest = state.sliceDoc(to, state.doc.lineAt(to).to);
+          const i = rest.indexOf(end);
+          if (i > 0) {
+            ranges.push(
+              Decoration.mark({ class: tag === '<u>' ? 'kb-underline' : 'kb-highlight' }).range(
+                to,
+                to + i,
+              ),
+            );
+            if (cursor.from > to + i + end.length || cursor.to < from) {
+              ranges.push(
+                Decoration.replace({}).range(from, to),
+                Decoration.replace({}).range(to + i, to + i + end.length),
+              );
+            }
+          }
+        }
+      }
+      if (['Blockquote', 'FencedCode', 'Table', 'HorizontalRule'].includes(name)) {
+        const callout =
+          name === 'Blockquote' &&
+          /^> \[!(?:note|tip|warning|caution|important)]/i.test(state.doc.lineAt(from).text);
+        const line = Decoration.line({ class: callout ? 'kb-callout' : 'kb-' + name });
+        for (let i = state.doc.lineAt(from).number; i <= state.doc.lineAt(to).number; i++)
+          ranges.push(line.range(state.doc.line(i).from));
+      }
       if (name === 'Link' || name === 'Image') {
         const match = state
           .sliceDoc(from, to)
@@ -105,6 +170,7 @@ export default function Editor(props: Props) {
   useEffect(() => {
     const initial = current.current;
     const complete = (context: CompletionContext) => {
+      if (inCode(context.state, context.pos)) return null;
       const match = context.matchBefore(/\[\[[^\n\]]*|(?:^|\s)\/[\w-]*/);
       if (!match) return null;
       if (match.text.startsWith('[['))
@@ -121,17 +187,11 @@ export default function Editor(props: Props) {
         };
       return {
         from: match.from + match.text.indexOf('/'),
-        options: Object.entries({
-          '/code': '```\n\n```',
-          '/h1': '# ',
-          '/h2': '## ',
-          '/h3': '### ',
-          '/link': '[[',
-          '/list': '- ',
-          '/quote': '> ',
-          '/table': '| A | B |\n| --- | --- |\n|   |   |',
-          '/todo': '- [ ] ',
-        }).map(([label, apply]) => ({ apply, label })),
+        options: Object.keys(blocks).map((label) => ({
+          apply: (view: EditorView, _item: unknown, from: number, to: number) =>
+            insertBlock(view, label, from, to),
+          label,
+        })),
       };
     };
     const view = new EditorView({
@@ -142,7 +202,7 @@ export default function Editor(props: Props) {
         keymap.of([...defaultKeymap, ...historyKeymap]),
         EditorView.lineWrapping,
         autocompletion({ override: [complete] }),
-        mode.current.of(initial.live ? preview : []),
+        mode.current.of(initial.live ? [preview, liveFormatting] : []),
         EditorView.updateListener.of((update) => {
           if (!update.docChanged) return;
           const value = update.state.doc.toString();
@@ -174,7 +234,9 @@ export default function Editor(props: Props) {
     };
   }, []);
   useEffect(() => {
-    editor.current?.dispatch({ effects: mode.current.reconfigure(props.live ? preview : []) });
+    editor.current?.dispatch({
+      effects: mode.current.reconfigure(props.live ? [preview, liveFormatting] : []),
+    });
   }, [props.live]);
   useEffect(() => {
     const view = editor.current;

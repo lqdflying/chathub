@@ -39,6 +39,8 @@ import {
 } from '@/helpers/contextCompaction';
 import { resolveTokenizerHistoryWindow } from '@/helpers/contextMessageTokens';
 import { requestedCompletionCap, resolveInputBudgetTokens } from '@/helpers/inputBudget';
+import { parseKnowledgeReferences } from '@/helpers/knowledgeReference';
+import { loadKnowledgeReferences } from '@/server/services/knowledge/references';
 import { appendTopicReferenceBlock } from '@/helpers/topicReference';
 import {
   fingerprintAssistantRole,
@@ -250,9 +252,16 @@ export const buildConversationChatPayload = async ({
       if (inboxRole !== undefined) assistantRole = inboxRole;
     }
   }
+  const knowledgeRefs = parseKnowledgeReferences(messages, process.env.APP_URL);
+  const userMessage = knowledgeRefs.length
+    ? messages.findLast((row) => row.role === 'user')
+    : undefined;
+  const knowledgeBlock = userMessage?.id
+    ? await loadKnowledgeReferences(db, userId, userMessage.id, knowledgeRefs)
+    : '';
   const systemRole = appendTopicReferenceBlock(
     composeSystemRole(generalInstruction, assistantRole),
-    topicReferenceBlock,
+    [topicReferenceBlock, knowledgeBlock].filter(Boolean).join('\n\n'),
   );
   const historySummaryRaw = historySummary || config.historySummary || '';
   const agentMemoryBlock =

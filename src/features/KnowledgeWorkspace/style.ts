@@ -15,6 +15,16 @@ export const useStyles = createStyles(({ css, token }) => ({
       flex: 1;
     }
   `,
+  format: css`
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+    margin-top: 14px;
+    padding-block: 6px;
+    border-block: 1px solid ${token.colorBorderSecondary};
+    color: ${token.colorTextSecondary};
+  `,
   main: css`
     flex: 1;
     min-width: 0;
@@ -104,6 +114,70 @@ export const useStyles = createStyles(({ css, token }) => ({
     .kb-InlineCode {
       background: ${token.colorFillSecondary};
       font-family: monospace;
+    }
+    .cm-gutters {
+      background: transparent;
+      color: ${token.colorTextTertiary};
+      border: none;
+    }
+    .cm-foldGutter {
+      cursor: pointer;
+    }
+    .cm-foldPlaceholder {
+      background: ${token.colorFillSecondary};
+      color: ${token.colorTextSecondary};
+    }
+    .kb-underline {
+      text-decoration: underline;
+    }
+    .kb-highlight,
+    mark {
+      background: ${token.gold3};
+      color: ${token.colorText};
+      border-radius: 3px;
+    }
+    .kb-callout,
+    .kb-Blockquote {
+      padding-inline: 12px;
+      border-inline-start: 3px solid ${token.colorBorder};
+      color: ${token.colorTextSecondary};
+    }
+    .kb-callout {
+      background: ${token.colorInfoBg};
+      border-color: ${token.colorInfoBorder};
+    }
+    .kb-FencedCode,
+    .kb-Table {
+      background: ${token.colorFillQuaternary};
+      font-family: monospace;
+      padding-inline: 8px;
+    }
+    .kb-HorizontalRule {
+      color: ${token.colorTextTertiary};
+      border-bottom: 1px solid ${token.colorBorder};
+    }
+    input[type='checkbox'] {
+      cursor: pointer;
+      accent-color: ${token.colorPrimary};
+    }
+    details {
+      margin-block: 12px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: ${token.colorFillQuaternary};
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    nav p {
+      margin-block: 4px;
+    }
+    .kb-depth-2 {
+      padding-inline-start: 16px;
+    }
+    .kb-depth-3 {
+      padding-inline-start: 32px;
     }
     .kb-file {
       padding: 5px 12px;

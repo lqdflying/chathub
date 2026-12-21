@@ -20,7 +20,17 @@ import {
   pageDetail,
   writePage,
 } from '@/server/services/knowledge/pages';
-import { savedScope, scopeFiles, searchKnowledge } from '@/server/services/knowledge/search';
+import {
+  loadKnowledgeReferences,
+  referenceList,
+  renderKnowledgeReferences,
+} from '@/server/services/knowledge/references';
+import {
+  pageScope,
+  savedScope,
+  scopeFiles,
+  searchKnowledge,
+} from '@/server/services/knowledge/search';
 import { resolveRagEmbeddingConfig } from '@/server/services/rag';
 import { knowledgeScope, pageInput } from '@/tools/knowledge/model';
 
@@ -67,6 +77,26 @@ export const notebookRouter = router({
         ?.slice(0, 90) ?? null
     );
   }),
+  estimateReferences: procedure
+    .input(z.object({ notebooks: knowledgeScope.shape.notebooks, refs: referenceList }))
+    .query(({ ctx, input }) =>
+      renderKnowledgeReferences(ctx.serverDB, ctx.userId, input.notebooks, input.refs),
+    ),
+  mentions: procedure
+    .input(z.object({ notebooks: knowledgeScope.shape.notebooks, query: z.string() }))
+    .query(({ ctx, input }) =>
+      ctx.serverDB
+        .select({ agentId: pages.agentId, id: pages.id, title: pages.title })
+        .from(pages)
+        .where(
+          and(
+            pageScope(ctx.userId, input.notebooks),
+            sql`strpos(lower(${pages.title}),lower(${input.query}))>0`,
+          ),
+        )
+        .orderBy(desc(pages.updatedAt))
+        .limit(30),
+    ),
   page: procedure.input(id).query(async ({ input, ctx }) => {
     const detail = await pageDetail(ctx.serverDB, ctx.userId, input.id);
     if (detail.page.indexStatus === 'ready') {
@@ -75,6 +105,11 @@ export const notebookRouter = router({
     }
     return detail;
   }),
+  references: procedure
+    .input(z.object({ messageId: z.string().min(1), refs: referenceList }))
+    .query(({ ctx, input }) =>
+      loadKnowledgeReferences(ctx.serverDB, ctx.userId, input.messageId, input.refs),
+    ),
   reindex: procedure
     .input(id)
     .mutation(({ ctx, input }) => reindexPages(ctx.serverDB, ctx.userId, input.id)),

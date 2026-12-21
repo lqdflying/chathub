@@ -1,5 +1,5 @@
 import { type ItemType } from '@lobehub/ui';
-import { LibraryBig } from 'lucide-react';
+import { ExternalLink, LibraryBig } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,7 +13,7 @@ import { useChatStore } from '@/store/chat';
 import { selectionKey, useNotebookSelections } from '@/store/knowledgeBase/selection';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
-import type { KnowledgeScope } from '@/tools/knowledge/model';
+import { type KnowledgeScope, notebookRoot } from '@/tools/knowledge/model';
 
 import CheckboxItem from '../components/CheckbokWithLoading';
 
@@ -22,8 +22,8 @@ export const useControls = ({
   setUpdating,
   enabled,
 }: {
-  setUpdating: (value: boolean) => void;
   enabled: boolean;
+  setUpdating: (value: boolean) => void;
 }) => {
   const { t } = useTranslation('file');
   const router = useRouter();
@@ -52,9 +52,9 @@ export const useControls = ({
     const books = choices.filter((n) => value.notebooks.includes(n.id));
     useNotebookSelections.setState({
       [key]: {
-        scope: value,
         hasPages: books.some((n) => n.count > 0 || n.hasSources),
         names: books.map((n) => ({ id: n.id, name: title(n) })),
+        scope: value,
       },
     });
   };
@@ -113,9 +113,9 @@ export const useControls = ({
       key: 'automatic',
       label: (
         <CheckboxItem
+          checked={scope.automatic}
           id="automatic"
           label={t('workspace.automatic')}
-          checked={scope.automatic}
           onUpdate={update}
         />
       ),
@@ -125,17 +125,30 @@ export const useControls = ({
       key: n.id,
       label: (
         <CheckboxItem
-          id={n.id}
           checked={scope.notebooks.includes(n.id)}
-          label={title(n) + ' · ' + n.count}
+          id={n.id}
+          label={
+            <span>
+              {title(n)} · {n.count}{' '}
+              <a
+                aria-label={t('workspace.openNotebook', { name: title(n) })}
+                href={notebookRoot + encodeURIComponent(n.id)}
+                onClick={(event) => event.stopPropagation()}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                <ExternalLink size={14} />
+              </a>
+            </span>
+          }
           onUpdate={update}
         />
       ),
     })),
     { type: 'divider' },
     {
-      key: 'open',
       icon: LibraryBig,
+      key: 'open',
       label: t('workspace.open'),
       onClick: () => router.push('/knowledge'),
     },

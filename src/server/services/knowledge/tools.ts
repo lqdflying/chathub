@@ -13,6 +13,7 @@ import {
   messagesFiles,
   knowledgePages as pages,
 } from '@/database/schemas';
+import { parseKnowledgeReference, referencePath } from '@/helpers/knowledgeReference';
 import {
   KnowledgeIdentifier,
   LibraryId,
@@ -110,7 +111,30 @@ export async function readKnowledge(access: Access, api: string, args: unknown) 
     const hits = await searchKnowledge(db as LobeChatDatabase, userId, ids, query, start);
     return { hits, nextOffset: hits.length >= 30 ? start + 30 : undefined };
   }
-  const { id } = z.object({ id: text }).parse(args);
+  const { id: raw } = z.object({ id: text }).parse(args);
+  const ref = parseKnowledgeReference(raw, process.env.APP_URL);
+  const id = ref?.id ?? raw;
+  if (ref?.kind === 'notebook' || ids.includes(id)) {
+    const notebook = notebooks.find((n) => n.id === id);
+    if (!notebook) throw missing();
+    const rows = await db
+      .select({
+        id: pages.id,
+        parentId: pages.parentId,
+        revision: pages.revision,
+        title: pages.title,
+      })
+      .from(pages)
+      .where(pageScope(userId, [id]))
+      .orderBy(asc(pages.title), asc(pages.id))
+      .offset(start)
+      .limit(51);
+    return {
+      nextOffset: rows.length > 50 ? start + 50 : undefined,
+      notebook,
+      pages: rows.slice(0, 50),
+    };
+  }
   const limit = 12_000;
   if (fileIds.includes(id)) {
     const [result] = await db
@@ -132,6 +156,7 @@ export async function readKnowledge(access: Access, api: string, args: unknown) 
   if (page.deleted || !ids.includes(page.agentId ?? LibraryId)) throw missing();
   return {
     id,
+    link: referencePath({ id, kind: 'page' }),
     markdown: page.markdown.slice(start, start + limit),
     nextOffset: page.markdown.length > start + limit ? start + limit : undefined,
     notebook: page.agentId ?? LibraryId,

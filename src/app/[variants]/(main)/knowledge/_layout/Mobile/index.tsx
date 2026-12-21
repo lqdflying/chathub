@@ -61,7 +61,10 @@ const KnowledgeMobileShell = memo<KnowledgeMobileShellProps>(({ children }) => {
     }
   }, [pathname, router]);
 
-  const notebook = pathname === '/knowledge' || pathname.startsWith('/knowledge/pages/');
+  const notebook =
+    pathname === '/knowledge' ||
+    pathname.startsWith('/knowledge/pages/') ||
+    pathname.startsWith('/knowledge/notebooks/');
   const title = notebook
     ? t('workspace.notebooks')
     : knowledgeBaseId

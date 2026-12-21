@@ -4,6 +4,7 @@ export const LibraryId = 'library';
 export const KnowledgeIdentifier = 'lobe-knowledge-base';
 export const attachmentRoot = '/webapi/knowledge/';
 export const pageRoot = '/knowledge/pages/';
+export const notebookRoot = '/knowledge/notebooks/';
 export const knowledgeScope = z.object({
   automatic: z.boolean(),
   notebooks: z.array(z.string().min(1)),

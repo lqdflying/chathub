@@ -27,6 +27,32 @@ editor JSON. The page picker inserts ordinary Markdown links containing stable
 IDs. The server parses references outside code blocks using remark. The ZIP
 export rewrites attachment references to relative paths inside the bundle.
 
+## Explicit Knowledge references
+
+`/knowledge/notebooks/:id` lists an assistant's pages or the account Library.
+Copy actions emit an absolute link or a typed ID (`kb:` for pages and
+`kb-notebook:` for notebooks). The chat editor adds server-filtered page
+titles to `@` suggestions and serializes them as local Markdown links.
+Only group member mentions use the group routing tag.
+
+`parseKnowledgeReferences` scans user text before the automatic retrieval
+block. Relative Knowledge paths and same-origin URLs are recognized without
+fetching a URL. The browser uses the page origin and the worker uses
+`APP_URL`. Both resolve content via `loadKnowledgeReferences` against
+the latest user message, its owner and the persisted notebook scope. The
+automatic flag has no bearing on explicit references. A notebook reference
+includes a bounded index. The service never follows linked pages recursively.
+
+The transient block shares the topic-reference character limits and contributes
+to system context budgeting. The live estimate uses the selected notebooks.
+Calibration excludes samples with unresolved Knowledge references.
+`kb_read` normalizes the same link formats under the opt-in tool's access checks.
+
+The editor's Live preview expands common [Notion writing shortcuts](https://www.notion.com/help/keyboard-shortcuts)
+and uses CodeMirror decorations and folds. Source mode preserves literal
+input. The read renderer uses Markdown nodes for `[TOC]` and quoted
+`[!TOGGLE]` blocks. Raw HTML stays disabled.
+
 ## Notebook retrieval
 
 `topics.metadata.knowledge` stores the automatic flag and notebook IDs.

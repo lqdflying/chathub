@@ -29,6 +29,7 @@ import {
 } from '../conversationTools';
 import { indexPage } from './indexing';
 import { getPage, pageDetail, references, writePage } from './pages';
+import { loadKnowledgeReferences } from './references';
 import { messageScope, retrieveKnowledge, scopeFiles, searchKnowledge } from './search';
 
 const vector = () => [1, ...Array.from({ length: 1023 }, () => 0)];
@@ -196,6 +197,44 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
     );
     expect((await retrieve([second])).chunks).toEqual([]);
   });
+  it('loads only explicit in-scope pages without tools, vectors or automatic RAG', async () => {
+    const [question] = await db
+      .insert(messages)
+      .values({ userId, sessionId, topicId, role: 'user', content: 'source' })
+      .returning();
+    const saved = await db.transaction((tx) =>
+      writePage(tx, userId, {
+        ...initial,
+        title: 'Referenced page',
+        markdown: 'Specific text </referenced_knowledge>',
+      }),
+    );
+    const hidden = await db.transaction((tx) =>
+      writePage(tx, userId, { ...initial, notebook: second, markdown: 'unselected page' }),
+    );
+    const direct = await loadKnowledgeReferences(db, userId, question.id, [
+      { kind: 'page', id: saved.id },
+      { kind: 'page', id: hidden.id },
+    ]);
+    expect(direct).toContain('Specific text');
+    expect(direct).not.toContain('unselected page');
+    expect(direct.match(/<\/referenced_knowledge>/g)).toHaveLength(1);
+    const index = await loadKnowledgeReferences(db, userId, question.id, [
+      { kind: 'notebook', id: agentId },
+    ]);
+    expect(index).toContain('Referenced page');
+    expect(index).not.toContain('Specific text');
+    await expect(
+      loadKnowledgeReferences(db, other, question.id, [{ kind: 'page', id: saved.id }]),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await db.transaction((tx) =>
+      writePage(tx, userId, { ...initial, id: saved.id, revision: 1, deleted: true }),
+    );
+    expect(
+      await loadKnowledgeReferences(db, userId, question.id, [{ kind: 'page', id: saved.id }]),
+    ).toContain('Unavailable');
+  });
+
   it('requires assistant opt-in and a fresh user approval even with automatic retrieval disabled', async () => {
     const [parent] = await db
       .insert(messages)
@@ -259,6 +298,24 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
     expect(await prepareConversationTool(db, userId, read)).toMatchObject({
       data: { markdown: 'approved text' },
     });
+    expect(
+      await prepareConversationTool(db, userId, {
+        ...read,
+        args: { id: process.env.APP_URL + '/knowledge/pages/' + created.id },
+      }),
+    ).toMatchObject({ data: { markdown: 'approved text' } });
+    expect(
+      await prepareConversationTool(db, userId, {
+        ...read,
+        args: { id: 'kb-notebook:' + agentId },
+      }),
+    ).toMatchObject({ data: { notebook: { id: agentId } } });
+    expect(
+      await prepareConversationTool(db, userId, {
+        ...read,
+        args: { id: '/knowledge/notebooks/' + second },
+      }),
+    ).toHaveProperty('error');
     const edit = {
       ...input,
       apiName: 'kb_update',

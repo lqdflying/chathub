@@ -100,8 +100,13 @@ vi.mock('./routes/KnowledgeBasesList', () => ({
 }));
 
 vi.mock('@/features/KnowledgeWorkspace', () => ({
-  default: ({ mobile, id }: any) => (
-    <div data-testid="notebooks" data-page={id} data-mobile={String(mobile)} />
+  default: ({ mobile, id, notebookId }: any) => (
+    <div
+      data-notebook={notebookId}
+      data-testid="notebooks"
+      data-page={id}
+      data-mobile={String(mobile)}
+    />
   ),
 }));
 vi.mock('./routes/KnowledgeHome', () => ({
@@ -157,6 +162,14 @@ afterEach(() => {
 });
 
 describe('KnowledgeRouter', () => {
+  it('opens a notebook link on mobile without switching to source file management', () => {
+    layoutState.isMobile = true;
+    layoutState.pathname = '/knowledge/notebooks/agt_12';
+    render(<KnowledgeRouter />);
+    expect(screen.getByTestId('notebooks').getAttribute('data-notebook')).toBe('agt_12');
+    expect(screen.queryByTestId('upload-button')).toBeNull();
+  });
+
   it('opens a notebook page by ID and preserves legacy file links', () => {
     layoutState.pathname = '/knowledge/pages/abc';
     const view = render(<KnowledgeRouter />);

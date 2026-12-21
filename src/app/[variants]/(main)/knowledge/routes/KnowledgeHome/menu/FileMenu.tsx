@@ -10,7 +10,12 @@ export default function FileMenu({ onSelect }: { onSelect?: () => void }) {
   const router = useRouter();
   const path = usePathname();
   const { t } = useTranslation('file');
-  if (onSelect && (path === '/knowledge' || path.startsWith('/knowledge/pages/')))
+  if (
+    onSelect &&
+    (path === '/knowledge' ||
+      path.startsWith('/knowledge/pages/') ||
+      path.startsWith('/knowledge/notebooks/'))
+  )
     return <Navigation onSelect={onSelect} />;
   return (
     <Button

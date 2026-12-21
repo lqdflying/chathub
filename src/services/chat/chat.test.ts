@@ -21,6 +21,7 @@ import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { useToolStore } from '@/store/tool';
 import { toolSelectors } from '@/store/tool/selectors';
 import { modelProviderSelectors, userGeneralSettingsSelectors } from '@/store/user/selectors';
+import { knowledgeReferences } from '@/services/knowledgeReferences';
 import { DalleManifest } from '@/tools/dalle';
 import { conversationToolIds } from '@/tools/conversation';
 import { SkillLoaderManifest } from '@/tools/skills';
@@ -72,6 +73,24 @@ vi.mock('@/helpers/isCanUseFC', () => ({
 
 describe('ChatService', () => {
   describe('createAssistantMessage', () => {
+    it('includes pasted Knowledge pages in browser requests without enabling a tool', async () => {
+      const id = '01234567-89ab-cdef-0123-456789abcdef';
+      const loader = vi
+        .spyOn(knowledgeReferences, 'load')
+        .mockResolvedValue('explicitly linked page');
+      const send = vi.spyOn(chatService, 'getChatCompletion').mockResolvedValue(undefined as never);
+      try {
+        await chatService.createAssistantMessage({
+          messages: [{ id: 'u1', role: 'user', content: 'kb:' + id }] as UIChatMessage[],
+          plugins: [],
+        });
+        expect(loader).toHaveBeenCalledWith('u1', [{ id, kind: 'page' }]);
+        expect(JSON.stringify(send.mock.calls[0][0].messages)).toContain('explicitly linked page');
+      } finally {
+        send.mockRestore();
+        loader.mockRestore();
+      }
+    });
     it('should process messages and call getChatCompletion with the right parameters', async () => {
       const getChatCompletionSpy = vi.spyOn(chatService, 'getChatCompletion');
       const messages = [{ content: 'Hello', role: 'user' }] as UIChatMessage[];
