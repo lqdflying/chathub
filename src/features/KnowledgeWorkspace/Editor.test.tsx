@@ -39,6 +39,7 @@ const openEditor = (value: string) => {
   const onChange = vi.fn();
   let view!: EditorView;
   const props = {
+    onAttach: vi.fn(),
     onChange,
     onFiles: vi.fn(),
     onInlineFilesChange: vi.fn(),
@@ -147,4 +148,42 @@ it('stops reporting an inline card when the last file link becomes code', async 
   act(() => view.dispatch({ changes: { from: 0, insert: '`' + link + '`', to: link.length } }));
   expect(props.onInlineFilesChange).toHaveBeenLastCalledWith([]);
   expect(screen.queryByRole('link', { name: 'download' })).toBeNull();
+});
+
+it('shows the current format, preserves the selection and undoes toolbar edits', () => {
+  const { view, props, rerender } = openEditor('Selected text');
+  const toolbar = within(screen.getByRole('toolbar', { name: 'format' }));
+  const button = (name: string) => toolbar.getByRole('button', { name });
+  expect(button('tools.undo').hasAttribute('disabled')).toBe(true);
+  act(() => view.dispatch({ selection: { anchor: 0, head: 8 } }));
+  fireEvent.click(button('bold'));
+  expect(view.state.doc.toString()).toBe('**Selected** text');
+  expect(button('bold').getAttribute('aria-pressed')).toBe('true');
+  expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)).toBe(
+    'Selected',
+  );
+  act(() => button('tools.undo').focus());
+  fireEvent.click(button('tools.undo'));
+  expect(view.state.doc.toString()).toBe('Selected text');
+  act(() => button('tools.redo').focus());
+  fireEvent.click(button('tools.redo'));
+  expect(view.state.doc.toString()).toBe('**Selected** text');
+  act(() => view.contentDOM.blur());
+  rerender(<Editor {...props} live={false} />);
+  fireEvent.keyDown(view.contentDOM, { ctrlKey: true, key: 'i' });
+  expect(view.state.doc.toString()).toBe('***Selected*** text');
+});
+
+it('opens link editing from the keyboard and rejects executable URLs', async () => {
+  const { view } = openEditor('Project');
+  act(() => view.dispatch({ selection: { anchor: 0, head: 7 } }));
+  fireEvent.keyDown(view.contentDOM, { ctrlKey: true, key: 'k' });
+  const address = await screen.findByLabelText('link.placeholder');
+  fireEvent.change(address, { target: { value: 'javascript:alert(1)' } });
+  fireEvent.keyDown(address, { key: 'Enter' });
+  fireEvent.keyUp(address, { key: 'Enter' });
+  expect(view.state.doc.toString()).toBe('Project');
+  fireEvent.change(address, { target: { value: 'https://example.org/project' } });
+  fireEvent.keyDown(address, { key: 'Enter' });
+  expect(view.state.doc.toString()).toBe('[Project](https://example.org/project)');
 });

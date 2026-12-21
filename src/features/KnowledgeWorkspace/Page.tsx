@@ -1,6 +1,7 @@
 'use client';
 
 import type { EditorView } from '@codemirror/view';
+import { useSize } from 'ahooks';
 import {
   Alert,
   Breadcrumb,
@@ -16,7 +17,16 @@ import {
 } from 'antd';
 import { Ellipsis, Paperclip, Plus } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 
@@ -34,7 +44,6 @@ import {
 
 import { useCopyActions } from './CopyReference';
 import Editor from './Editor';
-import FormatBar from './FormatBar';
 import MarkdownPreview, { Attachment, PageFiles } from './MarkdownPreview';
 import { type Catalog, type Detail, api } from './catalog';
 import { pageDraft } from './drafts';
@@ -64,7 +73,10 @@ export default function Page({
     session.getSnapshot,
   );
   const editor = useRef<EditorView | null>(null);
+  const header = useRef<HTMLDivElement>(null);
+  const headerSize = useSize(header);
   const picker = useRef<HTMLInputElement>(null);
+  const chooseAttachment = useCallback(() => picker.current?.click(), []);
   const [mode, setMode] = useState('live');
   const [liveFiles, setLiveFiles] = useState<string[]>([]);
   const [modal, setModal] = useState('');
@@ -232,7 +244,7 @@ export default function Page({
   };
   return (
     <>
-      <div className={styles.toolbar}>
+      <div className={styles.toolbar} ref={header}>
         {panelToggle}
         <Breadcrumb
           items={[
@@ -271,7 +283,7 @@ export default function Page({
             <Button
               aria-label={t('attach')}
               icon={<Paperclip size={17} />}
-              onClick={() => picker.current?.click()}
+              onClick={chooseAttachment}
               title={t('attach')}
               type="text"
             />
@@ -292,7 +304,10 @@ export default function Page({
           </>
         )}
       </div>
-      <article className={styles.paper}>
+      <article
+        className={styles.paper}
+        style={{ '--kb-header-height': (headerSize?.height ?? 58) + 'px' } as CSSProperties}
+      >
         {(status === 'conflict' || status === 'failed') && (
           <Alert
             action={
@@ -332,7 +347,6 @@ export default function Page({
           value={draft.title}
           variant="borderless"
         />
-        {!draft.deleted && mode !== 'read' && <FormatBar editor={editor} />}
         <PageFiles.Provider value={files}>
           {draft.deleted || mode === 'read' ? (
             <MarkdownPreview>{draft.markdown}</MarkdownPreview>
@@ -340,6 +354,7 @@ export default function Page({
             <Editor
               focusText={focusText ?? undefined}
               live={mode === 'live'}
+              onAttach={chooseAttachment}
               onChange={(markdown) => edit({ markdown })}
               onFiles={upload}
               onInlineFilesChange={setLiveFiles}

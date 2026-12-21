@@ -77,6 +77,15 @@ keep the mounted blocks in the current theme and locale. The focused block
 exposes its Markdown for editing. Task checkboxes dispatch document edits
 so undo and autosave apply. Source mode preserves literal input.
 
+The formatting toolbar uses [CodeMirror view updates](https://codemirror.net/docs/ref/#view.EditorView^updateListener)
+to track the current block, inline marks and undo history in both editing modes.
+Block commands replace line prefixes in a single transaction and map the selection
+through the changes. This follows the [block conversion pattern](https://www.notion.com/help/writing-and-editing-basics)
+while keeping the page in Markdown. The controls share one tab stop with
+[arrow-key navigation](https://www.w3.org/WAI/ARIA/apg/patterns/toolbar/).
+The editor reserves [scroll margins](https://codemirror.net/docs/ref/#view.EditorView^scrollMargins)
+for the page header and toolbar so keyboard navigation keeps the cursor visible.
+
 `MarkdownPreview` shares chat's code actions, highlighting preferences and
 table controls between Live preview and Read. Read processes the full page
 so `[TOC]` can resolve headings. Quoted `[!TOGGLE]` blocks render as details.

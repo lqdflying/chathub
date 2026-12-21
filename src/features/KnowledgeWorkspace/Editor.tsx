@@ -4,10 +4,10 @@ import { type CompletionContext, autocompletion } from '@codemirror/autocomplete
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
-import { Compartment, type EditorState, type Range, StateField } from '@codemirror/state';
+import { Compartment, type EditorState, Prec, type Range, StateField } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, keymap } from '@codemirror/view';
 import isEqual from 'fast-deep-equal';
-import { type ReactPortal, useEffect, useRef, useState } from 'react';
+import { type ReactPortal, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import {
@@ -18,8 +18,10 @@ import {
 } from '@/helpers/knowledgeReference';
 import { pageRoot } from '@/tools/knowledge/model';
 
+import FormatBar, { toolbarState } from './FormatBar';
+import LinkDialog from './LinkDialog';
 import { LiveBlock, type MountPreview, focusChanged } from './LiveBlock';
-import { blocks, inCode, insertBlock, liveFormatting } from './formatting';
+import { blocks, formattingKeymap, inCode, insertBlock, liveFormatting } from './formatting';
 
 class TaskBox extends WidgetType {
   constructor(
@@ -249,6 +251,7 @@ const createPreview = (mount: MountPreview) =>
 interface Props {
   focusText?: string;
   live: boolean;
+  onAttach: () => void;
   onChange: (text: string) => void;
   onFiles: (files: File[]) => void;
   onInlineFilesChange?: (ids: string[]) => void;
@@ -262,6 +265,13 @@ export default function Editor(props: Props) {
   current.current = props;
   const resize = useRef<ResizeObserver | null>(null);
   const [portals, setPortals] = useState<ReactPortal[]>([]);
+  const [tools, setTools] = useState<ReturnType<typeof toolbarState>>();
+  const bar = useRef<HTMLDivElement>(null);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const openLink = useCallback(() => {
+    setLinkOpen(true);
+    return true;
+  }, []);
   const [preview] = useState(() => {
     // React portals keep the chat renderer in the current theme and locale.
     const mounted = new Map<HTMLElement, ReactPortal>();
@@ -281,6 +291,12 @@ export default function Editor(props: Props) {
   const editor = useRef<EditorView | null>(null);
   useEffect(() => {
     const initial = current.current;
+    const updateTools = (view: EditorView) => {
+      const next = toolbarState(view);
+      setTools((previous) =>
+        previous?.view === view && isEqual(previous, next) ? previous : next,
+      );
+    };
     const complete = (context: CompletionContext) => {
       if (inCode(context.state, context.pos)) return null;
       const match = context.matchBefore(/\[\[[^\n\]]*|(?:^|\s)\/[\w-]*/);
@@ -314,12 +330,32 @@ export default function Editor(props: Props) {
         markdown({ base: markdownLanguage }),
         history(),
         focused,
+        formattingKeymap,
+        // Reserve only the overlap. A permanent margin hides completions on the first line.
+        EditorView.scrollMargins.of((view) => {
+          if (!bar.current) return null;
+          const { bottom, height } = bar.current.getBoundingClientRect();
+          const overlap = bottom - view.scrollDOM.getBoundingClientRect().top;
+          if (overlap <= 0) return null;
+          const header = Number.parseFloat(getComputedStyle(bar.current).top) || 0;
+          return { top: Math.min(overlap, header + height) };
+        }),
+        Prec.highest(
+          keymap.of([
+            {
+              key: 'Mod-k',
+              run: openLink,
+              stopPropagation: true,
+            },
+          ]),
+        ),
         EditorView.focusChangeEffect.of((_, value) => focusChanged.of(value)),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         EditorView.lineWrapping,
         autocompletion({ override: [complete] }),
         mode.current.of(initial.live ? [preview, liveFormatting] : []),
         EditorView.updateListener.of((update) => {
+          if (update.docChanged || update.selectionSet) updateTools(update.view);
           const files = update.state.field(preview, false)?.inlineFiles;
           if (files && !isEqual(files, update.startState.field(preview, false)?.inlineFiles)) {
             current.current.onInlineFilesChange?.(files);
@@ -346,6 +382,7 @@ export default function Editor(props: Props) {
       parent: root.current!,
     });
     editor.current = view;
+    updateTools(view);
     initial.onReady(view);
     initial.onInlineFilesChange?.(view.state.field(preview, false)?.inlineFiles ?? []);
     return () => {
@@ -355,7 +392,7 @@ export default function Editor(props: Props) {
       view.destroy();
       editor.current = null;
     };
-  }, []);
+  }, [openLink]);
   useEffect(() => {
     editor.current?.dispatch({
       effects: mode.current.reconfigure(props.live ? [preview, liveFormatting] : []),
@@ -378,6 +415,16 @@ export default function Editor(props: Props) {
   }, [props.focusText]);
   return (
     <>
+      {tools && <FormatBar bar={bar} onAttach={props.onAttach} onLink={openLink} state={tools} />}
+      {tools && linkOpen && (
+        <LinkDialog
+          onClose={() => {
+            setLinkOpen(false);
+            tools.view.focus();
+          }}
+          view={tools.view}
+        />
+      )}
       <div className={props.live ? 'kb-live' : 'kb-source'} ref={root} />
       {portals}
     </>

@@ -51,7 +51,6 @@ vi.mock('./MarkdownPreview', () => ({
 }));
 vi.mock('./style', () => ({ useStyles: () => ({ styles: {} }) }));
 vi.mock('./CopyReference', () => ({ default: () => null, useCopyActions: () => () => [] }));
-vi.mock('./FormatBar', () => ({ default: () => null }));
 vi.mock('./files', () => ({}));
 vi.mock('./Editor', () => ({
   default: ({ value, onChange }: any) => (

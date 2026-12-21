@@ -15,15 +15,114 @@ export const useStyles = createStyles(({ css, token }) => ({
       flex: 1;
     }
   `,
-  format: css`
+  command: css`
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
     align-items: center;
-    margin-top: 14px;
-    padding-block: 6px;
-    border-block: 1px solid ${token.colorBorderSecondary};
+    justify-content: space-between;
+    gap: 22px;
+    kbd {
+      font: 12px ${token.fontFamilyCode};
+      color: ${token.colorTextTertiary};
+    }
+  `,
+  format: css`
+    --kb-accent: color-mix(in srgb, ${token.colorPrimaryText} 65%, ${token.colorText});
+    position: sticky;
+    top: var(--kb-header-height, 0px);
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-block: 16px 4px;
+    padding: 5px;
+    border: 1px solid ${token.colorBorderSecondary};
+    border-radius: 12px;
     color: ${token.colorTextSecondary};
+    background: ${token.colorBgContainer};
+    box-shadow: 0 2px 5px ${token.colorFillQuaternary};
+    button {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border: 0;
+      border-radius: 7px;
+      font: 500 13px ${token.fontFamily};
+      color: ${token.colorText};
+      background: transparent;
+      cursor: pointer;
+      &:hover:not(:disabled),
+      &[aria-expanded='true'] {
+        background: ${token.colorFillTertiary};
+      }
+      &:focus-visible {
+        outline: 2px solid ${token.colorPrimary};
+        outline-offset: -2px;
+      }
+      &:disabled {
+        cursor: default;
+        color: ${token.colorTextDisabled};
+      }
+      &[aria-pressed='true'] {
+        color: var(--kb-accent, ${token.colorPrimaryText});
+        background: ${token.colorPrimaryBg};
+      }
+      svg {
+        flex: none;
+      }
+    }
+    .kb-style,
+    .kb-insert {
+      width: auto;
+      padding-inline: 8px;
+    }
+    .kb-style {
+      flex-shrink: 1;
+      min-width: 46px;
+      gap: 6px;
+      &:has(span) {
+        width: 146px;
+      }
+      span {
+        flex: 1;
+        text-align: start;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
+    .kb-insert {
+      color: var(--kb-accent, ${token.colorPrimaryText});
+      background: ${token.colorPrimaryBg};
+      &:hover:not(:disabled) {
+        background: ${token.colorPrimaryBgHover};
+      }
+    }
+    .kb-space {
+      flex: 1;
+    }
+    .kb-separator {
+      flex: none;
+      width: 1px;
+      height: 18px;
+      margin-inline: 4px;
+      background: ${token.colorBorderSecondary};
+    }
+    @media (pointer: coarse) {
+      button {
+        height: 38px;
+      }
+    }
+    @container (max-width: 530px) {
+      button {
+        width: 38px;
+        height: 38px;
+      }
+    }
   `,
   main: css`
     flex: 1;
@@ -53,6 +152,7 @@ export const useStyles = createStyles(({ css, token }) => ({
     }
   `,
   paper: css`
+    container-type: inline-size;
     margin: auto;
     max-width: 900px;
     padding: clamp(20px, 4vw, 48px) clamp(16px, 4vw, 48px) 80px;
