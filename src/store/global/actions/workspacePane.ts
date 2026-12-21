@@ -80,6 +80,7 @@ export const globalWorkspaceSlice: StateCreator<
     const mobileShowTopic =
       typeof newValue === 'boolean' ? newValue : !get().status.mobileShowTopic;
 
+    if (mobileShowTopic === get().status.mobileShowTopic) return;
     get().updateSystemStatus({ mobileShowTopic }, n('toggleMobileTopic', newValue));
   },
   toggleWideScreen: (newValue) => {

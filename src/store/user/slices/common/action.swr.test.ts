@@ -58,6 +58,49 @@ describe('user state SWR lifecycle', () => {
     await clearAccountCache();
   });
 
+  it('recovers a failed startup on reconnect and leaves initialized settings alone', async () => {
+    const read = vi
+      .spyOn(userService, 'getUserState')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(createUserState());
+    vi.spyOn(useUserStore.getState(), 'refreshDefaultModelProviderList').mockResolvedValue();
+
+    renderHook(() =>
+      useUserStore.getState().useInitUserState(true, 'user:account-a', serverConfig),
+    );
+    await waitFor(() =>
+      expect(useUserStore.getState().userStateInitializationFailure?.reason).toBe('request-failed'),
+    );
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(useUserStore.getState().isUserStateInit).toBe(true));
+    expect(read).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry a rejected session on reconnect', async () => {
+    const error = Object.assign(new Error('unauthorized'), { meta: { shouldRetry: false } });
+    const read = vi.spyOn(userService, 'getUserState').mockRejectedValue(error);
+    renderHook(() =>
+      useUserStore.getState().useInitUserState(true, 'user:account-a', serverConfig),
+    );
+    await waitFor(() =>
+      expect(useUserStore.getState().userStateInitializationFailure?.reason).toBe('request-failed'),
+    );
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it('starts a fresh request when the same account remounts after cache clearing', async () => {
     const detachedRequest = createDeferred<UserInitializationState>();
     const replacementRequest = createDeferred<UserInitializationState>();

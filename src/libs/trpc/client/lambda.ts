@@ -114,30 +114,28 @@ const errorHandlingLink: TRPCLink<LambdaRouter> = () => {
             (err.data?.httpStatus as number | undefined) ?? responseError?.details.httpStatus;
 
           if (showError && !isAbortError(err)) {
-            const { loginRequired } = await import('@/components/Error/loginRequiredNotification');
-            const { fetchErrorNotification } =
-              await import('@/components/Error/fetchErrorNotification');
-
-            switch (status) {
-              case 401: {
+            try {
+              if (status === 401) {
+                err.meta = { ...err.meta, shouldRetry: false };
                 const now = Date.now();
                 if (now - last401Time > MIN_401_INTERVAL) {
                   last401Time = now;
+                  const { loginRequired } =
+                    await import('@/components/Error/loginRequiredNotification');
                   loginRequired.redirect();
                 }
-                err.meta = { ...err.meta, shouldRetry: false };
-                break;
-              }
-
-              default: {
-                if (isTransientRpcTransportError(err, op.type)) break;
-
+              } else if (!isTransientRpcTransportError(err, op.type)) {
+                const { fetchErrorNotification } =
+                  await import('@/components/Error/fetchErrorNotification');
                 fetchErrorNotification.error({
                   errorMessage: safeRPCErrorMessage(err),
                   key: LAMBDA_FETCH_ERROR_NOTIFICATION_KEY,
                   status,
                 });
               }
+            } catch {
+              // An offline browser may lack the notification chunk. Always reject the RPC.
+              log('Could not display RPC error notification');
             }
           }
 
@@ -251,9 +249,11 @@ const createLambdaLinks = ({
     splitLink({
       condition: (op) => requiresVerifiedAccountOwnership(op.path),
       false: splitLink({
-        // Stop must cancel an inline summary independently of other batched requests.
+        // Keep remote catalog latency out of chat reads and let Stop cancel inline summaries.
         condition: (op) =>
-          op.path === 'topic.summarizeMemoryCompaction' || !!diagnosticIdFromContext(op.context),
+          op.path === 'market.getPluginList' ||
+          op.path === 'topic.summarizeMemoryCompaction' ||
+          !!diagnosticIdFromContext(op.context),
         false: batchedLink,
         true: isolatedLink,
       }),

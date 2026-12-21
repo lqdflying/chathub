@@ -898,7 +898,9 @@ export const chatTopic: StateCreator<
     const requestedScope = useUserStore(authSelectors.currentUserScope);
 
     return useClientDataSWR<ChatTopic[]>(
-      requestedScope ? [SWR_USE_SEARCH_TOPIC, requestedScope, keywords, sessionId, groupId] : null,
+      requestedScope && keywords
+        ? [SWR_USE_SEARCH_TOPIC, requestedScope, keywords, sessionId, groupId]
+        : null,
       (cacheKey: [string, string, string, string | undefined, string | undefined]) => {
         const keywords = cacheKey[2];
         const sessionId = cacheKey[3];

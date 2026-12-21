@@ -71,6 +71,24 @@ describe('groupTopicsByTime', () => {
     });
   });
 
+  it('keeps local midnight inclusive and the rolling week cutoff exclusive', () => {
+    const today = dayjs().startOf('day');
+    const weekAgo = dayjs().subtract(7, 'day').valueOf();
+    const topics = [
+      createTopic(weekAgo),
+      createTopic(weekAgo + 1),
+      createTopic(today.subtract(1, 'day').valueOf()),
+      createTopic(today.valueOf()),
+    ];
+
+    expect(groupTopicsByTime(topics).map(({ children, id }) => [id, children[0]])).toEqual([
+      ['today', topics[3]],
+      ['yesterday', topics[2]],
+      ['week', topics[1]],
+      ['month', topics[0]],
+    ]);
+  });
+
   it('should group topics created within the week', () => {
     const threeDaysAgo = dayjs().subtract(3, 'day').valueOf();
     const topics = [createTopic(threeDaysAgo)];

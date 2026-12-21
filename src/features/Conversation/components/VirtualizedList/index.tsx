@@ -109,6 +109,7 @@ const VirtualizedList = memo<VirtualizedListProps>((props) => {
           initialTopMostItemIndex={dataSource?.length - 1}
           isScrolling={setIsScrolling}
           itemContent={itemContent}
+          key={id}
           ref={virtuosoRef}
           // https://github.com/petyosi/react-virtuoso/discussions/1083
           skipAnimationFrameInResizeObserver

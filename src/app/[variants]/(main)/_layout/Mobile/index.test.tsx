@@ -1,5 +1,6 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import React from 'react';
+import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import Layout from './index';
@@ -50,6 +51,19 @@ const renderLayout = () =>
   );
 
 describe('mobile main layout', () => {
+  it('keeps the workspace HTML stable across a middleware rewrite', () => {
+    const workspace = <Layout>Mobile workspace</Layout>;
+    layoutState.pathname = '/en-US__1__light/chat';
+    const server = renderToString(workspace);
+    layoutState.pathname = '/chat';
+
+    expect(renderToString(workspace)).toBe(server);
+    expect(server).toContain('Mobile workspace');
+    expect(server).not.toContain('Mobile navigation');
+    render(workspace);
+    expect(screen.getByRole('navigation')).toBeTruthy();
+  });
+
   it('shows the bottom navigation on the Image route', () => {
     renderLayout();
 

@@ -17,6 +17,7 @@ import { chatSelectors } from '@/store/chat/selectors';
 import History from '../components/History';
 import { InPortalThreadContext } from '../context/InPortalThreadContext';
 import AssistantMessage from './Assistant';
+import { MessageActionsReady } from './MessageActions';
 import SupervisorMessage from './Supervisor';
 import UserMessage from './User';
 
@@ -56,6 +57,8 @@ const Item = memo<ChatListItemProps>(
     isScrolling,
   }) => {
     const { styles, cx } = useStyles();
+    const [actionsReady, setActionsReady] = useState(false);
+    const revealActions = actionsReady ? undefined : () => setActionsReady(true);
     const containerRef = useRef<HTMLDivElement | null>(null);
     const settledHeightRef = useRef<number | undefined>(undefined);
     const isScrollingRef = useRef(false);
@@ -166,10 +169,13 @@ const Item = memo<ChatListItemProps>(
         <Flexbox
           className={cx(styles.message, className, isMessageLoading && styles.loading)}
           data-index={index}
+          onFocusCapture={revealActions}
+          onPointerDownCapture={revealActions}
+          onPointerEnter={revealActions}
           ref={containerRef}
           style={frozenHeight ? { minHeight: frozenHeight } : undefined}
         >
-          {renderContent}
+          <MessageActionsReady value={actionsReady}>{renderContent}</MessageActionsReady>
           {endRender}
         </Flexbox>
       </InPortalThreadContext.Provider>

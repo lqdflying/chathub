@@ -33,9 +33,6 @@ const displayTopics = (s: ChatStoreState): ChatTopic[] | undefined => {
   return topics ? sortTopicsByActivity(topics) : undefined;
 };
 
-const currentFavTopics = (s: ChatStoreState): ChatTopic[] =>
-  sortTopicsByActivity(currentTopics(s)?.filter((topic) => topic.favorite) || []);
-
 const currentUnFavTopics = (s: ChatStoreState): ChatTopic[] =>
   sortTopicsByActivity(currentTopics(s)?.filter((topic) => !topic.favorite) || []);
 
@@ -180,22 +177,20 @@ const isTopicLoading =
   };
 
 const groupedTopicsSelector = (s: ChatStoreState): GroupedTopic[] => {
-  const topics = displayTopics(s);
-
+  const topics = currentTopics(s);
   if (!topics) return [];
-  const favTopics = currentFavTopics(s);
-  const unfavTopics = currentUnFavTopics(s);
 
-  return favTopics.length > 0
-    ? [
-        {
-          children: favTopics,
-          id: 'favorite',
-          title: t('favorite', { ns: 'topic' }),
-        },
-        ...groupTopicsByTime(unfavTopics),
-      ]
-    : groupTopicsByTime(topics);
+  const favorites = topics.filter((topic) => topic.favorite);
+  if (favorites.length === 0) return groupTopicsByTime(topics);
+
+  return [
+    {
+      children: sortTopicsByActivity(favorites),
+      id: 'favorite',
+      title: t('favorite', { ns: 'topic' }),
+    },
+    ...groupTopicsByTime(topics.filter((topic) => !topic.favorite)),
+  ];
 };
 
 export const topicSelectors = {

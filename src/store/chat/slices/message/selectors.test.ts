@@ -10,6 +10,7 @@ import { ChatStore } from '@/store/chat';
 import { initialState } from '@/store/chat/initialState';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { createServerConfigStore } from '@/store/serverConfig/store';
+import { sessionMetaSelectors } from '@/store/session/selectors';
 import { userProfileSelectors } from '@/store/user/selectors';
 import { merge } from '@/utils/merge';
 
@@ -918,6 +919,32 @@ describe('chatSelectors', () => {
         false,
       );
     });
+  });
+
+  it('resolves metadata once per read and keeps per-message metadata independent', () => {
+    const meta = vi.spyOn(sessionMetaSelectors, 'currentAgentMeta');
+    try {
+      const state = merge(initialStore, {
+        activeId: 'test',
+        messagesMap: {
+          [messageMapKey('test')]: [
+            { id: 'first', role: 'assistant' },
+            { id: 'system', meta: { title: 'System' }, role: 'system' },
+            { id: 'last', role: 'assistant' },
+          ] as UIChatMessage[],
+        },
+      });
+      meta.mockReturnValue({ title: 'Agent' });
+      const chats = chatSelectors.activeBaseChats(state);
+      expect(meta).toHaveBeenCalledTimes(1);
+      expect(chats.map((chat) => chat.meta.title)).toEqual(['Agent', 'System', 'Agent']);
+      expect(chats[0].meta).not.toBe(chats[2].meta);
+
+      meta.mockReturnValue({ title: 'Renamed' });
+      expect(chatSelectors.activeBaseChats(state)[0].meta.title).toBe('Renamed');
+    } finally {
+      meta.mockRestore();
+    }
   });
 
   describe('activeBaseChats with group chat messages', () => {

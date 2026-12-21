@@ -486,6 +486,12 @@ describe('topic action', () => {
     });
   });
   describe('useSearchTopics', () => {
+    it('does not search all topics when opening an empty search box', () => {
+      renderHook(() => useChatStore().useSearchTopics('', 'test-session-id'));
+
+      expect(topicService.searchTopics).not.toHaveBeenCalled();
+    });
+
     it('should search topics with the given keywords', async () => {
       const keywords = 'search-term';
       const searchResults = [{ id: 'searched-topic-id', title: 'Searched Topic' }];

@@ -56,6 +56,24 @@ production service worker sends same-origin `/trpc/` and `/webapi/` through
 `cache: 'no-store'`, so a bad GET is not replayed after the network returns.
 `/api/` stays on the default cache.
 
+The production client disables [Serwist's automatic online reload](https://serwist.pages.dev/docs/next/configuring/reload-on-online).
+[SWR reconnect revalidation](https://swr.vercel.app/docs/revalidation) refreshes
+mounted data reads. A one-time startup read retries on reconnect only if it
+failed without a snapshot and the error allows retry. The original request
+still rejects if the browser cannot load a notification module. Transient
+query failures skip those imports entirely.
+
+The plugin catalog uses a separate [tRPC link](https://trpc.io/docs/client/links/splitLink)
+so the remote index cannot delay transcript and notebook reads. The message
+list starts with fresh row measurements for each session and topic. Standard
+desktop rows reserve space for hidden actions and mount the controls on first
+pointer or keyboard interaction. Touch layouts, threads, groups, errors and
+assistant tool calls keep their controls mounted immediately.
+
+Mobile navigation uses the browser pathname after mount. The server renders
+the workspace without the bottom bar because [Next.js rewrites can change
+the initial pathname](https://nextjs.org/docs/15/app/api-reference/functions/use-pathname#avoid-hydration-mismatch-with-rewrites).
+
 **Design default:** new product behavior is **server-side** (tRPC, Graphile
 Worker, `src/server/services/`). The browser is a **thin client** — render UI,
 collect input, call APIs, stream results — not a scheduler or background

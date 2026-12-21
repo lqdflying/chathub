@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
-import React, { PropsWithChildren, memo } from 'react';
+import React, { PropsWithChildren, memo, useEffect, useState } from 'react';
 
 import { withSuspense } from '@/components/withSuspense';
 import { useShowMobileWorkspace } from '@/hooks/useShowMobileWorkspace';
@@ -34,7 +34,13 @@ export const isMobileNavRoute = (pathname: string) =>
 const Layout = memo(({ children }: PropsWithChildren) => {
   const showMobileWorkspace = useShowMobileWorkspace();
   const pathname = usePathname();
-  const showNav = !showMobileWorkspace && isMobileNavRoute(pathname);
+  const [mounted, setMounted] = useState(false);
+  const showNav = mounted && !showMobileWorkspace && isMobileNavRoute(pathname);
+
+  // Middleware rewrites the server pathname. Only the browser knows the public route.
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const { showCloudPromotion } = useServerConfigStore(featureFlagsSelectors);
 

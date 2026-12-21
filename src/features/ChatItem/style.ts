@@ -103,7 +103,8 @@ export const useStyles = createStyles(
             transition: opacity 200ms ${token.motionEaseOut};
           }
 
-          &:hover {
+          &:hover,
+          &:focus-within {
             background: ${variant === 'docs' ? rgba(token.colorFillQuaternary, 0.58) : 'transparent'};
 
             time,

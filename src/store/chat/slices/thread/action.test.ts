@@ -476,6 +476,14 @@ describe('thread action', () => {
 
       expect(useChatStore.getState().threadsInit).toBeTruthy();
       expect(useChatStore.getState().threadMaps).toEqual({ [topicId]: threads });
+
+      const previous = useChatStore.getState().threadMaps;
+      vi.mocked(threadService.getThreads).mockResolvedValueOnce([{ ...threads[0] }]);
+      await act(async () => {
+        await result.current.mutate();
+      });
+      expect(threadService.getThreads).toHaveBeenCalledTimes(2);
+      expect(useChatStore.getState().threadMaps).toBe(previous);
     });
 
     it('should not fetch when enable is false', async () => {

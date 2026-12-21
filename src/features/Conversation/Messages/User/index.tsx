@@ -30,6 +30,7 @@ import { renderCodeBlockActions, renderCodeBlockBody } from '../../components/Co
 import MarkdownTable from '../../components/MarkdownTable';
 import { useDoubleClickEdit } from '../../hooks/useDoubleClickEdit';
 import { applyLightScrollMarkdownProps } from '../../utils/lightScrollMarkdown';
+import { MessageActions } from '../MessageActions';
 import { UserActionsBar } from './Actions';
 import { UserBelowMessage } from './BelowMessage';
 import { UserMessageExtra } from './Extra';
@@ -212,9 +213,13 @@ const UserMessage = memo<UserMessageProps>((props) => {
           </Flexbox>
 
           {!disableEditing && !editing && (
-            <Flexbox align={'flex-start'} className={styles.actions} role="menubar">
+            <MessageActions
+              className={styles.actions}
+              eager={!!(mobile || error)}
+              label={t('input.more')}
+            >
               <UserActionsBar data={props} id={id} index={index} />
-            </Flexbox>
+            </MessageActions>
           )}
         </Flexbox>
         <UserBelowMessage content={content} id={id} ragQuery={ragQuery} />

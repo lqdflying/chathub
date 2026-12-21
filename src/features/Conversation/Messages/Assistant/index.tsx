@@ -39,6 +39,7 @@ import MermaidZoom from '../../components/MermaidZoom';
 import { useDoubleClickEdit } from '../../hooks/useDoubleClickEdit';
 import { applyLightScrollMarkdownProps } from '../../utils/lightScrollMarkdown';
 import { normalizeThinkTags, processWithArtifact } from '../../utils/markdown';
+import { MessageActions } from '../MessageActions';
 import { AssistantActionsBar } from './Actions';
 import { AssistantMessageExtra } from './Extra';
 import { AssistantMessageContent } from './MessageContent';
@@ -284,9 +285,13 @@ const AssistantMessage = memo<AssistantMessageProps>((props) => {
             )}
           </Flexbox>
           {!disableEditing && !editing && (
-            <Flexbox align={'flex-start'} className={styles.actions} role="menubar">
+            <MessageActions
+              className={styles.actions}
+              eager={!!(mobile || error || tools)}
+              label={t('input.more')}
+            >
               <AssistantActionsBar data={props} id={id} index={index} />
-            </Flexbox>
+            </MessageActions>
           )}
         </Flexbox>
       </Flexbox>

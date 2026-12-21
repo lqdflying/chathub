@@ -50,7 +50,21 @@ const getBaseChatsByKey =
   (s: ChatStoreState): UIChatMessage[] => {
     const messages = s.messagesMap[key] || EMPTY_CHATS;
 
-    return messages.map((i) => ({ ...i, meta: getMeta(i) }));
+    // The session and user are constant for this read, even in a long transcript.
+    let userMeta: UIChatMessage['meta'] | undefined;
+    let agentMeta: UIChatMessage['meta'] | undefined;
+    return messages.map((message) => {
+      if (message.role === 'user') {
+        userMeta ??= getMeta(message);
+        return { ...message, meta: { ...userMeta } };
+      }
+      if (message.role === 'system' || (message.groupId && message.agentId)) {
+        return { ...message, meta: getMeta(message) };
+      }
+
+      agentMeta ??= getMeta(message);
+      return { ...message, meta: { ...agentMeta } };
+    });
   };
 
 const currentChatKey = (s: ChatStoreState) => messageMapKey(s.activeId, s.activeTopicId);

@@ -1,11 +1,5 @@
 import { ChatTopic, GroupedTopic, TimeGroupId } from '@lobechat/types';
 import dayjs from 'dayjs';
-import isToday from 'dayjs/plugin/isToday';
-import isYesterday from 'dayjs/plugin/isYesterday';
-
-// 初始化 dayjs 插件
-dayjs.extend(isToday);
-dayjs.extend(isYesterday);
 
 const toTimestamp = (value: Date | number | string | undefined, fallback: number): number => {
   if (typeof value === 'number') return value;
@@ -36,37 +30,26 @@ export const formatTopicActivityTime = (timestamp: number, locale: string): stri
     timeStyle: 'short',
   }).format(timestamp);
 
-const getTopicGroupId = (timestamp: number): TimeGroupId => {
-  const date = dayjs(timestamp);
+const createTopicGroupResolver = () => {
+  // Compute calendar boundaries once per list, including local daylight saving changes.
   const now = dayjs();
+  const today = now.startOf('day');
+  const tomorrow = today.add(1, 'day').valueOf();
+  const todayStart = today.valueOf();
+  const yesterday = today.subtract(1, 'day').valueOf();
+  const weekAgo = now.subtract(7, 'day').valueOf();
 
-  if (date.isToday()) {
-    return 'today';
-  }
+  return (timestamp: number): TimeGroupId => {
+    if (timestamp >= todayStart && timestamp < tomorrow) return 'today';
+    if (timestamp >= yesterday && timestamp < todayStart) return 'yesterday';
+    if (timestamp > weekAgo) return 'week';
 
-  if (date.isYesterday()) {
-    return 'yesterday';
-  }
+    const date = dayjs(timestamp);
+    if (date.year() !== now.year()) return `${date.year()}`;
+    if (date.month() === now.month()) return 'month';
 
-  // 7天内（不包括今天和昨天）
-  const weekAgo = now.subtract(7, 'day');
-  if (date.isAfter(weekAgo) && !date.isToday() && !date.isYesterday()) {
-    return 'week';
-  }
-
-  // 当前月份（不包括前面已经分组的日期）
-  // 使用原生的月份和年份比较
-  if (date.month() === now.month() && date.year() === now.year()) {
-    return 'month';
-  }
-
-  // 当年的其他月份
-  if (date.year() === now.year()) {
     return `${date.year()}-${(date.month() + 1).toString().padStart(2, '0')}`;
-  }
-
-  // 更早的年份
-  return `${date.year()}`;
+  };
 };
 
 // 确保分组的排序
@@ -102,10 +85,12 @@ export const groupTopicsByTime = (topics: ChatTopic[]): GroupedTopic[] => {
   );
   const groupsMap = new Map<TimeGroupId, ChatTopic[]>();
 
+  const getTopicGroupId = createTopicGroupResolver();
   sortedTopics.forEach((topic) => {
     const groupId = getTopicGroupId(getTopicActivityTimestamp(topic));
-    const existingGroup = groupsMap.get(groupId) || [];
-    groupsMap.set(groupId, [...existingGroup, topic]);
+    const existingGroup = groupsMap.get(groupId);
+    if (existingGroup) existingGroup.push(topic);
+    else groupsMap.set(groupId, [topic]);
   });
 
   const result = Array.from(groupsMap.entries()).map(([id, children]) => ({

@@ -39,12 +39,13 @@ const threadLoadingOperations = new Map<string, Set<string>>();
 const getThreadLoadingOperationKey = (
   scope: string,
   ownershipInvalidationGeneration: number,
-  conversationGeneration: number,
+  clearGeneration: number,
+  navigationGeneration: number,
   sessionId: string,
   topicId: string,
   threadId: string,
 ): string =>
-  `${scope}:${ownershipInvalidationGeneration}:${conversationGeneration}:${sessionId}:${topicId}:${threadId}`;
+  `${scope}:${ownershipInvalidationGeneration}:${clearGeneration}:${navigationGeneration}:${sessionId}:${topicId}:${threadId}`;
 
 const acquireThreadLoadingOperation = (loadingOperationKey: string, operationId: string): void => {
   const operations = threadLoadingOperations.get(loadingOperationKey) ?? new Set<string>();
@@ -65,7 +66,10 @@ const hasThreadLoadingOperation = (loadingOperationKey: string): boolean => {
 };
 
 const hasCurrentThreadLoadingOperation = (
-  state: Pick<ChatStore, 'activeId' | 'activeTopicId' | 'conversationClearGeneration'>,
+  state: Pick<
+    ChatStore,
+    'activeId' | 'activeTopicId' | 'conversationClearGeneration' | 'conversationNavigationGeneration'
+  >,
   threadId: string,
 ): boolean => {
   const accountMutationSnapshot = captureAccountMutationSnapshot(useUserStore.getState());
@@ -75,6 +79,7 @@ const hasCurrentThreadLoadingOperation = (
     accountMutationSnapshot.scope,
     accountMutationSnapshot.ownershipInvalidationGeneration,
     state.conversationClearGeneration,
+    state.conversationNavigationGeneration,
     state.activeId,
     state.activeTopicId,
     threadId,
@@ -428,13 +433,11 @@ export const chatThreadMessage: StateCreator<
         onSuccess: (threads) => {
           if (authSelectors.currentUserScope(useUserStore.getState()) !== requestedScope) return;
 
-          const nextMap = { ...get().threadMaps, [topicId!]: threads };
-
-          // no need to update map if the topics have been init and the map is the same
-          if (get().topicsInit && isEqual(nextMap, get().topicMaps)) return;
+          const { threadMaps, threadsInit } = get();
+          if (threadsInit && isEqual(threads, threadMaps[topicId!])) return;
 
           set(
-            { threadMaps: nextMap, threadsInit: true },
+            { threadMaps: { ...threadMaps, [topicId!]: threads }, threadsInit: true },
             false,
             n('useFetchThreads(success)', { topicId }),
           );
@@ -520,6 +523,7 @@ export const chatThreadMessage: StateCreator<
       accountMutationSnapshot.scope,
       accountMutationSnapshot.ownershipInvalidationGeneration,
       requestedGeneration,
+      get().conversationNavigationGeneration,
       requestedSessionId,
       requestedTopicId,
       threadId,
@@ -706,6 +710,7 @@ export const chatThreadMessage: StateCreator<
       accountMutationSnapshot.scope,
       accountMutationSnapshot.ownershipInvalidationGeneration,
       requestedGeneration,
+      get().conversationNavigationGeneration,
       requestedSessionId,
       requestedTopicId,
       id,

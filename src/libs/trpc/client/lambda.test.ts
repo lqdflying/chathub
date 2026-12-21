@@ -26,6 +26,35 @@ vi.mock('@/components/Error/fetchErrorNotification', () => ({
 const trpcResult = (value: unknown) => ({ result: { data: { json: value } } });
 
 describe('lambda tRPC client links', () => {
+  it('loads chat topics without waiting for the remote plugin catalog', async () => {
+    let finishCatalog!: () => void;
+    const pendingCatalog = new Promise<void>((resolve) => {
+      finishCatalog = resolve;
+    });
+    const client = createLambdaClient({
+      fetch: async (input) => {
+        const path = input.toString();
+        if (path.includes('market.getPluginList')) {
+          expect(path).not.toContain('batch=1');
+          await pendingCatalog;
+          return new Response(JSON.stringify(trpcResult({ items: [] })));
+        }
+        expect(path).toContain('topic.getTopics');
+        expect(path).toContain('batch=1');
+        return new Response(JSON.stringify([trpcResult([])]));
+      },
+      getAuthHeaders: async () => ({}),
+    });
+
+    const catalog = client.market.getPluginList.query({});
+    try {
+      await expect(client.topic.getTopics.query({ containerId: 'session' })).resolves.toEqual([]);
+    } finally {
+      finishCatalog();
+    }
+    await expect(catalog).resolves.toEqual({ items: [] });
+  });
+
   it('isolates inline compaction so Stop reaches the request signal', async () => {
     const controller = new AbortController();
     const client = createLambdaClient({
@@ -356,6 +385,19 @@ describe('lambda tRPC client links', () => {
     await expect(client.user.getUserState.query()).rejects.toBeTruthy();
     expect(fetchErrorSpy).not.toHaveBeenCalled();
     expect(loginRedirectSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects a failed request even if its notification cannot render', async () => {
+    fetchErrorSpy.mockImplementationOnce(() => {
+      throw new Error('notification unavailable');
+    });
+    const client = createLambdaClient({
+      fetch: async () => new Response('gateway unavailable', { status: 502 }),
+      getAuthHeaders: async () => ({}),
+    });
+
+    const error = await client.user.getUserState.query().catch((reason) => reason);
+    expect(findRPCResponseError(error)?.details.httpStatus).toBe(502);
   });
 
   it('toasts an HTTP 502 HTML body on one shared key', async () => {

@@ -358,6 +358,8 @@ const withBundleAnalyzer = process.env.ANALYZE === 'true' ? analyzer() : noWrapp
 const withPWA = isProd
   ? withSerwistInit({
       register: false,
+      // SWR refreshes live data on reconnect without discarding drafts or active streams.
+      reloadOnOnline: false,
       swDest: 'public/sw.js',
       swSrc: 'src/app/sw.ts',
     })
