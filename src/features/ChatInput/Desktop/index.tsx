@@ -118,6 +118,7 @@ const DesktopChatInput = memo<{ showFootnote?: boolean }>(({ showFootnote }) => 
             defaultHeight={chatInputHeight || 32}
             footer={
               <ChatInputActionBar
+                key={chatKey}
                 left={<ActionBar />}
                 right={<SendArea />}
                 style={{

@@ -1,11 +1,12 @@
 import { MessageMetadata } from '@lobechat/types';
 import { Divider, Popover } from 'antd';
 import { useTheme } from 'antd-style';
-import { memo, type ReactNode } from 'react';
+import { type ReactNode, memo, use } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Flexbox } from 'react-layout-kit';
 
 import InfoTooltip from '@/components/InfoTooltip';
+import { ChatWorkspaceVisible } from '@/features/Conversation/context/ChatWorkspaceVisible';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
@@ -29,6 +30,7 @@ const TokenDetail = memo<TokenDetailProps>(({ children, meta, model, provider })
 
   const modelCard = useAiInfraStore(aiModelSelectors.getModelCard(model, provider));
   const isShowCredit = useGlobalStore(systemStatusSelectors.isShowCredit) && !!modelCard?.pricing;
+  if (!use(ChatWorkspaceVisible)) return null;
 
   const detailTokens = getDetailsToken(meta, modelCard);
   const inputDetails = [

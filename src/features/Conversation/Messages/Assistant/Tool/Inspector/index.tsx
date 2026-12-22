@@ -1,10 +1,11 @@
 import { ActionIcon } from '@lobehub/ui';
 import { createStyles } from 'antd-style';
 import { LayoutPanelTop, LogsIcon, LucideBug, LucideBugOff } from 'lucide-react';
-import { CSSProperties, memo, useState } from 'react';
+import { CSSProperties, memo, use, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Flexbox } from 'react-layout-kit';
 
+import { ChatWorkspaceVisible } from '@/features/Conversation/context/ChatWorkspaceVisible';
 import { shinyTextStylish } from '@/styles/loading';
 
 import Debug from './Debug';
@@ -139,7 +140,7 @@ const Inspectors = memo<InspectorProps>(
               size={'small'}
               title={t(showDebug ? 'debug.off' : 'debug.on')}
             />
-            <Settings id={identifier} />
+            {use(ChatWorkspaceVisible) && <Settings id={identifier} />}
           </Flexbox>
         </Flexbox>
         {showDebug && <Debug payload={payload} requestArgs={requestArgs} toolCallId={id} />}

@@ -5,10 +5,11 @@ import { Avatar, Text } from '@lobehub/ui';
 import { Popover } from 'antd';
 import { createStyles } from 'antd-style';
 import isEqual from 'fast-deep-equal';
-import { memo } from 'react';
+import { memo, use } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Flexbox } from 'react-layout-kit';
 
+import { ChatWorkspaceVisible } from '@/features/Conversation/context/ChatWorkspaceVisible';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 
@@ -51,6 +52,7 @@ const Render = memo<MarkdownElementProps<MentionProps>>(({ children, node }) => 
   const { styles } = useStyles();
 
   const currentGroupMembers = useSessionStore(sessionSelectors.currentGroupAgents, isEqual);
+  if (!use(ChatWorkspaceVisible)) return null;
 
   // Handle "ALL_MEMBERS" special case
   if (mentionId === 'ALL_MEMBERS') {

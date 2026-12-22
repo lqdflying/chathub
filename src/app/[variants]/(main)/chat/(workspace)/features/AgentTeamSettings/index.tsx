@@ -15,6 +15,7 @@ import {
 } from '@/features/GroupChatSettings';
 import Footer from '@/features/Setting/Footer';
 import { useInitGroupConfig } from '@/hooks/useInitGroupConfig';
+import { useWorkspaceModal } from '@/hooks/useWorkspaceModal';
 import { useChatGroupStore } from '@/store/chatGroup';
 import { chatGroupSelectors } from '@/store/chatGroup/selectors';
 import { GroupSettingsTabs } from '@/store/global/initialState';
@@ -33,6 +34,8 @@ const AgentTeamSettingsWrapper = memo(() => {
     s.updateGroupMeta,
   ]);
 
+  const toggleGroupSetting = useChatGroupStore((s) => s.toggleGroupSetting);
+  const [open, setOpen] = useWorkspaceModal(showGroupSetting, toggleGroupSetting);
   const [tab, setTab] = useState(GroupSettingsTabs.Settings);
 
   return (
@@ -46,10 +49,11 @@ const AgentTeamSettingsWrapper = memo(() => {
     >
       <Drawer
         containerMaxWidth={1280}
+        destroyOnHidden
         height={'100vh'}
         noHeader
-        onClose={() => useChatGroupStore.setState({ showGroupSetting: false })}
-        open={showGroupSetting}
+        onClose={() => setOpen(false)}
+        open={open}
         placement={'bottom'}
         sidebar={
           <Flexbox

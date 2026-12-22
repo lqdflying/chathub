@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ChatWorkspaceVisible } from '@/features/Conversation/context/ChatWorkspaceVisible';
 import { conversationToolsService } from '@/services/conversationTools';
 import { KnowledgeIdentifier } from '@/tools/knowledge/model';
 
@@ -75,6 +76,19 @@ describe('conversation tool cards', () => {
       messageId="ask"
     />
   );
+  it('keeps a question and its draft in the topic when mobile Back hides it', async () => {
+    const view = (visible: boolean) => (
+      <ChatWorkspaceVisible value={visible}>{ask()}</ChatWorkspaceVisible>
+    );
+    const { rerender } = render(view(true));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Any constraints?'), { target: { value: 'My draft' } });
+    rerender(view(false));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(save).not.toHaveBeenCalled();
+    rerender(view(true));
+    expect(within(await screen.findByRole('dialog')).getByDisplayValue('My draft')).toBeTruthy();
+  });
   it('opens the popup, waits for explicit choices and displays saved answers after reload', async () => {
     const { unmount } = render(ask());
     const dialog = within(await screen.findByRole('dialog'));

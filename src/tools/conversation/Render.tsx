@@ -3,11 +3,12 @@
 import type { BuiltinRenderProps } from '@lobechat/types';
 import { Button, Checkbox, Input, Modal, Progress, Radio, Tag, Typography, theme } from 'antd';
 import { CheckCircle2, Circle, CircleDot } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { use, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Flexbox } from 'react-layout-kit';
 
 import ServerToolStatus from '@/features/Conversation/Messages/Assistant/Tool/Render/ServerToolStatus';
+import { ChatWorkspaceVisible } from '@/features/Conversation/context/ChatWorkspaceVisible';
 import { conversationToolsService } from '@/services/conversationTools';
 import { useChatStore } from '@/store/chat';
 import { chatSelectors } from '@/store/chat/selectors';
@@ -145,6 +146,7 @@ const Questions = ({
   const change = (index: number, patch: Partial<Answer>) =>
     setAnswers((previous) => previous.map((a, i) => (i === index ? { ...a, ...patch } : a)));
   const ready = answers.every((a) => a.choices.length || a.text?.trim());
+  if (!use(ChatWorkspaceVisible)) return null;
   return (
     <>
       <Flexbox gap={8}>

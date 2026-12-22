@@ -2,6 +2,8 @@ import { ChatInputActionBar } from '@lobehub/ui/chat';
 import { memo } from 'react';
 
 import { ActionKeys, actionMap } from '@/features/ChatInput/ActionBar/config';
+import { useChatStore } from '@/store/chat';
+import { chatSelectors } from '@/store/chat/selectors';
 
 const RenderActionList = ({ dataSource }: { dataSource: ActionKeys[] }) => (
   <>
@@ -21,6 +23,7 @@ export interface ActionBarProps {
 
 const ActionBar = memo<ActionBarProps>(({ padding = '0 8px', leftActions, rightActions }) => (
   <ChatInputActionBar
+    key={useChatStore(chatSelectors.currentChatKey)}
     leftAddons={<RenderActionList dataSource={leftActions} />}
     padding={padding}
     rightAddons={<RenderActionList dataSource={rightActions} />}

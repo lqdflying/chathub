@@ -9,6 +9,22 @@ input pipeline: `ReplacementTextPlugin.tsx`, which makes OS-level text replaceme
 autocorrect, spellcheck corrections) behave correctly, including in sandboxed/isolated
 browsers.
 
+## Menus when leaving a topic
+
+The mobile layout keeps both screens mounted. Hiding the workspace with CSS
+does not hide [Ant Design dropdowns](https://github.com/ant-design/ant-design/blob/5.29.3/components/dropdown/index.en-US.md)
+rendered in [portals](https://react.dev/reference/react-dom/createPortal) under
+`document.body`. The layout provides `ChatWorkspaceVisible` from the
+`showMobileWorkspace` route state. Both copies of the mobile toolbar and
+the message controls unmount when the assistant list is visible. The composer,
+message list and generation sync stay mounted. A pending question keeps its
+answers while its dialog is off screen.
+
+The desktop and mobile toolbars use `currentChatKey` as the React key.
+This [resets menu state](https://react.dev/learn/preserving-and-resetting-state)
+on assistant or topic changes, including browser history navigation without
+a pointer click. Keep the key on the toolbar so the editor stays mounted.
+
 ## Input Markdown rendering preference
 
 The editor's live Markdown rendering control lives in **Settings → Common →

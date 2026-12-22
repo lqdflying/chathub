@@ -5,7 +5,7 @@ import { createStyles } from 'antd-style';
 import { TextAreaRef } from 'antd/es/input/TextArea';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { rgba } from 'polished';
-import { CSSProperties, ReactNode, forwardRef, useEffect, useRef, useState } from 'react';
+import { CSSProperties, ReactNode, forwardRef, use, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Flexbox } from 'react-layout-kit';
 
@@ -14,6 +14,7 @@ import {
   captureLargePlainPaste,
   createShiftPasteBypassTracker,
 } from '@/features/ChatInput/pastedText';
+import { ChatWorkspaceVisible } from '@/features/Conversation/context/ChatWorkspaceVisible';
 
 import InnerContainer from './Container';
 
@@ -69,7 +70,7 @@ const MobileChatInputArea = forwardRef<TextAreaRef, MobileChatInputAreaProps>(
     {
       className,
       style,
-      topAddons,
+      topAddons: actions,
       textAreaLeftAddons,
       textAreaRightAddons,
       bottomAddons,
@@ -85,6 +86,7 @@ const MobileChatInputArea = forwardRef<TextAreaRef, MobileChatInputAreaProps>(
     ref,
   ) => {
     const { t } = useTranslation('chat');
+    const topAddons = use(ChatWorkspaceVisible) && actions;
     const isChineseInput = useRef(false);
     const pasteBypassTracker = useRef(createShiftPasteBypassTracker());
     const containerRef = useRef<HTMLDivElement>(null);

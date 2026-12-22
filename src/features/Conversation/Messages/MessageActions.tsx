@@ -5,6 +5,7 @@ import { useChatStore } from '@/store/chat';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 
+import { ChatWorkspaceVisible } from '../context/ChatWorkspaceVisible';
 import { InPortalThreadContext } from '../context/InPortalThreadContext';
 
 // Standalone message views have no enclosing row to signal interaction.
@@ -21,6 +22,7 @@ export const MessageActions = ({ children, className, eager, label }: MessageAct
   const inPortal = use(InPortalThreadContext);
   const inThread = useChatStore((s) => !!s.activeThreadId);
   const inGroup = useSessionStore(sessionSelectors.isCurrentSessionGroupSession);
+  if (!use(ChatWorkspaceVisible)) return null;
   const visible = ready || eager || inPortal || inThread || inGroup;
 
   // Reserve the desktop four-button bar so revealing controls never rewraps the message.

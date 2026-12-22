@@ -5,6 +5,7 @@ import { memo } from 'react';
 import { Flexbox } from 'react-layout-kit';
 
 import { withSuspense } from '@/components/withSuspense';
+import { ChatWorkspaceVisible } from '@/features/Conversation/context/ChatWorkspaceVisible';
 import { useShowMobileWorkspace } from '@/hooks/useShowMobileWorkspace';
 
 import { LayoutProps } from './type';
@@ -37,7 +38,7 @@ const Layout = memo<LayoutProps>(({ children, session }) => {
         style={showMobileWorkspace ? undefined : { display: 'none' }}
         width="100%"
       >
-        {children}
+        <ChatWorkspaceVisible value={!!showMobileWorkspace}>{children}</ChatWorkspaceVisible>
       </Flexbox>
     </>
   );
