@@ -12,6 +12,14 @@ export enum FileSource {
   KnowledgeBase = 'knowledge_base',
 }
 
+export interface FilePageReference {
+  deleted: boolean;
+  fileId: string;
+  fileName: string;
+  pageId: string;
+  title: string;
+}
+
 export interface ImageArtifactItem {
   createdAt: Date;
   fileType: string;

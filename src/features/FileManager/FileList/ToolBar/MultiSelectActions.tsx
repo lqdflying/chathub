@@ -144,18 +144,7 @@ const MultiSelectActions = memo<MultiSelectActionsProps>(
               color={'danger'}
               danger
               icon={<Icon icon={Trash2Icon} />}
-              onClick={async () => {
-                modal.confirm({
-                  okButtonProps: {
-                    danger: true,
-                  },
-                  onOk: async () => {
-                    await onActionClick('delete');
-                    message.success(t('FileManager.actions.deleteSuccess'));
-                  },
-                  title: t('FileManager.actions.confirmDeleteMultiFiles', { count: selectCount }),
-                });
-              }}
+              onClick={() => onActionClick('delete')}
               size={'small'}
               variant={'filled'}
             >

@@ -8,6 +8,7 @@ import { useAddFilesToKnowledgeBaseModal } from '@/features/KnowledgeBaseModal';
 import { useFileStore } from '@/store/file';
 import { useKnowledgeBaseStore } from '@/store/knowledgeBase';
 
+import { useConfirmFileDeletion } from '../useConfirmFileDeletion';
 import Config from './Config';
 import MultiSelectActions, { MultiSelectActionType } from './MultiSelectActions';
 import ViewSwitcher, { ViewMode } from './ViewSwitcher';
@@ -50,11 +51,8 @@ const ToolBar = memo<MultiSelectActionsProps>(
   }) => {
     const { styles } = useStyles();
 
-    const [removeFiles, parseFilesToChunks, fileList] = useFileStore((s) => [
-      s.removeFiles,
-      s.parseFilesToChunks,
-      s.fileList,
-    ]);
+    const confirmDelete = useConfirmFileDeletion();
+    const [parseFilesToChunks, fileList] = useFileStore((s) => [s.parseFilesToChunks, s.fileList]);
     const [removeFromKnowledgeBase] = useKnowledgeBaseStore((s) => [
       s.removeFilesFromKnowledgeBase,
     ]);
@@ -68,8 +66,7 @@ const ToolBar = memo<MultiSelectActionsProps>(
     const onActionClick = async (type: MultiSelectActionType) => {
       switch (type) {
         case 'delete': {
-          await removeFiles(selectFileIds);
-          setSelectedFileIds([]);
+          confirmDelete(selectFileIds, () => setSelectedFileIds([]));
 
           return;
         }

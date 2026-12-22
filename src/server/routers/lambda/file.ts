@@ -39,6 +39,17 @@ const fileProcedure = authedProcedure.use(serverDatabase).use(async (opts) => {
   });
 });
 
+// PostgreSQL rolls the entire delete back before we look up the blocking pages.
+// This also covers a page that attached the file after the user opened the dialog.
+const blockingPages = async (model: FileModel, ids: string[], error: unknown) => {
+  const cause = error instanceof Error && error.cause ? error.cause : error;
+  if (!cause || typeof cause !== 'object' || !('code' in cause) || cause.code !== '23503')
+    throw error;
+  const references = await model.listPageReferences(ids);
+  if (!references.length) throw error;
+  return { blockedBy: references };
+};
+
 const imageArtifactListInputSchema = z.object({
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(60).default(40),
@@ -333,7 +344,12 @@ export const fileRouter = router({
   }),
 
   removeFile: fileProcedure.input(z.object({ id: z.string() })).mutation(async ({ input, ctx }) => {
-    const file = await ctx.fileModel.delete(input.id, serverDBEnv.REMOVE_GLOBAL_FILE);
+    let file;
+    try {
+      file = await ctx.fileModel.delete(input.id, serverDBEnv.REMOVE_GLOBAL_FILE);
+    } catch (error) {
+      return blockingPages(ctx.fileModel, [input.id], error);
+    }
 
     if (!file) return;
 
@@ -363,10 +379,15 @@ export const fileRouter = router({
   removeFiles: fileProcedure
     .input(z.object({ ids: z.array(z.string()) }))
     .mutation(async ({ input, ctx }) => {
-      const needToRemoveFileList = await ctx.fileModel.deleteMany(
-        input.ids,
-        serverDBEnv.REMOVE_GLOBAL_FILE,
-      );
+      let needToRemoveFileList;
+      try {
+        needToRemoveFileList = await ctx.fileModel.deleteMany(
+          input.ids,
+          serverDBEnv.REMOVE_GLOBAL_FILE,
+        );
+      } catch (error) {
+        return blockingPages(ctx.fileModel, input.ids, error);
+      }
 
       if (!needToRemoveFileList || needToRemoveFileList.length === 0) return;
 

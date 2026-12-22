@@ -1165,6 +1165,19 @@ describe('FileManagerActions', () => {
   });
 
   describe('removeFiles', () => {
+    it('returns blocking pages without refreshing or dropping selected files', async () => {
+      const { result } = renderHook(() => useStore());
+      const blockedBy = [
+        { deleted: true, fileId: 'file-1', fileName: 'manual.txt', pageId: 'p', title: 'Setup' },
+      ];
+      vi.spyOn(fileService, 'removeFiles').mockResolvedValue({ blockedBy });
+      vi.spyOn(fileService, 'removeFile').mockResolvedValue({ blockedBy });
+      const refresh = vi.spyOn(result.current, 'refreshFileList').mockResolvedValue();
+      await expect(result.current.removeFiles(['file-1', 'file-2'])).resolves.toEqual(blockedBy);
+      await expect(result.current.removeFileItem('file-1')).resolves.toEqual(blockedBy);
+      expect(refresh).not.toHaveBeenCalled();
+    });
+
     it('should remove multiple files and refresh list', async () => {
       const { result } = renderHook(() => useStore());
 

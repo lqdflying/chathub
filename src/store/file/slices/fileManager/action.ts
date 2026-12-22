@@ -15,7 +15,7 @@ import {
 } from '@/store/file/reducers/uploadFileList';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
-import { FileListItem, QueryFileListParams } from '@/types/files';
+import { FileListItem, FilePageReference, QueryFileListParams } from '@/types/files';
 import { nameImageUpload } from '@/utils/client/imageUploadName';
 import { unzipFile } from '@/utils/unzipFile';
 
@@ -155,8 +155,8 @@ export interface FileManageAction {
   reParseFileWithMarkItDown: (id: string) => Promise<void>;
   refreshFileList: (mutationCheckpoint?: FileMutationCheckpoint) => Promise<void>;
   removeAllFiles: () => Promise<void>;
-  removeFileItem: (id: string) => Promise<void>;
-  removeFiles: (ids: string[]) => Promise<void>;
+  removeFileItem: (id: string) => Promise<FilePageReference[] | undefined>;
+  removeFiles: (ids: string[]) => Promise<FilePageReference[] | undefined>;
 
   toggleEmbeddingIds: (ids: string[], loading?: boolean) => void;
   toggleParsingIds: (ids: string[], loading?: boolean) => void;
@@ -520,11 +520,11 @@ export const createFileManageSlice: StateCreator<
     if (!mutationCheckpoint) return;
 
     if (!isFileMutationCurrent(mutationCheckpoint, get().scopeGeneration)) return;
-    await fileService.removeFile(id);
+    const result = await fileService.removeFile(id);
     if (!isFileMutationCurrent(mutationCheckpoint, get().scopeGeneration)) return;
-
-    if (!isFileMutationCurrent(mutationCheckpoint, get().scopeGeneration)) return;
+    if (result?.blockedBy) return result.blockedBy;
     await get().refreshFileList(mutationCheckpoint);
+    if (isFileMutationCurrent(mutationCheckpoint, get().scopeGeneration)) return [];
   },
 
   removeFiles: async (ids) => {
@@ -532,11 +532,11 @@ export const createFileManageSlice: StateCreator<
     if (!mutationCheckpoint) return;
 
     if (!isFileMutationCurrent(mutationCheckpoint, get().scopeGeneration)) return;
-    await fileService.removeFiles(ids);
+    const result = await fileService.removeFiles(ids);
     if (!isFileMutationCurrent(mutationCheckpoint, get().scopeGeneration)) return;
-
-    if (!isFileMutationCurrent(mutationCheckpoint, get().scopeGeneration)) return;
+    if (result?.blockedBy) return result.blockedBy;
     await get().refreshFileList(mutationCheckpoint);
+    if (isFileMutationCurrent(mutationCheckpoint, get().scopeGeneration)) return [];
   },
   toggleEmbeddingIds: (ids, loading) => {
     set((state) => {

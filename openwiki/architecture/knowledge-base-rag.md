@@ -27,6 +27,13 @@ body and queues indexing in the same transaction. Attachments reference
 owned file IDs. The authenticated `/webapi/knowledge/:id` route resolves them
 to S3 bytes. A referenced file cannot be removed while still linked.
 
+The file manager uses the same restriction for single and batch deletion.
+After a foreign key violation rolls back the transaction, the file router
+looks up the selected files in `knowledge_page_files`, including pages in
+Trash. It checks ownership of both files and pages and returns `blockedBy`
+with file names and page links. The client keeps the selection. No storage
+cleanup runs on this path. Other failures propagate normally.
+
 The workspace sends `notebook.emptyTrash` the page IDs and revisions captured
 when the dialog opened. Under the same account lock as `writePage`, the transaction
 removes only matching revisions still in the owner's Trash. It deletes page

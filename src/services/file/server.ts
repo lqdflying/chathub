@@ -25,13 +25,9 @@ export class ServerService implements IFileService {
     return { ...item, type: item.fileType };
   };
 
-  removeFile: IFileService['removeFile'] = async (id) => {
-    await lambdaClient.file.removeFile.mutate({ id });
-  };
+  removeFile: IFileService['removeFile'] = (id) => lambdaClient.file.removeFile.mutate({ id });
 
-  removeFiles: IFileService['removeFiles'] = async (ids) => {
-    await lambdaClient.file.removeFiles.mutate({ ids });
-  };
+  removeFiles: IFileService['removeFiles'] = (ids) => lambdaClient.file.removeFiles.mutate({ ids });
 
   removeAllFiles: IFileService['removeAllFiles'] = async () => {
     await lambdaClient.file.removeAllFiles.mutate();

@@ -38,9 +38,11 @@ beforeEach(() => {
     authUserId: 'account-a',
     isLoaded: true,
     isSignedIn: true,
+    isUserStateInit: true,
     ownershipInvalidationGeneration: 0,
     user: { id: 'account-a' },
     userStateInitializationFailure: undefined,
+    userStateScope: 'user:account-a',
   });
   useStore.setState({ scopeGeneration: 0 });
 });

@@ -44,6 +44,8 @@ import {
   globalFiles,
   knowledgeBaseFiles,
   knowledgeBases,
+  knowledgePageFiles,
+  knowledgePages,
 } from '../schemas';
 import { LobeChatDatabase, Transaction } from '../type';
 
@@ -148,6 +150,27 @@ export class FileModel {
     });
   };
 
+  listPageReferences = async (ids: string[]) =>
+    this.db
+      .select({
+        deleted: knowledgePages.deleted,
+        fileId: files.id,
+        fileName: files.name,
+        pageId: knowledgePages.id,
+        title: knowledgePages.title,
+      })
+      .from(knowledgePageFiles)
+      .innerJoin(files, eq(knowledgePageFiles.fileId, files.id))
+      .innerJoin(knowledgePages, eq(knowledgePageFiles.pageId, knowledgePages.id))
+      .where(
+        and(
+          eq(files.userId, this.userId),
+          eq(knowledgePages.userId, this.userId),
+          inArray(files.id, ids),
+        ),
+      )
+      .orderBy(files.name, files.id, knowledgePages.deleted, knowledgePages.title);
+
   delete = async (id: string, removeGlobalFile: boolean = true, trx?: Transaction) => {
     const executeInTransaction = async (tx: Transaction) => {
       const file = await this.findById(id, tx);
@@ -222,10 +245,11 @@ export class FileModel {
       const hashList = [...cleanupCandidateByHash.keys()];
 
       // 2. 删除相关的 chunks
-      await this.deleteFileChunks(trx as any, ids);
+      const ownedIds = fileList.map((file) => file.id);
+      await this.deleteFileChunks(trx as any, ownedIds);
 
       // 3. 删除文件记录
-      await trx.delete(files).where(and(inArray(files.id, ids), eq(files.userId, this.userId)));
+      await trx.delete(files).where(and(inArray(files.id, ownedIds), eq(files.userId, this.userId)));
 
       // 如果不需要删除全局文件，则不应删除任何对象存储文件
       if (!removeGlobalFile || hashList.length === 0) return unhashedFiles;

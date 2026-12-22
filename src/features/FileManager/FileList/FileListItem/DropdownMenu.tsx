@@ -18,6 +18,8 @@ import { useFileStore } from '@/store/file';
 import { useKnowledgeBaseStore } from '@/store/knowledgeBase';
 import { downloadFile } from '@/utils/client/downloadFile';
 
+import { useConfirmFileDeletion } from '../useConfirmFileDeletion';
+
 interface DropdownMenuProps {
   filename: string;
   id: string;
@@ -31,7 +33,8 @@ const DropdownMenu = memo<DropdownMenuProps>(
     const { t } = useTranslation(['components', 'common']);
     const { message, modal } = App.useApp();
 
-    const [removeFile, reParseFile] = useFileStore((s) => [s.removeFileItem, s.reParseFile]);
+    const confirmDelete = useConfirmFileDeletion();
+    const reParseFile = useFileStore((s) => s.reParseFile);
     const [removeFilesFromKnowledgeBase] = useKnowledgeBaseStore((s) => [
       s.removeFilesFromKnowledgeBase,
     ]);
@@ -150,18 +153,12 @@ const DropdownMenu = memo<DropdownMenuProps>(
             label: t('delete', { ns: 'common' }),
             onClick: async ({ domEvent }) => {
               domEvent.stopPropagation();
-              modal.confirm({
-                content: t('FileManager.actions.confirmDelete'),
-                okButtonProps: { danger: true },
-                onOk: async () => {
-                  await removeFile(id);
-                },
-              });
+              confirmDelete(id);
             },
           },
         ] as ItemType[]
       ).filter(Boolean);
-    }, [inKnowledgeBase, supportsReParse]);
+    }, [confirmDelete, id, inKnowledgeBase, supportsReParse]);
     return (
       <Dropdown menu={{ items }}>
         <ActionIcon icon={MoreHorizontalIcon} size={'small'} />
