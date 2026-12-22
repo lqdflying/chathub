@@ -1,9 +1,9 @@
 import type { InstalledSkillItem } from '@lobechat/types';
 import { Avatar } from '@lobehub/ui';
-import { App, Checkbox, Modal } from 'antd';
+import { App, Button, Checkbox, Modal, Popover } from 'antd';
 import { createStyles } from 'antd-style';
-import { Paperclip, Unplug } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { Blocks, ChevronDown, Paperclip, Unplug } from 'lucide-react';
+import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import PluginAvatar from '@/components/Plugins/PluginAvatar';
@@ -20,16 +20,34 @@ const useStyles = createStyles(({ css, token }) => ({
     display: flex;
     flex-direction: column;
     min-height: 0;
-    margin-inline: -8px -16px;
+    gap: 12px;
+
+    @media (pointer: coarse) {
+      button {
+        min-height: 40px;
+      }
+    }
   `,
   content: css`
     display: flex;
     flex-direction: column;
-    max-height: calc(100dvh - 56px);
+    max-height: calc(100dvh - var(--link-tools-top) - 32px);
+  `,
+  dialog: css`
+    /* Keep the picker still as the linked list grows and shrinks. */
+    --link-tools-top: clamp(8px, 25dvh - 100px, 100px);
+    && {
+      top: var(--link-tools-top);
+      padding-bottom: 0;
+    }
+  `,
+  dropdown: css`
+    && {
+      width: 100%;
+    }
   `,
   hint: css`
-    margin: 0 0 12px;
-    padding-inline: 8px 16px;
+    margin: 0;
     color: ${token.colorTextSecondary};
     font-size: ${token.fontSizeSM + 1}px;
     line-height: 1.5;
@@ -42,7 +60,27 @@ const useStyles = createStyles(({ css, token }) => ({
     height: 20px;
     color: ${token.colorTextSecondary};
   `,
+  linked: css`
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin: 0;
+    padding: 0;
+    scrollbar-width: thin;
+
+    li {
+      display: grid;
+      grid-template-columns: 20px minmax(0, 1fr) auto;
+      gap: 12px;
+      align-items: center;
+      min-height: 46px;
+      padding-block: 6px;
+      border-block-start: 1px solid ${token.colorSplit};
+      overflow-wrap: anywhere;
+    }
+  `,
   list: css`
+    max-height: min(380px, 44dvh);
     overflow-y: auto;
     overscroll-behavior: contain;
     padding-inline-end: 8px;
@@ -61,6 +99,13 @@ const useStyles = createStyles(({ css, token }) => ({
       padding-block-start: 8px;
       border-block-start: 1px solid ${token.colorSplit};
     }
+  `,
+  picker: css`
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
   `,
   row: css`
     && {
@@ -101,7 +146,18 @@ const useStyles = createStyles(({ css, token }) => ({
       }
     }
   `,
+  summary: css`
+    margin-block-start: 4px;
+    color: ${token.colorTextSecondary};
+    font-size: ${token.fontSizeSM + 1}px;
+  `,
 }));
+
+interface ToolOption {
+  icon: ReactNode;
+  id: string;
+  title: string;
+}
 
 interface LinkToolsProps {
   onClose: () => void;
@@ -113,6 +169,8 @@ export default function LinkTools({ onClose, skill }: LinkToolsProps) {
   const { message } = App.useApp();
   const { styles } = useStyles();
   const saveLinks = useSkillStore((s) => s.setSkillToolLinks);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState(() => new Set(skill.linkedToolIds));
   const flags = useServerConfigStore(featureFlagsSelectors);
@@ -125,9 +183,47 @@ export default function LinkTools({ onClose, skill }: LinkToolsProps) {
   useFetchSandboxProfiles(true);
 
   const { builtins, mcp } = linkableSkillTools({ builtinTools, installedPlugins }, flags);
-  const available = new Set([...builtins, ...mcp].map((item) => item.identifier));
-  const missing = skill.linkedToolIds?.filter((id) => !available.has(id)) ?? [];
+  const builtinOptions = builtins.map(({ identifier, manifest }) => ({
+    icon: <Avatar avatar={manifest.meta.avatar} size={20} />,
+    id: identifier,
+    title:
+      identifier === KnowledgeIdentifier
+        ? t('knowledgeTool.title', { ns: 'plugin' })
+        : identifier === TopicHistoryIdentifier
+          ? t('topicHistory.title', { ns: 'plugin' })
+          : manifest.meta.title || identifier,
+  }));
+  const mcpOptions = mcp.map(({ identifier, manifest }) => ({
+    icon: manifest?.meta?.avatar ? (
+      <PluginAvatar avatar={manifest.meta.avatar} size={20} />
+    ) : (
+      <Paperclip size={18} />
+    ),
+    id: identifier,
+    title: manifest?.meta?.title || identifier,
+  }));
+  const available = new Set([...builtinOptions, ...mcpOptions].map((tool) => tool.id));
+  const missing = [...new Set([...(skill.linkedToolIds ?? []), ...selected])]
+    .filter((id) => !available.has(id))
+    .map((id) => ({ icon: <Unplug size={18} />, id, title: id }));
+  const groups = [
+    { label: t('tools.builtins.groupName'), tools: builtinOptions },
+    { label: t('tools.plugins.groupName'), tools: mcpOptions },
+    { label: t('skills.unavailableTools'), tools: missing },
+  ];
+  const linked = groups.flatMap(({ tools }) => tools).filter(({ id }) => selected.has(id));
+
+  const toggleLink = (id: string, checked: boolean) => {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
   const save = async () => {
+    setPickerOpen(false);
     setSaving(true);
     try {
       await saveLinks(skill.identifier, [...selected]);
@@ -139,33 +235,46 @@ export default function LinkTools({ onClose, skill }: LinkToolsProps) {
     }
   };
 
-  const option = (id: string, title: string, icon: ReactNode) => (
-    <Checkbox
-      aria-label={title || id}
-      checked={selected.has(id)}
-      className={styles.row}
-      disabled={saving}
-      key={id}
-      onChange={({ target }) => {
-        const next = new Set(selected);
-        if (target.checked) next.add(id);
-        else next.delete(id);
-        setSelected(next);
-      }}
-    >
+  const toolLabel = ({ icon, title }: ToolOption) => (
+    <>
       <span aria-hidden className={styles.icon}>
         {icon}
       </span>
-      <span>{title || id}</span>
-    </Checkbox>
+      <span>{title}</span>
+    </>
+  );
+
+  const choices = (
+    <div aria-label={t('skills.selectTools')} className={styles.list} role="group">
+      {groups.map(({ label, tools }) =>
+        tools.length ? (
+          <section key={label}>
+            <h3>{label}</h3>
+            {tools.map((tool) => (
+              <Checkbox
+                aria-label={tool.title}
+                checked={selected.has(tool.id)}
+                className={styles.row}
+                disabled={saving}
+                key={tool.id}
+                onChange={({ target }) => toggleLink(tool.id, target.checked)}
+              >
+                {toolLabel(tool)}
+              </Checkbox>
+            ))}
+          </section>
+        ) : null,
+      )}
+    </div>
   );
 
   return (
     <Modal
-      centered
+      className={styles.dialog}
       classNames={{ body: styles.body, content: styles.content }}
       closable={!saving}
       confirmLoading={saving}
+      keyboard={!pickerOpen}
       okText={t('skills.save')}
       onCancel={() => !saving && onClose()}
       onOk={save}
@@ -174,46 +283,75 @@ export default function LinkTools({ onClose, skill }: LinkToolsProps) {
       width={440}
     >
       <p className={styles.hint}>{t('skills.linkHint', { name: skill.name })}</p>
-      <div className={styles.list}>
-        {builtins.length > 0 && (
-          <section>
-            <h3>{t('tools.builtins.groupName')}</h3>
-            {builtins.map(({ identifier, manifest }) =>
-              option(
-                identifier,
-                identifier === KnowledgeIdentifier
-                  ? t('knowledgeTool.title', { ns: 'plugin' })
-                  : identifier === TopicHistoryIdentifier
-                    ? t('topicHistory.title', { ns: 'plugin' })
-                    : manifest.meta.title,
-                <Avatar avatar={manifest.meta.avatar} size={20} />,
-              ),
-            )}
-          </section>
-        )}
-        {mcp.length > 0 && (
-          <section>
-            <h3>{t('tools.plugins.groupName')}</h3>
-            {mcp.map(({ identifier, manifest }) =>
-              option(
-                identifier,
-                manifest?.meta?.title || identifier,
-                manifest?.meta?.avatar ? (
-                  <PluginAvatar avatar={manifest.meta.avatar} size={20} />
-                ) : (
-                  <Paperclip size={18} />
-                ),
-              ),
-            )}
-          </section>
-        )}
-        {missing.length > 0 && (
-          <section>
-            <h3>{t('skills.unavailableTools')}</h3>
-            {missing.map((id) => option(id, id, <Unplug size={18} />))}
-          </section>
+      <div
+        className={styles.picker}
+        onBlur={({ currentTarget, relatedTarget }) => {
+          if (relatedTarget && !currentTarget.contains(relatedTarget)) setPickerOpen(false);
+        }}
+        onKeyDown={(event) => {
+          if (pickerOpen && event.key === 'Escape') {
+            event.stopPropagation();
+            setPickerOpen(false);
+            trigger.current?.focus();
+          }
+        }}
+      >
+        <Popover
+          arrow={false}
+          classNames={{ root: styles.dropdown }}
+          content={choices}
+          destroyOnHidden
+          getPopupContainer={(node) => node.parentElement!}
+          onOpenChange={setPickerOpen}
+          open={pickerOpen}
+          placement="bottomLeft"
+          trigger="click"
+        >
+          <Button
+            aria-expanded={pickerOpen}
+            disabled={saving}
+            icon={<Blocks size={16} />}
+            ref={trigger}
+          >
+            {t('skills.selectTools')}
+            <ChevronDown size={14} />
+          </Button>
+        </Popover>
+        {selected.size > 0 && (
+          <Button
+            danger
+            disabled={saving}
+            onClick={() => setSelected(new Set())}
+            size="small"
+            type="text"
+          >
+            {t('skills.unlinkAll')}
+          </Button>
         )}
       </div>
+      <div aria-live="polite" className={styles.summary}>
+        {selected.size
+          ? t('skills.linkedTools', { count: selected.size })
+          : t('skills.noLinkedTools')}
+      </div>
+      {linked.length > 0 && (
+        <ul className={styles.linked}>
+          {linked.map((tool) => (
+            <li key={tool.id}>
+              {toolLabel(tool)}
+              <Button
+                aria-label={t('skills.unlinkTool', { name: tool.title })}
+                disabled={saving}
+                onClick={() => toggleLink(tool.id, false)}
+                size="small"
+                type="text"
+              >
+                {t('skills.unlink')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
     </Modal>
   );
 }

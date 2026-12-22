@@ -99,7 +99,10 @@ upload and also accepts a URL.
 
 ## Tool links
 
-Settings writes `linkedToolIds` through `skill.setSkillToolLinks`. The server
+The **Link tools** dialog keeps one draft selection for the **Select tools**
+checkboxes, linked tool rows, and **Unlink all** action. **Save** writes the
+complete `linkedToolIds` array through `skill.setSkillToolLinks`. **Cancel**
+discards the draft. A failed save keeps the draft available for retry. The server
 validates new identifiers against visible built-ins, available Sandbox profiles
 and the account’s installed MCP servers. The link targets a server, not an
 individual MCP operation. Missing tools stay linked and can be removed.

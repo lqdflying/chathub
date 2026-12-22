@@ -20,7 +20,9 @@ const mocks = vi.hoisted(() => ({
   registryButtonProps: undefined as any,
   searchInputProps: undefined as any,
   searchRegistry: vi.fn(),
-  translate: vi.fn((key: string) => key),
+  translate: vi.fn((key: string, options?: { name?: string }) =>
+    key === 'skills.unlinkTool' ? 'Unlink ' + options?.name : key,
+  ),
   uninstallSkill: vi.fn(),
   updateSkill: vi.fn(),
   uploadProps: undefined as any,
@@ -69,6 +71,15 @@ vi.mock('antd', () => {
     App: {
       useApp: () => appContext,
     },
+    Button: ({ children, icon, size, type, danger, ...props }: any) => (
+      <button {...props}>{children}</button>
+    ),
+    Popover: ({ children, open, onOpenChange, content }: any) => (
+      <>
+        {React.cloneElement(children, { onClick: () => onOpenChange(!open) })}
+        {open && content}
+      </>
+    ),
     Checkbox: ({ children, checked, onChange }: any) => (
       <label>
         <input type="checkbox" checked={checked} onChange={onChange} />
@@ -316,7 +327,11 @@ describe('SkillsManagement registry search', () => {
       await act(async () => screen.getByText('Reviewer').closest('button')?.click());
       expect(screen.getByText('skills.linkedTools')).toBeTruthy();
       const open = () => screen.getByRole('button', { name: 'skills.linkTools' }).click();
+      const selectTools = () => screen.getByRole('button', { name: 'skills.selectTools' }).click();
       await act(open);
+      expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+      expect(screen.getByRole('button', { name: 'Unlink offline' })).toBeTruthy();
+      await act(selectTools);
       expect(screen.getAllByRole('checkbox')).toHaveLength(3);
       const toggle = (name: string) => act(() => screen.getByRole('checkbox', { name }).click());
       await toggle('offline');
@@ -325,6 +340,7 @@ describe('SkillsManagement registry search', () => {
       await act(() => mocks.linkModalProps.onCancel());
       expect(mocks.setSkillToolLinks).not.toHaveBeenCalled();
       await act(open);
+      await act(selectTools);
       await toggle('offline');
       await toggle('Docs');
       await toggle('Artifacts');
@@ -333,6 +349,54 @@ describe('SkillsManagement registry search', () => {
       expect(mocks.updateSkill).not.toHaveBeenCalled();
     },
   );
+
+  it('unlinks one tool or all links in the dialog and saves only the final draft', async () => {
+    const skill = {
+      identifier: 'notes',
+      linkedToolIds: ['docs', 'lobe-artifacts', 'offline'],
+      name: 'Notes',
+      sourceType: 'file',
+    };
+    mocks.installedSkills = [skill];
+    mocks.getSkill.mockResolvedValue({ ...skill, instructions: 'Body' });
+    render(<SkillsManagement />);
+    await act(async () => screen.getByText('Notes').closest('button')?.click());
+    const click = (name: string) => act(() => screen.getByRole('button', { name }).click());
+    await click('skills.linkTools');
+    await click('Unlink Docs');
+    expect(screen.queryByRole('button', { name: 'Unlink Docs' })).toBeNull();
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    await click('skills.selectTools');
+    expect((screen.getByRole('checkbox', { name: 'Docs' }) as HTMLInputElement).checked).toBe(
+      false,
+    );
+    expect((screen.getByRole('checkbox', { name: 'Artifacts' }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    await click('skills.selectTools');
+    await act(() => mocks.linkModalProps.onOk());
+    expect(mocks.setSkillToolLinks).toHaveBeenCalledWith('notes', ['lobe-artifacts', 'offline']);
+
+    await click('skills.linkTools');
+    await click('skills.unlinkAll');
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+    expect(screen.getByText('skills.noLinkedTools')).toBeTruthy();
+    await click('skills.selectTools');
+    expect(screen.getAllByRole('checkbox', { checked: false })).toHaveLength(3);
+    await act(() => mocks.linkModalProps.onCancel());
+    expect(mocks.setSkillToolLinks).toHaveBeenCalledTimes(1);
+
+    await click('skills.linkTools');
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    await click('skills.unlinkAll');
+    mocks.setSkillToolLinks.mockRejectedValueOnce(new Error('Save failed'));
+    await act(() => mocks.linkModalProps.onOk());
+    expect(appContext.message.error).toHaveBeenCalledWith('skills.linkError');
+    expect(screen.getByText('skills.noLinkedTools')).toBeTruthy();
+    await act(() => mocks.linkModalProps.onOk());
+    expect(mocks.setSkillToolLinks).toHaveBeenLastCalledWith('notes', []);
+    expect(skill.linkedToolIds).toEqual(['docs', 'lobe-artifacts', 'offline']);
+  });
 
   it('hides the internal hash and updates editable skill fields', async () => {
     mocks.installedSkills = [
