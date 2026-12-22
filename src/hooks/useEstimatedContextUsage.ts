@@ -1,11 +1,11 @@
 import { applyUserInputTemplate, formatSkillInstructionsBlock } from '@lobechat/context-engine';
 import { agentMemoryPrompt } from '@lobechat/prompts';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 
 import { normalizeAssistantMemoryText } from '@/helpers/assistantMemory';
 import { countMessagesContextTokens, messageTextForTokenCount } from '@/helpers/contextMessageTokens';
-import { warmContextTokenCache } from '@/helpers/contextTokenCount';
+import { type WarmedContextTokens, warmContextTokenCache } from '@/helpers/contextTokenCount';
 import {
   PENDING_CONTEXT_INPUT_MESSAGE_ID,
   appendPendingUserInputForContextWindow,
@@ -94,8 +94,8 @@ export type EstimatedContextConversationSource = 'main' | 'portal';
 /** Draft-driven window serialize / tokenizer work waits this long after the last keystroke. */
 export const CONTEXT_ESTIMATE_INPUT_DEBOUNCE_MS = 300;
 
-// Draft edits reuse the stored message array. A streamed edit replaces it.
-const topicRevisions = new WeakMap<ReturnType<typeof chatSelectors.activeRawChats>, string>();
+// Both the stored topic and the selected portal rows are stable across draft edits.
+const messageRevisions = new WeakMap<ReturnType<typeof chatSelectors.activeRawChats>, string>();
 
 /** Same token accounting as the chat input token popover (debounced via useTokenCount). */
 export const useEstimatedContextUsage = (
@@ -170,6 +170,7 @@ export const useEstimatedContextUsage = (
   const reservedOutput = Math.max(0, (maxTokens || 0) - inputBudget);
   const [multiplier, setMultiplier] = useState(1);
   const [calibrationTick, setCalibrationTick] = useState(0);
+  const previousWarm = useRef<WarmedContextTokens | undefined>(undefined);
   const [warmedTokenCounts, setWarmedTokenCounts] = useState<ReadonlyMap<string, number>>(
     () => new Map(),
   );
@@ -239,17 +240,16 @@ export const useEstimatedContextUsage = (
     CONTEXT_ESTIMATE_INPUT_DEBOUNCE_MS,
   );
   const messageRevision = useChatStore((state) => {
-    if (conversationSource === 'portal') {
-      return createConversationMessageRevision(threadSelectors.portalAIChatsRaw(state));
-    }
-    if (!state.activeId) return '0';
-
-    const raw = state.messagesMap?.[messageMapKey(state.activeId, state.activeTopicId)];
+    if (!state.activeId && conversationSource === 'main') return '0';
+    const raw =
+      conversationSource === 'portal'
+        ? threadSelectors.portalAIChatsRaw(state)
+        : state.messagesMap?.[messageMapKey(state.activeId, state.activeTopicId)];
     if (raw) {
-      const cached = topicRevisions.get(raw);
+      const cached = messageRevisions.get(raw);
       if (cached !== undefined) return cached;
       const revision = createConversationMessageRevision(raw);
-      topicRevisions.set(raw, revision);
+      messageRevisions.set(raw, revision);
       return revision;
     }
 
@@ -372,8 +372,10 @@ export const useEstimatedContextUsage = (
     );
     const texts = withDraft.map((message) => messageTextForTokenCount(message, inputTemplate));
     texts.push(fixedContextOverheadText(overheadInput));
-    void warmContextTokenCache(texts).then((warmed) => {
-      if (!cancelled) setWarmedTokenCounts(warmed.counts);
+    void warmContextTokenCache(texts, previousWarm.current).then((warmed) => {
+      if (cancelled) return;
+      previousWarm.current = warmed;
+      setWarmedTokenCounts(warmed.counts);
     });
     return () => {
       cancelled = true;

@@ -93,6 +93,38 @@ afterEach(() => {
 });
 
 describe('chatMessage actions', () => {
+  it('updates only the streamed row in its original topic after navigation', () => {
+    const key = messageMapKey('session-id', 'original');
+    const activeKey = messageMapKey('session-id', 'topic-id');
+    const rows: UIChatMessage[] = Array.from({ length: 3000 }, (_, index) => ({
+      content: 'initial',
+      createdAt: index,
+      id: String(index),
+      meta: {},
+      role: index % 2 ? 'assistant' : 'user',
+      updatedAt: index,
+    }));
+    const previous = useChatStore.getState().messagesMap;
+    const activeRows = [{ ...rows[0], id: 'active' }];
+    useChatStore.setState({ messagesMap: { [activeKey]: activeRows, [key]: rows } });
+
+    try {
+      const { internal_dispatchMessage } = useChatStore.getState();
+      internal_dispatchMessage(
+        { id: '2999', type: 'updateMessage', value: { content: 'streamed' } },
+        { sessionId: 'session-id', topicId: 'original' },
+      );
+
+      const { messagesMap } = useChatStore.getState();
+      expect(messagesMap[activeKey]).toBe(activeRows);
+      expect(messagesMap[key][2999].content).toBe('streamed');
+      expect(rows[2999].content).toBe('initial');
+      expect(messagesMap[key].every((row, i) => i === 2999 || row === rows[i])).toBe(true);
+    } finally {
+      useChatStore.setState({ messagesMap: previous });
+    }
+  });
+
   describe('internal_invalidateConversation', () => {
     it('clears every invalidated conversation operation and preserves other conversations', () => {
       const cancel = vi.spyOn(conversationGenerationService, 'cancel');

@@ -1,7 +1,7 @@
 'use client';
 
 import type { UIChatMessage } from '@lobechat/types';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   createCompactionFingerprint,
@@ -90,19 +90,6 @@ const ContextAutoCompactWatcher = () => {
       topicId: state.activeTopicId,
     };
   }, conversationStoreEqual);
-  const topicMessages = useMemo(
-    () => (conversation.messages ?? EMPTY_TOPIC_MESSAGES).filter((message) => !message.threadId),
-    [conversation.messages],
-  );
-  const messageFingerprint = useMemo(
-    () =>
-      createCompactionFingerprint({
-        cursorId: conversation.cursorId,
-        messages: topicMessages,
-        summary: conversation.summary,
-      }),
-    [conversation.cursorId, conversation.summary, topicMessages],
-  );
   const lastAttemptRef = useRef('');
   const [retryTick, setRetryTick] = useState(0);
 
@@ -120,22 +107,28 @@ const ContextAutoCompactWatcher = () => {
     }
     if (ratio < config.highWatermark) return;
 
-    const attemptFingerprint = [
-      conversation.sessionId,
-      conversation.topicId,
-      messageFingerprint,
-      totalToken,
-      maxTokens,
-      config.highWatermark,
-    ].join('|');
-    if (lastAttemptRef.current === attemptFingerprint) return;
-
     let cancelled = false;
     let retryTimer: number | undefined;
 
     const timer = window.setTimeout(() => {
       // A send can start before React cleans up the pending timer.
       if (chatSelectors.isCurrentChatTurnBusy(useChatStore.getState())) return;
+
+      // Hash the transcript only when the conversation is eligible and has settled.
+      const messageFingerprint = createCompactionFingerprint({
+        cursorId: conversation.cursorId,
+        messages: (conversation.messages ?? EMPTY_TOPIC_MESSAGES).filter((m) => !m.threadId),
+        summary: conversation.summary,
+      });
+      const attemptFingerprint = [
+        conversation.sessionId,
+        conversation.topicId,
+        messageFingerprint,
+        totalToken,
+        maxTokens,
+        config.highWatermark,
+      ].join('|');
+      if (lastAttemptRef.current === attemptFingerprint) return;
       lastAttemptRef.current = attemptFingerprint;
       void logCompactionWatcherArmed({
         highWatermark: config.highWatermark,
@@ -187,7 +180,6 @@ const ContextAutoCompactWatcher = () => {
     inputBudget,
     knowledgeBaseToken,
     maxTokens,
-    messageFingerprint,
     multiplier,
     ratio,
     reservedOutput,

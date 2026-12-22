@@ -887,13 +887,12 @@ export const chatMessage: StateCreator<
     const topicId = typeof context !== 'undefined' ? context.topicId : get().activeTopicId;
 
     const messagesKey = messageMapKey(activeId, topicId);
-
-    const messages = messagesReducer(chatSelectors.getBaseChatsByKey(messagesKey)(get()), payload);
+    const previous = get().messagesMap[messagesKey];
+    // Display metadata belongs to readers. Decorating here replaces every row on each token.
+    const messages = messagesReducer(previous ?? [], payload);
+    if (isEqual(messages, previous)) return;
 
     const nextMap = { ...get().messagesMap, [messagesKey]: messages };
-
-    if (isEqual(nextMap, get().messagesMap)) return;
-
     set({ messagesMap: nextMap }, false, { type: `dispatchMessage/${payload.type}`, payload });
   },
 

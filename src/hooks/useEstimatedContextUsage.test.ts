@@ -330,6 +330,29 @@ describe('useEstimatedContextUsage', () => {
     );
   });
 
+  it('reuses the portal revision across draft updates and refreshes it for new rows', () => {
+    const revision = vi.spyOn(revisions, 'createConversationMessageRevision');
+    const original = mocks.portalChats;
+    try {
+      mocks.portalChats = [...original];
+      const { rerender, result } = renderHook(() => useEstimatedContextUsage('portal'));
+      const initialTokens = result.current.topicChatsToken;
+      expect(revision).toHaveBeenCalledTimes(1);
+
+      mocks.chatState.inputMessage = 'typing';
+      rerender();
+      expect(revision).toHaveBeenCalledTimes(1);
+
+      mocks.portalChats = [...original, { content: 'reply', id: 'reply', role: 'assistant' }];
+      rerender();
+      expect(revision).toHaveBeenCalledTimes(2);
+      expect(result.current.topicChatsToken).toBeGreaterThan(initialTokens);
+    } finally {
+      mocks.portalChats = original;
+      revision.mockRestore();
+    }
+  });
+
   it('recalculates portal allocation when only the history limit changes', () => {
     const { result } = renderHook(() => useEstimatedContextUsage('portal'));
 

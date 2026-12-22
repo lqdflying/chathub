@@ -94,12 +94,13 @@ export const messagesReducer = (
 ): UIChatMessage[] => {
   switch (payload.type) {
     case 'updateMessage': {
-      return produce(state, (draftState) => {
-        const { id, value } = payload;
-        const index = draftState.findIndex((i) => i.id === id);
-        if (index < 0) return;
+      const { id, value } = payload;
+      // Search before produce so a streamed reply doesn't proxy the entire prefix.
+      const index = state.findIndex((message) => message.id === id);
+      if (index < 0) return state;
 
-        draftState[index] = merge(draftState[index], { ...value, updatedAt: Date.now() });
+      return produce(state, (draftState) => {
+        draftState[index] = merge(state[index], { ...value, updatedAt: Date.now() });
       });
     }
 

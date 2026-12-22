@@ -79,6 +79,11 @@ unchanged transcript while typing. Keep store updates immutable so these
 The question navigator [reuses translated labels](https://react.dev/reference/react/useMemo)
 as the active row changes.
 
+`internal_dispatchMessage` updates the raw array for the target session and topic.
+Readers add display metadata. The reducer [finds the row before entering Immer](https://immerjs.github.io/immer/performance/)
+so streaming an assistant reply preserves the other row references and the
+question navigator can reuse its previews.
+
 Mobile navigation uses the browser pathname after mount. The server renders
 the workspace without the bottom bar because [Next.js rewrites can change
 the initial pathname](https://nextjs.org/docs/15/app/api-reference/functions/use-pathname#avoid-hydration-mismatch-with-rewrites).

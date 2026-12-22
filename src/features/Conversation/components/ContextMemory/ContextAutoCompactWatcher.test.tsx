@@ -2,6 +2,7 @@ import { act, render } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as contextCompaction from '@/helpers/contextCompaction';
 import * as compactionDebugClient from '@/libs/logger/compactionDebugClient';
 import { agentChatConfigSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
@@ -47,6 +48,7 @@ describe('ContextAutoCompactWatcher', () => {
       chatLoadingIds: [],
       isCreatingMessage: false,
       portalThreadId: undefined,
+      serverGenerationOperations: {},
       triggerTokenThresholdMemoryCompaction: vi.fn(async () => ({ status: 'compacted' }) as any),
     });
   });
@@ -99,6 +101,7 @@ describe('ContextAutoCompactWatcher', () => {
   });
 
   it('waits across tool calls and rechecks unchanged usage when the reply finishes', async () => {
+    const fingerprint = vi.spyOn(contextCompaction, 'createCompactionFingerprint');
     const key = messageMapKey('session-1', 'topic-1');
     useChatStore.setState({
       serverGenerationOperations: {
@@ -123,12 +126,14 @@ describe('ContextAutoCompactWatcher', () => {
       await vi.advanceTimersByTimeAsync(COMPACTION_DEBOUNCE_MS);
     });
     expect(trigger).not.toHaveBeenCalled();
+    expect(fingerprint).not.toHaveBeenCalled();
 
     act(() => useChatStore.setState({ serverGenerationOperations: {} }));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(COMPACTION_DEBOUNCE_MS);
     });
     expect(trigger).toHaveBeenCalledTimes(1);
+    expect(fingerprint).toHaveBeenCalledTimes(1);
   });
 
   it('does not emit watcher_armed when the debounce is cleared before it fires', async () => {

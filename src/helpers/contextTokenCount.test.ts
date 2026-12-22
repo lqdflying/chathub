@@ -55,5 +55,22 @@ describe('countContextTextTokens', () => {
     expect(first.reduce((sum, text) => sum + warmed.count(text), 0)).toBe(
       first.reduce((sum, text) => sum + text.length, 0),
     );
+
+    vi.mocked(countTokensDetailed).mockClear();
+    const streamed = await warmContextTokenCache([...first.slice(1), 'new token'], warmed);
+    expect(countTokensDetailed).toHaveBeenCalledTimes(1);
+    expect(countTokensDetailed).toHaveBeenCalledWith('new token');
+    expect(streamed.counts.has(first[0])).toBe(false);
+    expect(streamed.count(first[1])).toBe(first[1].length);
+  });
+
+  it('retries fallback counts even when the same text is still visible', async () => {
+    vi.mocked(countTokensDetailed).mockResolvedValueOnce({ count: 80, mode: 'fallback' });
+    const first = await warmContextTokenCache(['retry']);
+    vi.mocked(countTokensDetailed).mockResolvedValueOnce({ count: 12, mode: 'exact' });
+    const second = await warmContextTokenCache(['retry'], first);
+    expect(second.mode).toBe('exact');
+    expect(second.count('retry')).toBe(12);
+    expect(countTokensDetailed).toHaveBeenCalledTimes(2);
   });
 });

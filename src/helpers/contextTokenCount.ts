@@ -65,12 +65,22 @@ export interface WarmedContextTokens {
   count: (text: string) => number;
 }
 
-export const warmContextTokenCache = async (texts: string[]): Promise<WarmedContextTokens> => {
-  const unique = [...new Set(texts.filter((text) => text.length > 0))];
-  const entries = await Promise.all(
-    unique.map(async (text) => [text, await countContextTextTokens(text)] as const),
-  );
-  const counts = new Map(entries.map(([text, value]) => [text, value.count]));
+export const warmContextTokenCache = async (
+  texts: string[],
+  previous?: WarmedContextTokens,
+): Promise<WarmedContextTokens> => {
+  // A long transcript can evict its own prefix from the shared cache on every token.
+  const reusable = previous?.mode === 'exact' ? previous.counts : undefined;
+  const counts = new Map<string, number>();
+  const missing: string[] = [];
+  for (const text of new Set(texts)) {
+    if (!text) continue;
+    const cached = reusable?.get(text);
+    if (cached === undefined) missing.push(text);
+    else counts.set(text, cached);
+  }
+  const entries = await Promise.all(missing.map(countContextTextTokens));
+  entries.forEach((value, index) => counts.set(missing[index], value.count));
   const count = (text: string) => {
     if (!text) return 0;
     return counts.get(text) ?? fallbackTokenCount(text);
@@ -78,7 +88,7 @@ export const warmContextTokenCache = async (texts: string[]): Promise<WarmedCont
   return {
     count,
     counts,
-    mode: entries.some(([, value]) => value.mode === 'fallback') ? 'fallback' : 'exact',
+    mode: entries.some((value) => value.mode === 'fallback') ? 'fallback' : 'exact',
   };
 };
 

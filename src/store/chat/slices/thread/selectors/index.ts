@@ -1,5 +1,5 @@
 import { THREAD_DRAFT_ID } from '@lobechat/const';
-import { ThreadItem, UIChatMessage } from '@lobechat/types';
+import { ThreadItem, type ThreadType, UIChatMessage } from '@lobechat/types';
 
 import { useAgentStore } from '@/store/agent';
 import { agentChatConfigSelectors } from '@/store/agent/selectors';
@@ -45,55 +45,79 @@ const getTheadParentMessages = (s: ChatStoreState, data: UIChatMessage[]) => {
   return genMessage(data, portalThread?.sourceMessageId, portalThread?.type);
 };
 
-// ======= Portal Thread Display Chats ======= //
-// =========================================== //
-
-/**
- * 获取当前 thread 的父级消息
- */
-const portalDisplayParentMessages = (s: ChatStoreState): UIChatMessage[] => {
-  const data = chatSelectors.activeBaseChatsWithoutTool(s);
-
-  return getTheadParentMessages(s, data);
-};
-
-/**
- * these messages are the messages that are in the thread
- *
- */
 const portalDisplayChildChatsByThreadId =
   (id?: string) =>
-  (s: ChatStoreState): UIChatMessage[] => {
-    // skip tool message
-    const data = chatSelectors.activeBaseChatsWithoutTool(s);
+  (s: ChatStoreState): UIChatMessage[] =>
+    chatSelectors.activeBaseChatsWithoutTool(s).filter((m) => !!id && m.threadId === id);
 
-    return data.filter((m) => !!id && m.threadId === id);
+const getPortalDisplayRows = (s: ChatStoreState, messages: UIChatMessage[]) => {
+  const visible = messages.filter((m) => m.role !== 'tool');
+  const parents = getTheadParentMessages(s, visible);
+  const draft = messages.find((m) => m.threadId === THREAD_DRAFT_ID);
+  const children = visible.filter((m) => !!s.portalThreadId && m.threadId === s.portalThreadId);
+
+  return draft ? [...parents, draft, ...children] : [...parents, ...children];
+};
+
+interface PortalSelection {
+  aiChats: UIChatMessage[];
+  displayIds: string[];
+  forking: boolean;
+  mode?: ThreadType;
+  sourceId?: string;
+  sourceIndex: number;
+  threadId?: string;
+}
+
+// Keep only the last portal selection for each immutable transcript. A thread
+// switch or a change to the fork preview need not replace the transcript.
+const portalSelections = new WeakMap<UIChatMessage[], PortalSelection>();
+
+const getPortalSelection = (s: ChatStoreState): PortalSelection => {
+  const messages = chatSelectors.activeRawChats(s);
+  const thread = currentPortalThread(s);
+  const forking = !!s.startToForkThread;
+  const sourceId = forking ? s.threadStartMessageId : thread?.sourceMessageId;
+  const mode = forking ? s.newThreadMode : thread?.type;
+  const threadId = s.portalThreadId;
+  const cached = portalSelections.get(messages);
+  if (
+    cached &&
+    cached.threadId === threadId &&
+    cached.forking === forking &&
+    cached.sourceId === sourceId &&
+    cached.mode === mode
+  ) {
+    return cached;
+  }
+
+  const parents = getTheadParentMessages(s, messages);
+  const children = messages.filter((m) => !!threadId && m.threadId === threadId);
+  const displayIds = getPortalDisplayRows(s, messages).map((m) => m.id);
+  const selection = {
+    aiChats: [...parents, ...children],
+    displayIds,
+    forking,
+    mode,
+    sourceId,
+    sourceIndex: sourceId ? displayIds.indexOf(sourceId) : -1,
+    threadId,
   };
-
-const portalDisplayChats = (s: ChatStoreState) => {
-  const parentMessages = portalDisplayParentMessages(s);
-  const afterMessages = portalDisplayChildChatsByThreadId(s.portalThreadId)(s);
-  // use for optimistic update
-  const draftMessage = chatSelectors.activeBaseChats(s).find((m) => m.threadId === THREAD_DRAFT_ID);
-
-  return [...parentMessages, draftMessage, ...afterMessages].filter(Boolean) as UIChatMessage[];
+  portalSelections.set(messages, selection);
+  return selection;
 };
 
-const portalDisplayChatsLength = (s: ChatStoreState) => {
-  // history length include a thread divider
-  return portalDisplayChats(s).length;
-};
-const portalDisplayChatsString = (s: ChatStoreState) => {
-  const messages = portalDisplayChats(s);
+const portalDisplayChats = (s: ChatStoreState) =>
+  getPortalDisplayRows(s, chatSelectors.activeBaseChats(s));
 
-  return messages.map((m) => m.content).join('');
-};
+const portalDisplayChatsLength = (s: ChatStoreState) => getPortalSelection(s).displayIds.length;
 
-const portalDisplayChatIDs = (s: ChatStoreState): string[] =>
-  portalDisplayChats(s).map((i) => i.id);
+const portalDisplayChatsString = (s: ChatStoreState) =>
+  portalDisplayChats(s)
+    .map((m) => m.content)
+    .join('');
 
-// ========= Portal Thread AI Chats ========= //
-// ========================================== //
+const portalDisplayChatIDs = (s: ChatStoreState) => getPortalSelection(s).displayIds;
 
 const portalAIParentMessages = (s: ChatStoreState): UIChatMessage[] => {
   const data = chatSelectors.activeBaseChats(s);
@@ -118,13 +142,7 @@ const portalAIChats = (s: ChatStoreState) => {
 };
 
 /** Same membership as `portalAIChats`, without cloning `meta`. */
-const portalAIChatsRaw = (s: ChatStoreState) => {
-  const data = chatSelectors.activeRawChats(s);
-  const parentMessages = getTheadParentMessages(s, data);
-  const afterMessages = data.filter((message) => !!s.portalThreadId && message.threadId === s.portalThreadId);
-
-  return [...parentMessages, ...afterMessages].filter(Boolean) as UIChatMessage[];
-};
+const portalAIChatsRaw = (s: ChatStoreState) => getPortalSelection(s).aiChats;
 
 const portalAIChatsWithHistoryConfig = (s: ChatStoreState) => {
   const parentMessages = portalAIParentMessages(s);
@@ -141,12 +159,8 @@ const portalAIChatsWithHistoryConfig = (s: ChatStoreState) => {
   });
 };
 
-const threadSourceMessageIndex = (s: ChatStoreState) => {
-  const theadMessageId = threadSourceMessageId(s);
-  const data = portalDisplayChats(s);
+const threadSourceMessageIndex = (s: ChatStoreState) => getPortalSelection(s).sourceIndex;
 
-  return !theadMessageId ? -1 : data.findIndex((d) => d.id === theadMessageId);
-};
 const getThreadsByTopic = (topicId?: string) => (s: ChatStoreState) => {
   if (!topicId) return;
 
