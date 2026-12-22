@@ -125,6 +125,14 @@ also checks DOM containment because [portal events bubble through the React tree
 
 ## Notebook retrieval
 
+For an assistant's Default Topic, including Just Chat, the composer reads
+`agents.chat_config.defaultAutomaticRag` from the session's agent config.
+An absent flag means on. The switch saves through the existing agent config
+write queue when clicked because [mobile apps can close without an unload
+event](https://developer.mozilla.org/en-US/docs/Web/API/Window/beforeunload_event#usage_notes).
+Only the switch becomes an assistant default. Notebook IDs stay in the draft
+until it moves to a saved topic.
+
 `topics.metadata.knowledge` stores the automatic flag and notebook IDs.
 A missing selection uses the current assistant. In a group, the server checks
 that the speaker belongs to the group and is enabled before using their

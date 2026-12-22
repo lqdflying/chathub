@@ -8,7 +8,6 @@ import useSWR, { useSWRConfig } from 'swr';
 import { message } from '@/components/AntdStaticMethods';
 import { lambdaClient } from '@/libs/trpc/client';
 import { useAgentStore } from '@/store/agent';
-import { agentSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
 import { isPendingUncreatedTopicId } from '@/store/chat/utils/pendingTopicClientId';
 import { selectionKey, useNotebookSelections } from '@/store/knowledgeBase/selection';
@@ -38,7 +37,13 @@ export const useControls = ({
   const topicScope = useChatStore(
     (s) => s.topicMaps[session]?.find((row) => row.id === topicId)?.metadata?.knowledge,
   );
-  const agent = useAgentStore((s) => agentSelectors.currentAgentConfig(s)?.id);
+  const assistantDraft = !topicId && !group;
+  const agent = useAgentStore((s) => s.agentMap[session]?.id);
+  const assistantDefault = useAgentStore((s) =>
+    assistantDraft ? s.agentMap[session]?.chatConfig?.defaultAutomaticRag : undefined,
+  );
+  const automatic = assistantDefault ?? true;
+  const waitingForAgent = assistantDraft && !agent;
   const key = selectionKey(account ?? '', session, topicId);
   const selected = useNotebookSelections((s) => s[key]);
   const queryKey = ['notebook-selection', key];
@@ -54,7 +59,7 @@ export const useControls = ({
     : session === 'inbox'
       ? (choices.find((n) => n.inbox)?.id ?? agent)
       : choices.find((n) => n.id === agent)?.id;
-  const fallback = { automatic: true, notebooks: current ? [current] : [] };
+  const fallback = { automatic, notebooks: current ? [current] : [] };
   // A send can return an older topic snapshot after the notebook selection was saved.
   const savedScope = data?.scope ?? topicScope;
   const scope = selected?.scope ?? savedScope ?? fallback;
@@ -74,16 +79,25 @@ export const useControls = ({
     });
   };
   useEffect(() => {
-    if (!data) return;
+    if (!enabled || !account || waitingForAgent) return;
     const draft = useNotebookSelections.getState()[key];
+    if (!data) {
+      // The first send can create a topic before the notebook list arrives.
+      if (agent && assistantDefault !== undefined && !draft)
+        cache({ automatic: assistantDefault, notebooks: [agent] });
+      return;
+    }
     const next = savedScope ?? (!topicId && !draft?.speakerNotebooks ? draft?.scope : undefined);
-    if (next || current || group) cache(next ?? fallback, group && !next);
-  }, [data, key, current, savedScope, group]);
+    if (assistantDraft && next && next.automatic !== automatic) {
+      cache({ ...next, automatic });
+    } else if (next || current || group) cache(next ?? fallback, group && !next);
+  }, [data, key, current, savedScope, group, assistantDefault, agent, enabled, account]);
   const update = async (id: string, checked: boolean) => {
     setUpdating(true);
     const save = async () => {
       if (authSelectors.currentUserScope(useUserStore.getState()) !== account) return;
-      const before = useNotebookSelections.getState()[key]?.scope ?? scope;
+      const previous = useNotebookSelections.getState()[key];
+      const before = previous?.scope ?? scope;
       const next =
         id === 'automatic'
           ? { ...before, automatic: checked }
@@ -94,6 +108,26 @@ export const useControls = ({
                 : before.notebooks.filter((n) => n !== id),
             };
       if (topicId) await lambdaClient.notebook.setSelection.mutate({ scope: next, topicId });
+      if (assistantDraft && id === 'automatic') {
+        const store = useAgentStore.getState();
+        try {
+          await store.internal_updateAgentConfig(session, {
+            chatConfig: { defaultAutomaticRag: checked },
+          });
+        } catch (error) {
+          // The agent store applies this patch optimistically, even if the request fails.
+          if (
+            authSelectors.currentUserScope(useUserStore.getState()) === account &&
+            useAgentStore.getState().scopeGeneration === store.scopeGeneration
+          )
+            store.internal_dispatchAgentMap(session, {
+              chatConfig: { defaultAutomaticRag: before.automatic },
+            });
+          throw error;
+        }
+        // A concurrent send may have moved this draft into a saved topic.
+        if (useNotebookSelections.getState()[key] !== previous) return;
+      }
       if (authSelectors.currentUserScope(useUserStore.getState()) !== account) return;
       cache(next);
       // Invalidate even the first read if it started before this save.
@@ -123,7 +157,7 @@ export const useControls = ({
       setUpdating(false);
     }
   };
-  if (pending || (!data && !topicScope && !selected)) return [];
+  if (pending || waitingForAgent || (!data && !topicScope && !selected)) return [];
   const items: ItemType[] = [
     {
       key: 'automatic',

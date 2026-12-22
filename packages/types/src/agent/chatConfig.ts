@@ -228,6 +228,8 @@ export interface WorkingModel {
 export interface LobeAgentChatConfig {
   displayMode?: 'chat' | 'docs';
 
+  /** Automatic retrieval for the assistant's Default Topic. Saved topics keep their own choice. */
+  defaultAutomaticRag?: boolean;
   enableAutoCreateTopic?: boolean;
   autoCreateTopicThreshold: number;
 
@@ -371,6 +373,7 @@ export const AgentChatConfigSchema = z.object({
   assistanceLevel: z.enum(['balanced', 'minimal', 'rich']).optional(),
   autoCreateTopicThreshold: z.number().default(2),
   contextCompactThreshold: z.number().min(0.5).max(0.99).optional(),
+  defaultAutomaticRag: z.boolean().optional(),
   displayMode: z.enum(['chat', 'docs']).optional(),
   enableAssistantMemory: z.boolean().optional(),
   enableAutoCreateTopic: z.boolean().optional(),
