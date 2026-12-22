@@ -222,6 +222,18 @@ export default function LinkTools({ onClose, skill }: LinkToolsProps) {
     });
   };
 
+  const closePicker = () => {
+    setPickerOpen(false);
+    trigger.current?.focus();
+  };
+
+  const unlink = (id?: string) => {
+    // Removing the focused button would leave keyboard focus on the document.
+    closePicker();
+    if (id) toggleLink(id, false);
+    else setSelected(new Set());
+  };
+
   const save = async () => {
     setPickerOpen(false);
     setSaving(true);
@@ -274,9 +286,13 @@ export default function LinkTools({ onClose, skill }: LinkToolsProps) {
       classNames={{ body: styles.body, content: styles.content }}
       closable={!saving}
       confirmLoading={saving}
-      keyboard={!pickerOpen}
+      keyboard={!saving}
       okText={t('skills.save')}
-      onCancel={() => !saving && onClose()}
+      onCancel={(event) => {
+        if (saving) return;
+        if (pickerOpen && event?.type === 'keydown') closePicker();
+        else onClose();
+      }}
       onOk={save}
       open
       title={t('skills.linkTools')}
@@ -287,13 +303,6 @@ export default function LinkTools({ onClose, skill }: LinkToolsProps) {
         className={styles.picker}
         onBlur={({ currentTarget, relatedTarget }) => {
           if (relatedTarget && !currentTarget.contains(relatedTarget)) setPickerOpen(false);
-        }}
-        onKeyDown={(event) => {
-          if (pickerOpen && event.key === 'Escape') {
-            event.stopPropagation();
-            setPickerOpen(false);
-            trigger.current?.focus();
-          }
         }}
       >
         <Popover
@@ -318,13 +327,7 @@ export default function LinkTools({ onClose, skill }: LinkToolsProps) {
           </Button>
         </Popover>
         {selected.size > 0 && (
-          <Button
-            danger
-            disabled={saving}
-            onClick={() => setSelected(new Set())}
-            size="small"
-            type="text"
-          >
+          <Button danger disabled={saving} onClick={() => unlink()} size="small" type="text">
             {t('skills.unlinkAll')}
           </Button>
         )}
@@ -342,7 +345,7 @@ export default function LinkTools({ onClose, skill }: LinkToolsProps) {
               <Button
                 aria-label={t('skills.unlinkTool', { name: tool.title })}
                 disabled={saving}
-                onClick={() => toggleLink(tool.id, false)}
+                onClick={() => unlink(tool.id)}
                 size="small"
                 type="text"
               >
