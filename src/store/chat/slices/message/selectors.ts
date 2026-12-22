@@ -45,27 +45,26 @@ const getMeta = (message: UIChatMessage) => {
   }
 };
 
-const getBaseChatsByKey =
-  (key: string) =>
-  (s: ChatStoreState): UIChatMessage[] => {
-    const messages = s.messagesMap[key] || EMPTY_CHATS;
+const withMessageMeta = (messages: UIChatMessage[]): UIChatMessage[] => {
+  // The session and user are constant for this read, even in a long transcript.
+  let userMeta: UIChatMessage['meta'] | undefined;
+  let agentMeta: UIChatMessage['meta'] | undefined;
+  return messages.map((message) => {
+    if (message.role === 'user') {
+      userMeta ??= getMeta(message);
+      return { ...message, meta: { ...userMeta } };
+    }
+    if (message.role === 'system' || (message.groupId && message.agentId)) {
+      return { ...message, meta: getMeta(message) };
+    }
 
-    // The session and user are constant for this read, even in a long transcript.
-    let userMeta: UIChatMessage['meta'] | undefined;
-    let agentMeta: UIChatMessage['meta'] | undefined;
-    return messages.map((message) => {
-      if (message.role === 'user') {
-        userMeta ??= getMeta(message);
-        return { ...message, meta: { ...userMeta } };
-      }
-      if (message.role === 'system' || (message.groupId && message.agentId)) {
-        return { ...message, meta: getMeta(message) };
-      }
+    agentMeta ??= getMeta(message);
+    return { ...message, meta: { ...agentMeta } };
+  });
+};
 
-      agentMeta ??= getMeta(message);
-      return { ...message, meta: { ...agentMeta } };
-    });
-  };
+const getBaseChatsByKey = (key: string) => (s: ChatStoreState) =>
+  withMessageMeta(s.messagesMap[key] || EMPTY_CHATS);
 
 const currentChatKey = (s: ChatStoreState) => messageMapKey(s.activeId, s.activeTopicId);
 
@@ -206,33 +205,20 @@ const hasLoadingIdOnDisplay = (loadingIds: string[], s: ChatStoreState): boolean
   return displayed.some((message) => loading.has(message.id));
 };
 
-const currentToolMessages = (s: ChatStoreState) => {
-  const messages = activeBaseChats(s);
+const currentToolMessages = (s: ChatStoreState) =>
+  withMessageMeta(activeRawChats(s).filter((m) => m.role === 'tool'));
 
-  return messages.filter((m) => m.role === 'tool');
-};
-
-const currentUserMessages = (s: ChatStoreState) => {
-  const messages = activeBaseChats(s);
-
-  return messages.filter((m) => m.role === 'user');
-};
-
-const currentUserFiles = (s: ChatStoreState) => {
-  const userMessages = currentUserMessages(s);
-
-  return userMessages
-    .filter((m) => m.fileList && m.fileList?.length > 0)
+const currentUserFiles = (s: ChatStoreState) =>
+  activeRawChats(s)
+    .filter((m) => m.role === 'user' && m.fileList?.length)
     .flatMap((m) => m.fileList)
     .filter(Boolean) as ChatFileItem[];
-};
 
 const showInboxWelcome = (s: ChatStoreState): boolean => {
   const isInbox = s.activeId === INBOX_SESSION_ID;
   if (!isInbox) return false;
 
-  const data = activeBaseChats(s);
-  return data.length === 0;
+  return activeRawChats(s).length === 0;
 };
 
 const getRawMessageById = (id: string) => (s: ChatStoreState) =>
@@ -252,7 +238,10 @@ const getMessageByToolCallId = (id: string) => (s: ChatStoreState) =>
   activeRawChats(s).find((m) => m.tool_call_id === id);
 const getTraceIdByMessageId = (id: string) => (s: ChatStoreState) => getMessageById(id)(s)?.traceId;
 
-const latestMessage = (s: ChatStoreState) => activeBaseChats(s).at(-1);
+const latestMessage = (s: ChatStoreState) => {
+  const last = activeRawChats(s).at(-1);
+  return last && withMessageMeta([last])[0];
+};
 
 const currentChatLoadingState = (s: ChatStoreState) => !s.messagesInit;
 
@@ -351,7 +340,7 @@ const visibleLaneHasMessageIn = (s: ChatStoreState, ids: readonly string[]): boo
 };
 
 const visibleLaneHasToolStream = (s: ChatStoreState): boolean => {
-  if (!s.activeId) return false;
+  if (!s.activeId || !Object.keys(s.toolCallingStreamIds || {}).length) return false;
 
   return visibleSendLaneMessages(s).some((message) => {
     const flags = s.toolCallingStreamIds?.[message.id];

@@ -1,6 +1,5 @@
 import { ActionIcon, Text } from '@lobehub/ui';
 import { createStyles } from 'antd-style';
-import isEqual from 'fast-deep-equal';
 import { RotateCwIcon, Trash2 } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -34,12 +33,11 @@ const useStyles = createStyles(({ css, cx }) => ({
 }));
 
 interface UserBelowMessageProps {
-  content: string;
   id: string;
-  ragQuery?: string | null;
+  ragQuery: string;
 }
 
-export const UserBelowMessage = memo<UserBelowMessageProps>(({ ragQuery, content, id }) => {
+export const UserBelowMessage = memo<UserBelowMessageProps>(({ ragQuery, id }) => {
   const { styles } = useStyles();
 
   const { t } = useTranslation('chat');
@@ -50,33 +48,30 @@ export const UserBelowMessage = memo<UserBelowMessageProps>(({ ragQuery, content
   ]);
 
   return (
-    !!ragQuery &&
-    !isEqual(ragQuery, content) && (
-      <Flexbox className={styles.container}>
-        <Flexbox align={'center'} className={styles.content} gap={4} horizontal>
-          <Text style={{ fontSize: 12 }} type={'secondary'}>
-            {ragQuery}
-          </Text>
-        </Flexbox>
-        <Flexbox className={styles.action} horizontal>
-          <ActionIcon
-            icon={Trash2}
-            onClick={() => {
-              deleteUserMessageRagQuery(id);
-            }}
-            size={'small'}
-            title={t('rag.userQuery.actions.delete')}
-          />
-          <ActionIcon
-            icon={RotateCwIcon}
-            onClick={() => {
-              rewriteQuery(id);
-            }}
-            size={'small'}
-            title={t('rag.userQuery.actions.regenerate')}
-          />
-        </Flexbox>
+    <Flexbox className={styles.container}>
+      <Flexbox align={'center'} className={styles.content} gap={4} horizontal>
+        <Text style={{ fontSize: 12 }} type={'secondary'}>
+          {ragQuery}
+        </Text>
       </Flexbox>
-    )
+      <Flexbox className={styles.action} horizontal>
+        <ActionIcon
+          icon={Trash2}
+          onClick={() => {
+            deleteUserMessageRagQuery(id);
+          }}
+          size={'small'}
+          title={t('rag.userQuery.actions.delete')}
+        />
+        <ActionIcon
+          icon={RotateCwIcon}
+          onClick={() => {
+            rewriteQuery(id);
+          }}
+          size={'small'}
+          title={t('rag.userQuery.actions.regenerate')}
+        />
+      </Flexbox>
+    </Flexbox>
   );
 });

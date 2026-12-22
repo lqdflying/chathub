@@ -94,6 +94,9 @@ export type EstimatedContextConversationSource = 'main' | 'portal';
 /** Draft-driven window serialize / tokenizer work waits this long after the last keystroke. */
 export const CONTEXT_ESTIMATE_INPUT_DEBOUNCE_MS = 300;
 
+// Draft edits reuse the stored message array. A streamed edit replaces it.
+const topicRevisions = new WeakMap<ReturnType<typeof chatSelectors.activeRawChats>, string>();
+
 /** Same token accounting as the chat input token popover (debounced via useTokenCount). */
 export const useEstimatedContextUsage = (
   conversationSource: EstimatedContextConversationSource = 'main',
@@ -174,8 +177,8 @@ export const useEstimatedContextUsage = (
   const reportedUsageRevision = useChatStore((state) => {
     const chats =
       conversationSource === 'portal'
-        ? threadSelectors.portalAIChats(state)
-        : chatSelectors.mainAIChats(state);
+        ? threadSelectors.portalAIChatsRaw(state)
+        : chatSelectors.mainAIChatsRaw(state);
     return reportedUsageRevisionKey(chats);
   });
 
@@ -237,15 +240,21 @@ export const useEstimatedContextUsage = (
   );
   const messageRevision = useChatStore((state) => {
     if (conversationSource === 'portal') {
-      return createConversationMessageRevision(threadSelectors.portalAIChats(state));
+      return createConversationMessageRevision(threadSelectors.portalAIChatsRaw(state));
     }
     if (!state.activeId) return '0';
 
     const raw = state.messagesMap?.[messageMapKey(state.activeId, state.activeTopicId)];
-    if (raw) return createConversationMessageRevision(raw);
+    if (raw) {
+      const cached = topicRevisions.get(raw);
+      if (cached !== undefined) return cached;
+      const revision = createConversationMessageRevision(raw);
+      topicRevisions.set(raw, revision);
+      return revision;
+    }
 
     // Test / unloaded-map fallback. Production topics always have a map entry.
-    return createConversationMessageRevision(chatSelectors.mainAIChats(state));
+    return createConversationMessageRevision(chatSelectors.mainAIChatsRaw(state));
   });
   const activeTopicId = useChatStore((s) => s.activeTopicId);
   const owner = useUserStore(authSelectors.currentUserScope);
@@ -255,8 +264,8 @@ export const useEstimatedContextUsage = (
     const state = useChatStore.getState();
     const chats =
       conversationSource === 'portal'
-        ? threadSelectors.portalAIChats(state)
-        : chatSelectors.mainAIChats(state);
+        ? threadSelectors.portalAIChatsRaw(state)
+        : chatSelectors.mainAIChatsRaw(state);
     const pending = estimateInput.trim() ? [{ content: estimateInput, role: 'user' }] : [];
     const rows = [...chats, ...pending];
     return {
@@ -354,8 +363,8 @@ export const useEstimatedContextUsage = (
     const state = useChatStore.getState();
     const chats =
       conversationSource === 'portal'
-        ? threadSelectors.portalAIChats(state)
-        : chatSelectors.mainAIChats(state);
+        ? threadSelectors.portalAIChatsRaw(state)
+        : chatSelectors.mainAIChatsRaw(state);
     const withDraft = appendPendingUserInputForContextWindow(
       chats,
       estimateInput,
@@ -396,8 +405,8 @@ export const useEstimatedContextUsage = (
     const state = useChatStore.getState();
     const chats =
       conversationSource === 'portal'
-        ? threadSelectors.portalAIChats(state)
-        : chatSelectors.mainAIChats(state);
+        ? threadSelectors.portalAIChatsRaw(state)
+        : chatSelectors.mainAIChatsRaw(state);
 
     const cursorId = applyHistorySummary ? historySummaryLastMessageId : undefined;
     const windowTokens = inputBudget || maxTokens;

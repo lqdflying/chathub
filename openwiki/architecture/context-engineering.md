@@ -209,8 +209,16 @@ disables) message truncate while an approximate chat payload still fits under 55
 after fixed overhead. The token estimator, token popover, browser `createAssistantMessage`, and
 Graphile `payload.ts` all share `estimateFixedContextOverheadTokens` (system role, assistant
 memory, wrapped history summary, tool schemas/roles, and `formatSkillInstructionsBlock` XML)
-plus latest-user-anchored slicing from `packages/context-engine`. A pasted topic reference is
-appended to that system role, so the token popover, browser `createAssistantMessage`, and
+plus latest-user-anchored slicing from `packages/context-engine`.
+
+When the full history exceeds the budget, `resolveEffectiveHistoryWindow` counts each
+row once and uses binary search to find the largest expansion that fits. Increasing
+the limit can only prepend messages because `getSlicedMessages` keeps the latest user
+and the same continuation tail. If that rule changes, recheck the search against
+every possible limit. Token costs stay local to one calculation so a different input
+template, model or image estimate takes effect immediately.
+
+A pasted topic reference is appended to the system role. The token popover, browser `createAssistantMessage`, and
 `payload.ts` count it in the same overhead; `estimateContextUsageAsync` does not load it and marks
 the sample ineligible for calibration instead. See [Topic references](topic-references.md).
 Input templates are **not** a

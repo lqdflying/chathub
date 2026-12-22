@@ -70,6 +70,15 @@ desktop rows reserve space for hidden actions and mount the controls on first
 pointer or keyboard interaction. Touch layouts, threads, groups, errors and
 assistant tool calls keep their controls mounted immediately.
 
+Topic selectors reuse the ID index and ordered lists for each immutable topic
+array. Replacing that array invalidates the derived data. The next read also
+refreshes time groups after local midnight or when the oldest entry in the
+rolling week ages out. The token estimate uses raw messages and reuses the revision of each
+unchanged transcript while typing. Keep store updates immutable so these
+[memoized selectors](https://github.com/pmndrs/zustand/discussions/758) see edits.
+The question navigator [reuses translated labels](https://react.dev/reference/react/useMemo)
+as the active row changes.
+
 Mobile navigation uses the browser pathname after mount. The server renders
 the workspace without the bottom bar because [Next.js rewrites can change
 the initial pathname](https://nextjs.org/docs/15/app/api-reference/functions/use-pathname#avoid-hydration-mismatch-with-rewrites).

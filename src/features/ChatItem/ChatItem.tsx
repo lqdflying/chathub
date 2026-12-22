@@ -47,14 +47,15 @@ const ChatItem = memo<ChatItemProps>(
     ...rest
   }) => {
     const { mobile } = useResponsive();
+    const avatarSize = mobile ? MOBILE_AVATAR_SIZE : 40;
     const { cx, styles } = useStyles({
+      avatarSize,
       disabled,
       editing,
       placement,
       primary,
       showTitle,
       time,
-      title: avatar.title,
       variant,
     });
 
@@ -80,12 +81,12 @@ const ChatItem = memo<ChatItemProps>(
             avatar={avatar}
             loading={loading}
             onClick={onAvatarClick}
-            placement={placement}
-            size={mobile ? MOBILE_AVATAR_SIZE : undefined}
+            size={avatarSize}
             style={{
               marginTop: showTitle ? -12 : 6,
               ...avatarProps?.style,
             }}
+            styles={styles}
           />
         )}
         <Flexbox
@@ -95,6 +96,7 @@ const ChatItem = memo<ChatItemProps>(
         >
           <Title
             avatar={avatar}
+            className={styles.name}
             placement={placement}
             showTitle={showTitle}
             time={time}
@@ -119,7 +121,6 @@ const ChatItem = memo<ChatItemProps>(
                 <ErrorContent error={error} message={errorMessage} placement={placement} />
               ) : (
                 <MessageContent
-                  disabled={disabled}
                   editing={editing}
                   id={id!}
                   markdownProps={markdownProps}
@@ -133,10 +134,8 @@ const ChatItem = memo<ChatItemProps>(
                     </>
                   }
                   onDoubleClick={onDoubleClick}
-                  placement={placement}
-                  primary={primary}
                   renderMessage={renderMessage}
-                  variant={variant}
+                  styles={styles}
                 />
               )}
             </Flexbox>

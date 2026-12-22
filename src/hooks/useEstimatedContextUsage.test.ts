@@ -6,7 +6,6 @@ import { applyUserInputTemplate } from '@lobechat/context-engine';
 import { LOADING_FLAT } from '@/const/message';
 import { selectMessagesForContext } from '@/helpers/contextCompaction';
 import { MESSAGE_FRAMING_TOKENS } from '@/helpers/contextMessageTokens';
-import * as contextUsageEstimate from '@/helpers/contextUsageEstimate';
 import {
   LARGE_CONTEXT_WINDOW_TOKENS,
   appendPendingUserInputForContextWindow,
@@ -16,6 +15,7 @@ import {
   serializeMessageForContextEstimate,
   serializeMessagesForContextEstimate,
 } from '@/helpers/contextUsageEstimate';
+import * as revisions from '@/helpers/conversationMessageRevision';
 import {
   clearAnchorBaselines,
   recordAnchorRequestWitness,
@@ -52,6 +52,7 @@ const mocks = vi.hoisted(() => {
     knowledgeBaseContextTokens: {
       '[1,"session-1","topic-1"]': 37,
     },
+    messagesMap: {} as Record<string, typeof mainChats>,
   };
   let agentState = {
     enableCompressHistory: false,
@@ -139,10 +140,10 @@ vi.mock('@/store/user', () => ({ useUserStore: mocks.useUserStore }));
 
 vi.mock('@/store/chat/selectors', () => ({
   chatSelectors: {
-    mainAIChats: () => mocks.mainChats,
+    mainAIChatsRaw: () => mocks.mainChats,
   },
   threadSelectors: {
-    portalAIChats: () => mocks.portalChats,
+    portalAIChatsRaw: () => mocks.portalChats,
   },
   topicSelectors: {
     currentActiveTopic: () => ({ metadata: mocks.topicMetadata() }),
@@ -1016,18 +1017,29 @@ describe('useEstimatedContextUsage', () => {
     expect(result.current.totalToken).toBeGreaterThan(20_000);
   });
 
-  it('does not reserialize the full topic while only the draft changes', () => {
-    const serialize = vi.spyOn(contextUsageEstimate, 'serializeMessagesForContextEstimate');
-    const { rerender } = renderHook(() => useEstimatedContextUsage('main'));
-    const topicSerializes = () =>
-      serialize.mock.calls.filter(([, , options]) => options?.capToolResults === false).length;
-    const afterMount = topicSerializes();
+  it('reuses the transcript revision for drafts and refreshes it on a streamed edit', () => {
+    const revision = vi.spyOn(revisions, 'createConversationMessageRevision');
+    const key = messageMapKey(mocks.chatState.activeId, mocks.chatState.activeTopicId);
+    mocks.chatState.messagesMap[key] = [...mocks.mainChats];
 
-    mocks.chatState.inputMessage = 'more draft';
-    rerender();
+    try {
+      const { rerender, result } = renderHook(() => useEstimatedContextUsage('main'));
+      const initialTokens = result.current.topicChatsToken;
+      expect(revision).toHaveBeenCalledTimes(1);
 
-    expect(topicSerializes()).toBe(afterMount);
-    serialize.mockRestore();
+      mocks.chatState.inputMessage = 'more draft';
+      rerender();
+      expect(revision).toHaveBeenCalledTimes(1);
+
+      mocks.mainChats[0] = { ...mocks.mainChats[0], content: 'longer message'.repeat(10) };
+      mocks.chatState.messagesMap[key] = [...mocks.mainChats];
+      rerender();
+      expect(revision).toHaveBeenCalledTimes(2);
+      expect(result.current.topicChatsToken).toBeGreaterThan(initialTokens);
+    } finally {
+      delete mocks.chatState.messagesMap[key];
+      revision.mockRestore();
+    }
   });
 
   it('does not refetch the calibration multiplier when the draft is tokenized', async () => {

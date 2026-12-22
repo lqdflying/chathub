@@ -2,7 +2,7 @@ import { Avatar as A } from '@lobehub/ui';
 import { type CSSProperties, memo } from 'react';
 import { Flexbox } from 'react-layout-kit';
 
-import { useStyles } from '../style';
+import type { ChatItemStyles } from '../style';
 import type { ChatItemProps } from '../type';
 import Loading from './Loading';
 
@@ -12,15 +12,14 @@ export interface AvatarProps {
   avatar: ChatItemProps['avatar'];
   loading?: ChatItemProps['loading'];
   onClick?: ChatItemProps['onAvatarClick'];
-  placement?: ChatItemProps['placement'];
-  size?: number;
+  size: number;
   style?: CSSProperties;
+  styles: Pick<ChatItemStyles, 'avatarContainer' | 'avatarGroupContainer' | 'loading'>;
   unoptimized?: boolean;
 }
 
 const Avatar = memo<AvatarProps>(
-  ({ loading, avatar, placement, unoptimized, addon, onClick, size = 40, style, alt }) => {
-    const { styles } = useStyles({ avatarSize: size });
+  ({ loading, avatar, unoptimized, addon, onClick, size, style, styles, alt }) => {
     const avatarContent = (
       <div className={styles.avatarContainer} style={style}>
         <A
@@ -33,7 +32,7 @@ const Avatar = memo<AvatarProps>(
           title={avatar.title}
           unoptimized={unoptimized}
         />
-        <Loading loading={loading} placement={placement} />
+        {loading && <Loading className={styles.loading} />}
       </div>
     );
 

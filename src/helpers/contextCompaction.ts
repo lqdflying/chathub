@@ -147,22 +147,36 @@ export const resolveEffectiveHistoryWindow = ({
     ((message: MessageLikeForHistoryWindow) =>
       fallbackTokenCount(serializeMessageForHistoryWindow(message, inputTemplate)) +
       HISTORY_WINDOW_FRAMING_TOKENS);
-  const approxTokens = (messages: MessageLikeForHistoryWindow[]) =>
-    messages.reduce((sum, message) => sum + countOne(message), 0);
-
-  if (approxTokens(messagesAfterCursor) <= budgetTokens) {
+  // Counting can serialize tools, apply templates and estimate images. Share that
+  // work only within this calculation, where the model and template are fixed.
+  const costs = new Map<MessageLikeForHistoryWindow, number>();
+  let total = 0;
+  for (const message of messagesAfterCursor) {
+    const tokens = countOne(message);
+    costs.set(message, tokens);
+    total += tokens;
+  }
+  if (total <= budgetTokens) {
     return { enableHistoryCount: false, expanded: true, historyCount };
   }
 
+  // A larger historyCount only prepends rows. The slicer keeps the same latest
+  // user and continuation tail, so token cost cannot decrease as the window grows.
   let best = historyCount;
-  for (let n = messagesAfterCursor.length; n > historyCount; n -= 1) {
+  let low = Math.floor(historyCount) + 1;
+  let high = messagesAfterCursor.length;
+  while (low <= high) {
+    const n = Math.floor((low + high) / 2);
     const sliced = getSlicedMessages(messagesAfterCursor, {
       enableHistoryCount: true,
       historyCount: n,
     }) as MessageLikeForHistoryWindow[];
-    if (approxTokens(sliced) <= budgetTokens) {
+    const tokens = sliced.reduce((sum, message) => sum + costs.get(message)!, 0);
+    if (tokens <= budgetTokens) {
       best = n;
-      break;
+      low = n + 1;
+    } else {
+      high = n - 1;
     }
   }
 

@@ -104,13 +104,14 @@ const UserMessage = memo<UserMessageProps>((props) => {
   const placement = displayMode === 'chat' ? 'right' : 'left';
   const variant = displayMode === 'chat' ? 'bubble' : 'docs';
 
+  const avatarSize = mobile ? 32 : 40;
   const { styles } = useStyles({
+    avatarSize,
     editing,
     placement,
     primary: true,
     showTitle: false,
     time: createdAt,
-    title,
     variant,
   });
 
@@ -176,9 +177,9 @@ const UserMessage = memo<UserMessageProps>((props) => {
         alt={title}
         avatar={{ avatar, title }}
         loading={loading}
-        placement={placement}
-        size={mobile ? 32 : undefined}
+        size={avatarSize}
         style={{ marginTop: 6 }}
+        styles={styles}
       />
       <Flexbox
         align={placement === 'left' ? 'flex-start' : 'flex-end'}
@@ -186,6 +187,7 @@ const UserMessage = memo<UserMessageProps>((props) => {
       >
         <Title
           avatar={{ avatar, title }}
+          className={styles.name}
           placement={placement}
           showTitle={false}
           time={createdAt}
@@ -205,10 +207,8 @@ const UserMessage = memo<UserMessageProps>((props) => {
               message={displayContent}
               messageExtra={<UserMessageExtra content={content} extra={extra} id={id} />}
               onDoubleClick={onDoubleClick}
-              placement={placement}
-              primary
               renderMessage={renderMessage}
-              variant={variant}
+              styles={styles}
             />
           </Flexbox>
 
@@ -222,7 +222,7 @@ const UserMessage = memo<UserMessageProps>((props) => {
             </MessageActions>
           )}
         </Flexbox>
-        <UserBelowMessage content={content} id={id} ragQuery={ragQuery} />
+        {ragQuery && ragQuery !== content && <UserBelowMessage id={id} ragQuery={ragQuery} />}
       </Flexbox>
       {mobile && variant === 'bubble' && <BorderSpacing borderSpacing={32} />}
     </Flexbox>

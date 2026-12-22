@@ -1,27 +1,26 @@
 import { UIChatMessage } from '@lobechat/types';
+import '@testing-library/jest-dom/vitest';
 import { render, screen } from '@testing-library/react';
-import { Mock, beforeEach, describe, expect, it, vi } from 'vitest';
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useChatStore } from '@/store/chat';
 
 import { AssistantMessageExtra } from './index';
 
-vi.mock('zustand/traditional');
+vi.stubGlobal('React', React);
 
 // Mock TTS and Translate components
 vi.mock('@/features/Conversation/components/Extras/TTS', () => ({
-  default: vi.fn(() => <div>TTS Component</div>),
+  default: ({ loading }: { loading: boolean }) => <div aria-busy={loading}>TTS Component</div>,
 }));
 vi.mock('@/features/Conversation/components/Extras/Translate', () => ({
-  default: vi.fn(() => <div>Translate Component</div>),
+  default: ({ loading }: { loading: boolean }) => (
+    <div aria-busy={loading}>Translate Component</div>
+  ),
 }));
 vi.mock('@/features/Conversation/components/Extras/Usage', () => ({
   default: vi.fn(() => <div>Usage Component</div>),
-}));
-
-// Mock store
-vi.mock('@/store/chat', () => ({
-  useChatStore: vi.fn(),
 }));
 
 const mockData: UIChatMessage = {
@@ -34,9 +33,8 @@ const mockData: UIChatMessage = {
 };
 
 describe('AssistantMessageExtra', () => {
-  beforeEach(() => {
-    // Mock useChatStore to return false for loading state
-    (useChatStore as unknown as Mock).mockReturnValue(false);
+  afterEach(() => {
+    useChatStore.setState({ chatLoadingIds: [] });
   });
 
   it('should not render content if extra is undefined', async () => {
@@ -82,10 +80,10 @@ describe('AssistantMessageExtra', () => {
   });
 
   it('should pass loading state to TTS and Translate components', async () => {
-    (useChatStore as unknown as Mock).mockReturnValue(true);
+    useChatStore.setState({ chatLoadingIds: [mockData.id] });
 
     render(<AssistantMessageExtra {...mockData} extra={{ translate: { to: 'abc' }, tts: {} }} />);
-    expect(screen.getByText('TTS Component')).toBeInTheDocument();
-    expect(screen.getByText('Translate Component')).toBeInTheDocument();
+    expect(screen.getByText('TTS Component')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByText('Translate Component')).toHaveAttribute('aria-busy', 'true');
   });
 });

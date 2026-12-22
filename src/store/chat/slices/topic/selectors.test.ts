@@ -1,5 +1,5 @@
 import { t } from 'i18next';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { LOADING_FLAT } from '@/const/message';
 import { ChatStore } from '@/store/chat';
@@ -24,6 +24,69 @@ const topicMaps = {
 };
 
 describe('topicSelectors', () => {
+  it('reuses topic lists while typing and refreshes them after a topic update', () => {
+    const topics = [
+      { createdAt: 1, favorite: true, id: 'topic1', title: 'One', updatedAt: 1 },
+      { createdAt: 2, favorite: false, id: 'topic2', title: 'Two', updatedAt: 2 },
+    ];
+    const state = {
+      ...initialStore,
+      activeId: 'test',
+      searchTopics: topics,
+      topicMaps: { test: topics },
+    };
+    const typing = { ...state, inputMessage: 'draft' };
+    expect(topicSelectors.getTopicById('topic1')(state)).toBe(topics[0]);
+    const grouped = topicSelectors.groupedTopicsSelector(state);
+    const flat = topicSelectors.displayTopics(state);
+    const results = topicSelectors.searchTopics(state);
+
+    expect(topicSelectors.groupedTopicsSelector(typing)).toBe(grouped);
+    expect(topicSelectors.displayTopics(typing)).toBe(flat);
+    expect(topicSelectors.searchTopics(typing)).toBe(results);
+
+    const updated = { ...topics[1], favorite: true, title: 'Updated' };
+    const changed = {
+      ...typing,
+      activeTopicId: updated.id,
+      searchTopics: [updated],
+      topicMaps: { test: [updated] },
+    };
+    expect(topicSelectors.currentActiveTopic(changed)).toBe(updated);
+    expect(topicSelectors.getTopicById('topic1')(changed)).toBeUndefined();
+    expect(topicSelectors.groupedTopicsSelector(changed)[0].children).toEqual([updated]);
+    expect(topicSelectors.displayTopics(changed)).toEqual([updated]);
+    expect(topicSelectors.searchTopics(changed)).toEqual([updated]);
+  });
+
+  it('refreshes unchanged groups at the rolling week boundary, midnight and language changes', () => {
+    vi.useFakeTimers();
+    try {
+      const noon = new Date(2026, 4, 15, 12);
+      vi.setSystemTime(noon);
+      const state = merge(initialStore, {
+        activeId: 'test',
+        topicMaps: {
+          test: [
+            { favorite: true, id: 'star' },
+            { id: 'today', updatedAt: noon.getTime() },
+            { id: 'week', updatedAt: new Date(2026, 4, 8, 12, 1).getTime() },
+          ],
+        },
+      });
+      const groups = () => topicSelectors.groupedTopicsSelector(state);
+      expect(groups().map((group) => group.id)).toEqual(['favorite', 'today', 'week']);
+      vi.setSystemTime(new Date(2026, 4, 15, 12, 1));
+      expect(groups().map((group) => group.id)).toEqual(['favorite', 'today', 'month']);
+      vi.setSystemTime(new Date(2026, 4, 16));
+      expect(groups().map((group) => group.id)).toEqual(['favorite', 'yesterday', 'month']);
+      vi.mocked(t).mockReturnValueOnce('Favoriten');
+      expect(groups()[0].title).toBe('Favoriten');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe('currentTopics', () => {
     it('should return undefined if there are no topics with activeId', () => {
       const topics = topicSelectors.currentTopics(initialStore);

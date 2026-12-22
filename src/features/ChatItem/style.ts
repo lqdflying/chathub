@@ -7,7 +7,6 @@ export const useStyles = createStyles(
     {
       placement,
       variant,
-      title,
       avatarSize,
       editing,
       time,
@@ -20,7 +19,6 @@ export const useStyles = createStyles(
       primary?: boolean;
       showTitle?: boolean;
       time?: number;
-      title?: string;
       variant?: 'bubble' | 'docs';
     },
   ) => {
@@ -35,7 +33,7 @@ export const useStyles = createStyles(
     `;
 
     const rawStylish = css`
-      padding-block-start: ${title ? 0 : '6px'};
+      padding-block-start: 6px;
     `;
 
     const rawContainerStylish = css`
@@ -120,24 +118,6 @@ export const useStyles = createStyles(
           }
         `,
       ),
-      editingContainer: cx(
-        editingStylish,
-        css`
-          padding-block: 8px 10px;
-          padding-inline: 12px;
-          border: 1px solid ${token.colorBorderSecondary};
-
-          &:active,
-          &:hover {
-            border-color: ${token.colorBorder};
-          }
-        `,
-        variant === 'docs' &&
-          css`
-            border-radius: ${token.borderRadius}px;
-            background: ${token.colorFillQuaternary};
-          `,
-      ),
       editingInput: css`
         width: 100%;
       `,
@@ -183,6 +163,25 @@ export const useStyles = createStyles(
             }
           }
         `,
+        editing &&
+          cx(
+            editingStylish,
+            css`
+              padding-block: 8px 10px;
+              padding-inline: 12px;
+              border: 1px solid ${token.colorBorderSecondary};
+
+              &:active,
+              &:hover {
+                border-color: ${token.colorBorder};
+              }
+            `,
+            variant === 'docs' &&
+              css`
+                border-radius: ${token.borderRadius}px;
+                background: ${token.colorFillQuaternary};
+              `,
+          ),
       ),
       messageContainer: cx(
         editingStylish,
@@ -223,3 +222,5 @@ export const useStyles = createStyles(
     };
   },
 );
+
+export type ChatItemStyles = ReturnType<typeof useStyles>['styles'];

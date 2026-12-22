@@ -1,3 +1,4 @@
+import dayjs from 'dayjs';
 import { t } from 'i18next';
 
 import { LOADING_FLAT } from '@/const/message';
@@ -13,19 +14,42 @@ import {
 } from '../../utils/deferredBrowserGeneration';
 import { messageMapKey } from '../../utils/messageMapKey';
 
-const sortTopicsByActivity = (topics: ChatTopic[]): ChatTopic[] =>
-  topics.slice().sort((firstTopic, secondTopic) => {
+// Topic reducers replace the array. Drafts and stream updates keep the same snapshot.
+const sortedTopics = new WeakMap<ChatTopic[], ChatTopic[]>();
+const topicsById = new WeakMap<ChatTopic[], Map<string, ChatTopic>>();
+
+const sortTopicsByActivity = (topics: ChatTopic[]): ChatTopic[] => {
+  const cached = sortedTopics.get(topics);
+  if (cached) return cached;
+
+  const sorted = topics.slice().sort((firstTopic, secondTopic) => {
     const favoriteDifference = Number(secondTopic.favorite) - Number(firstTopic.favorite);
     if (favoriteDifference !== 0) return favoriteDifference;
 
     return getTopicActivityTimestamp(secondTopic) - getTopicActivityTimestamp(firstTopic);
   });
+  sortedTopics.set(topics, sorted);
+  return sorted;
+};
 
 const currentTopics = (s: ChatStoreState): ChatTopic[] | undefined => s.topicMaps[s.activeId];
 
-const currentActiveTopic = (s: ChatStoreState): ChatTopic | undefined => {
-  return currentTopics(s)?.find((topic) => topic.id === s.activeTopicId);
+const findTopic = (topics: ChatTopic[] | undefined, id?: string) => {
+  if (!topics || !id) return;
+
+  let index = topicsById.get(topics);
+  if (!index) {
+    index = new Map();
+    for (const topic of topics) {
+      if (!index.has(topic.id)) index.set(topic.id, topic);
+    }
+    topicsById.set(topics, index);
+  }
+  return index.get(id);
 };
+
+const currentActiveTopic = (s: ChatStoreState): ChatTopic | undefined =>
+  findTopic(currentTopics(s), s.activeTopicId);
 const searchTopics = (s: ChatStoreState): ChatTopic[] => sortTopicsByActivity(s.searchTopics);
 
 const displayTopics = (s: ChatStoreState): ChatTopic[] | undefined => {
@@ -41,12 +65,12 @@ const currentTopicLength = (s: ChatStoreState): number => currentTopics(s)?.leng
 const getTopicInContainer =
   (containerId: string, topicId: string) =>
   (s: ChatStoreState): ChatTopic | undefined =>
-    s.topicMaps[containerId]?.find((topic) => topic.id === topicId);
+    findTopic(s.topicMaps[containerId], topicId);
 
 const getTopicById =
   (id: string) =>
   (s: ChatStoreState): ChatTopic | undefined =>
-    currentTopics(s)?.find((topic) => topic.id === id);
+    findTopic(currentTopics(s), id);
 
 const currentActiveTopicSummary = (s: ChatStoreState): ChatTopicSummary | undefined => {
   const activeTopic = currentActiveTopic(s);
@@ -176,21 +200,48 @@ const isTopicLoading =
     );
   };
 
+const groupedTopics = new WeakMap<
+  ChatTopic[],
+  { day: number; groups: GroupedTopic[]; oldestWeekActivity: number; weekAgo: number }
+>();
+
 const groupedTopicsSelector = (s: ChatStoreState): GroupedTopic[] => {
   const topics = currentTopics(s);
   if (!topics) return [];
 
-  const favorites = topics.filter((topic) => topic.favorite);
-  if (favorites.length === 0) return groupTopicsByTime(topics);
+  // The rolling week can lose a topic between midnights, even with no writes.
+  const now = dayjs();
+  const day = now.startOf('day').valueOf();
+  const weekAgo = now.subtract(7, 'day').valueOf();
+  const cached = groupedTopics.get(topics);
+  if (cached?.day === day && weekAgo >= cached.weekAgo && weekAgo < cached.oldestWeekActivity) {
+    const first = cached.groups[0];
+    if (first?.id === 'favorite') {
+      const title = t('favorite', { ns: 'topic' });
+      if (first.title !== title) cached.groups = [{ ...first, title }, ...cached.groups.slice(1)];
+    }
+    return cached.groups;
+  }
 
-  return [
-    {
+  const favorites = topics.filter((topic) => topic.favorite);
+  const groups = groupTopicsByTime(
+    favorites.length ? topics.filter((topic) => !topic.favorite) : topics,
+  );
+  if (favorites.length) {
+    groups.unshift({
       children: sortTopicsByActivity(favorites),
       id: 'favorite',
       title: t('favorite', { ns: 'topic' }),
-    },
-    ...groupTopicsByTime(topics.filter((topic) => !topic.favorite)),
-  ];
+    });
+  }
+  const oldest = groups.find((group) => group.id === 'week')?.children.at(-1);
+  groupedTopics.set(topics, {
+    day,
+    groups,
+    oldestWeekActivity: oldest ? getTopicActivityTimestamp(oldest) : Infinity,
+    weekAgo,
+  });
+  return groups;
 };
 
 export const topicSelectors = {

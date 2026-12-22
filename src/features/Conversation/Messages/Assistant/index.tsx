@@ -91,13 +91,14 @@ const AssistantMessage = memo<AssistantMessageProps>((props) => {
     chatSelectors.isMessageEditing(id)(s),
   ]);
 
+  const avatarSize = mobile ? MOBILE_AVATAR_SIZE : 40;
   const { styles } = useStyles({
+    avatarSize,
     editing,
     placement,
     primary: false,
     showTitle,
     time: createdAt,
-    title: avatar.title,
     variant,
   });
   const errorContent = useErrorContent(error);
@@ -231,13 +232,14 @@ const AssistantMessage = memo<AssistantMessageProps>((props) => {
         avatar={avatar}
         loading={loading}
         onClick={onAvatarClick}
-        placement={placement}
-        size={mobile ? MOBILE_AVATAR_SIZE : undefined}
+        size={avatarSize}
         style={{ marginTop: 6 }}
+        styles={styles}
       />
       <Flexbox align={'flex-start'} className={styles.messageContainer}>
         <Title
           avatar={avatar}
+          className={styles.name}
           placement={placement}
           showTitle={showTitle}
           time={createdAt}
@@ -278,9 +280,8 @@ const AssistantMessage = memo<AssistantMessageProps>((props) => {
                   </>
                 }
                 onDoubleClick={onDoubleClick}
-                placement={placement}
                 renderMessage={renderMessage}
-                variant={variant}
+                styles={styles}
               />
             )}
           </Flexbox>

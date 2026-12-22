@@ -72,6 +72,28 @@ describe('contextUsageEstimate', () => {
     expect(result.expanded).toBe(true);
   });
 
+  it('counts each row once when expanding a long topic with tool continuations', () => {
+    const rows = [
+      ...Array.from({ length: 1000 }, (_, i) => message(`user-${i}`, 'user')),
+      ...Array.from({ length: 25 }, (_, i) => message(`tool-${i}`, 'tool')),
+    ];
+    let calls = 0;
+    // The 70,400 token budget fits 68 user rows plus the newest 20 tool rows.
+    const result = resolveEffectiveHistoryWindow({
+      enableHistoryCount: true,
+      historyCount: 10,
+      maxTokens: LARGE_CONTEXT_WINDOW_TOKENS,
+      messageTokenCount: () => {
+        calls += 1;
+        return 800;
+      },
+      messagesAfterCursor: rows,
+    });
+
+    expect(result).toEqual({ enableHistoryCount: true, expanded: true, historyCount: 68 });
+    expect(calls).toBe(rows.length);
+  });
+
   it('keeps configured history limit separate from effective count when truncate is off', () => {
     const messages = [
       message('u1', 'user', 'short'),

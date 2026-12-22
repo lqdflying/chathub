@@ -139,14 +139,17 @@ const ChatMinimap = memo<ListNavigationProps>(({ activeIndex, atBottom, displayI
   const questions = useMemo(() => {
     const byId = new Map(userMessages.map((m) => [m.id, m]));
 
+    let number = 0;
     return displayIds.flatMap((id, index) => {
       const message = byId.get(id);
       if (!message) return [];
 
       const preview = getPreviewText(message.content) || message.fileList?.[0]?.name;
-      return [{ id, index, preview }];
+      number += 1;
+      const label = t('minimap.jumpToMessage', { index: number });
+      return [{ id, index, label, preview }];
     });
-  }, [displayIds, userMessages]);
+  }, [displayIds, t, userMessages]);
 
   // Several short final turns may share the same maximum scroll position.
   const current = atBottom
@@ -197,9 +200,8 @@ const ChatMinimap = memo<ListNavigationProps>(({ activeIndex, atBottom, displayI
           <Icon icon={ChevronUp} size={16} />
         </button>
         <div className={styles.questions}>
-          {questions.map(({ id, preview }, index) => {
+          {questions.map(({ id, label, preview }, index) => {
             const active = position === index;
-            const label = t('minimap.jumpToMessage', { index: index + 1 });
             return (
               <button
                 aria-current={active || undefined}

@@ -2,7 +2,6 @@ import dayjs from 'dayjs';
 import { memo } from 'react';
 import { Flexbox } from 'react-layout-kit';
 
-import { useStyles } from '../style';
 import { ChatItemProps } from '../type';
 
 export interface TitleProps {
@@ -28,12 +27,10 @@ const formatTime = (time: number): string => {
 };
 
 const Title = memo<TitleProps>(({ showTitle, placement, time, avatar, titleAddon, className }) => {
-  const { styles, cx } = useStyles({ placement, showTitle, time });
-
   return (
     <Flexbox
       align={'center'}
-      className={cx(styles.name, className)}
+      className={className}
       direction={placement === 'left' ? 'horizontal' : 'horizontal-reverse'}
       gap={4}
     >

@@ -128,6 +128,30 @@ afterEach(() => {
 });
 
 describe('chatSelectors', () => {
+  it('reads the last message, tools and attachments without decorating unrelated rows', () => {
+    const avatar = vi.spyOn(userProfileSelectors, 'userAvatar');
+    const file = { id: 'document' };
+    const messages = [
+      { ...mockMessages[0], fileList: [file] },
+      mockMessages[2],
+      { content: 'Reply', id: 'last', role: 'assistant' },
+    ] as UIChatMessage[];
+    const state = { ...mockChatStore, messagesMap: { [messageMapKey('abc')]: messages } };
+
+    try {
+      expect(chatSelectors.latestMessage(state)).toMatchObject({
+        id: 'last',
+        meta: expect.any(Object),
+      });
+      expect(chatSelectors.currentToolMessages(state)).toEqual([mockedChats[2]]);
+      expect(chatSelectors.currentUserFiles(state)).toEqual([file]);
+      expect(avatar).not.toHaveBeenCalled();
+      expect(chatSelectors.latestMessage(initialStore)).toBeUndefined();
+    } finally {
+      avatar.mockRestore();
+    }
+  });
+
   describe('getMessageById', () => {
     it('should return undefined if the message with the given id does not exist', () => {
       const message = chatSelectors.getMessageById('non-existent-id')(initialStore);

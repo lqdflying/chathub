@@ -11,14 +11,15 @@ interface AutoScrollProps {
   onScrollToBottom: (type: 'auto' | 'click') => void;
 }
 const AutoScroll = memo<AutoScrollProps>(({ atBottom, isScrolling, onScrollToBottom }) => {
-  const trackVisibility = useChatStore(chatSelectors.isAIGenerating);
-  const followOutputRevision = useChatStore(chatSelectors.mainAIFollowOutputRevision);
+  const followOutputRevision = useChatStore((s) =>
+    chatSelectors.isAIGenerating(s) ? chatSelectors.mainAIFollowOutputRevision(s) : undefined,
+  );
 
   useEffect(() => {
-    if (atBottom && trackVisibility && !isScrolling) {
+    if (atBottom && followOutputRevision !== undefined && !isScrolling) {
       onScrollToBottom?.('auto');
     }
-  }, [atBottom, followOutputRevision, isScrolling, onScrollToBottom, trackVisibility]);
+  }, [atBottom, followOutputRevision, isScrolling, onScrollToBottom]);
 
   return <BackBottom onScrollToBottom={() => onScrollToBottom('click')} visible={!atBottom} />;
 });

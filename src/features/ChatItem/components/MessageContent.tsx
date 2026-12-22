@@ -9,39 +9,23 @@ import { useChatStore } from '@/store/chat';
 import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
-import { useStyles } from '../style';
+import type { ChatItemStyles } from '../style';
 import { ChatItemProps } from '../type';
 
 export interface MessageContentProps {
-  disabled?: ChatItemProps['disabled'];
   editing?: ChatItemProps['editing'];
   id: string;
   markdownProps?: Omit<MarkdownProps, 'className' | 'style' | 'children'>;
   message?: ReactNode;
   messageExtra?: ChatItemProps['messageExtra'];
   onDoubleClick?: ChatItemProps['onDoubleClick'];
-  placement?: ChatItemProps['placement'];
-  primary?: ChatItemProps['primary'];
   renderMessage?: ChatItemProps['renderMessage'];
-  variant?: ChatItemProps['variant'];
+  styles: Pick<ChatItemStyles, 'editingInput' | 'message' | 'messageExtra'>;
 }
 
 const MessageContent = memo<MessageContentProps>(
-  ({
-    editing,
-    id,
-    message,
-    placement,
-    messageExtra,
-    renderMessage,
-    variant,
-    primary,
-    onDoubleClick,
-    markdownProps,
-    disabled,
-  }) => {
+  ({ editing, id, message, messageExtra, renderMessage, onDoubleClick, markdownProps, styles }) => {
     const { t } = useTranslation('common');
-    const { cx, styles } = useStyles({ disabled, editing, placement, primary, variant });
     const fontSize = useUserStore(userGeneralSettingsSelectors.fontSize);
     const { mobile } = useResponsive();
     const text = useMemo(
@@ -80,10 +64,7 @@ const MessageContent = memo<MessageContentProps>(
     const messageContent = renderMessage ? renderMessage(content) : content;
 
     return (
-      <Flexbox
-        className={cx(styles.message, editing && styles.editingContainer)}
-        onDoubleClick={onDoubleClick}
-      >
+      <Flexbox className={styles.message} onDoubleClick={onDoubleClick}>
         {messageContent}
         {messageExtra && !editing ? (
           <div className={styles.messageExtra}>{messageExtra}</div>
