@@ -14,6 +14,7 @@ export interface SendButtonProps {
   disabled?: boolean;
   generating: boolean;
   onStop: (params: { editor: IEditor }) => void;
+  queueAvailable?: boolean;
   shape?: 'round' | 'default';
 }
 

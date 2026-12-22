@@ -1,4 +1,9 @@
-import { ConversationGenerationEnqueueSchema } from '@lobechat/types';
+import {
+  ChangeQueuedMessageSchema,
+  ConversationGenerationEnqueueSchema,
+  MessageQueueScopeSchema,
+  QueueMessageSchema,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -15,6 +20,7 @@ import {
 import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { isDurableConversationGenerationEnabled } from '@/server/services/conversationGeneration/featureFlag';
+import { ConversationQueueService } from '@/server/services/conversationGeneration/queue';
 import { ConversationGenerationService } from '@/server/services/conversationGeneration/service';
 
 const conversationGenerationProcedure = authedProcedure.use(serverDatabase).use(async (opts) => {
@@ -22,6 +28,7 @@ const conversationGenerationProcedure = authedProcedure.use(serverDatabase).use(
   return opts.next({
     ctx: {
       conversationGenerationService: new ConversationGenerationService(ctx.serverDB, ctx.userId),
+      queue: new ConversationQueueService(ctx.serverDB, ctx.userId),
     },
   });
 });
@@ -41,6 +48,13 @@ export const conversationGenerationRouter = router({
     .mutation(async ({ ctx, input }) => {
       await assertEnabled(ctx.userId);
       return ctx.conversationGenerationService.cancel(input.operationId);
+    }),
+
+  changeQueuedMessage: conversationGenerationProcedure
+    .input(ChangeQueuedMessageSchema)
+    .mutation(async ({ ctx, input }) => {
+      await assertEnabled(ctx.userId);
+      await ctx.queue.change(input);
     }),
 
   enqueue: conversationGenerationProcedure
@@ -84,6 +98,20 @@ export const conversationGenerationRouter = router({
         input?.cursor ?? 0,
         input?.liveTail === undefined ? undefined : { liveTail: input.liveTail },
       );
+    }),
+
+  listQueuedMessages: conversationGenerationProcedure
+    .input(MessageQueueScopeSchema)
+    .query(async ({ ctx, input }) => {
+      await assertEnabled(ctx.userId);
+      return ctx.queue.list(input);
+    }),
+
+  queueMessage: conversationGenerationProcedure
+    .input(QueueMessageSchema)
+    .mutation(async ({ ctx, input }) => {
+      await assertEnabled(ctx.userId);
+      await ctx.queue.add(input);
     }),
 
   /**

@@ -93,6 +93,8 @@ export type GenerationDebugEvent =
   | 'execute_transcript_loaded'
   | 'job_malformed'
   | 'job_received'
+  | 'message_queued'
+  | 'queue_dispatch_failed'
   | 'role_approval'
   | 'role_context'
   | 'sandbox_cleanup_failed'

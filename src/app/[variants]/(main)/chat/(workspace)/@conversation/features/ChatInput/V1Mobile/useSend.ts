@@ -6,15 +6,20 @@ import {
   MAIN_PASTED_TEXT_SCOPE,
   clearPendingPastedTexts,
   joinInputWithPendingPastedTexts,
+  selectPastedTextCount,
+  usePastedTextStore,
 } from '@/features/ChatInput/pastedText';
 import { useGeminiChineseWarning } from '@/hooks/useGeminiChineseWarning';
 import { getAgentStoreState } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
 import { chatSelectors, topicSelectors } from '@/store/chat/selectors';
+import { currentQueueTarget, isSubmittingQueuedMessage } from '@/store/chat/utils/messageQueue';
 import { fileChatSelectors, useFileStore } from '@/store/file';
 import { getSkillSelectionKey, getSkillStoreState, skillSelectors } from '@/store/skill';
 import { getUserStoreState } from '@/store/user';
+
+import { queueComposerMessage } from '../queueComposerMessage';
 
 export type UseSendMessageParams = Pick<
   SendMessageParams,
@@ -35,12 +40,26 @@ export const useSendMessage = () => {
   const isUploadingFiles = useFileStore(fileChatSelectors.isUploadingFiles);
   const isSendButtonDisabledByMessage = useChatStore(chatSelectors.isSendButtonDisabledByMessage);
 
-  const canSend = !isUploadingFiles && !isSendButtonDisabledByMessage;
+  const queueAvailable = useChatStore((s) => Boolean(currentQueueTarget(s)));
+  const submitting = useChatStore(isSubmittingQueuedMessage);
+  const hasText = useChatStore((s) => !!s.inputMessage.trim());
+  const hasFiles = useFileStore((s) => fileChatSelectors.chatUploadFileList(s).length > 0);
+  const pastedCount = usePastedTextStore(selectPastedTextCount(MAIN_PASTED_TEXT_SCOPE));
+  const canSend =
+    !isUploadingFiles &&
+    !submitting &&
+    (queueAvailable ? hasText || hasFiles || pastedCount > 0 : !isSendButtonDisabledByMessage);
 
   const send = useCallback(
     async (params: UseSendMessageParams = {}) => {
       const store = useChatStore.getState();
-      if (chatSelectors.isAIGenerating(store)) return;
+      const target = currentQueueTarget(store);
+      if (
+        isSubmittingQueuedMessage(store) ||
+        (chatSelectors.isCurrentChatTurnBusy(store) &&
+          (!target || params.onlyAddUserMessage || params.isWelcomeQuestion))
+      )
+        return;
 
       // if uploading file or send button is disabled by message, then we should not send the message
       const isUploadingFiles = fileChatSelectors.isUploadingFiles(useFileStore.getState());
@@ -48,7 +67,7 @@ export const useSendMessage = () => {
         useChatStore.getState(),
       );
 
-      const canSend = !isUploadingFiles && !isSendButtonDisabledByMessage;
+      const canSend = !isUploadingFiles && (target || !isSendButtonDisabledByMessage);
       if (!canSend) return;
 
       const inputMessage = joinInputWithPendingPastedTexts(
@@ -87,7 +106,17 @@ export const useSendMessage = () => {
 
       if (!shouldContinue) return;
 
-      if (store.activeSessionType === 'group') {
+      if (target) {
+        const accepted = await queueComposerMessage({
+          activatedSkillIds,
+          files: fileList,
+          message: inputMessage,
+          operationId: target.operationId,
+        });
+        if (!accepted) return;
+      } else if (chatSelectors.isCurrentChatTurnBusy(useChatStore.getState())) {
+        return;
+      } else if (store.activeSessionType === 'group') {
         if (!store.activeId) return;
 
         sendGroupMessage({
@@ -111,6 +140,7 @@ export const useSendMessage = () => {
       updateInputMessage('');
       clearChatUploadFileList();
       clearPendingPastedTexts(MAIN_PASTED_TEXT_SCOPE);
+      if (target) return;
 
       // 获取分析数据
       const userStore = getUserStoreState();
@@ -152,5 +182,5 @@ export const useSendMessage = () => {
     ],
   );
 
-  return useMemo(() => ({ canSend, send }), [canSend, send]);
+  return useMemo(() => ({ canSend, queueAvailable, send }), [canSend, queueAvailable, send]);
 };

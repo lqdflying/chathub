@@ -68,7 +68,7 @@ describe('tryEnqueueConversationGeneration', () => {
     expect(listActive).not.toHaveBeenCalled();
   });
 
-  it('falls back when the provider has no server-reachable credentials', async () => {
+  it('identifies a browser-only reply when there is no server job to queue behind', async () => {
     vi.spyOn(conversationGenerationService, 'enqueue').mockRejectedValue(
       new Error(
         'This model is configured to run in the browser and no server-reachable API credentials were found. Durable background generation requires a provider API key on the server.',
@@ -80,7 +80,7 @@ describe('tryEnqueueConversationGeneration', () => {
         config: { model: 'gpt-5-mini', fetchOnClient: true, provider: 'openai' },
         kind: 'chat',
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ deferred: true, reason: 'fetch_on_client' });
   });
 });
 

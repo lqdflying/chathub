@@ -27,8 +27,10 @@ const mocks = vi.hoisted(() => {
     >,
     portalThreadId: undefined as string | undefined,
     preSendCompactionOperations: {} as Record<string, unknown>,
+    queueMessage: vi.fn(),
     sendGroupMessage: vi.fn(),
     sendMessage: vi.fn(),
+    serverGenerationOperations: {} as Record<string, unknown>,
     stopGenerateMessage: vi.fn(),
     updateInputMessage: vi.fn(),
   };
@@ -160,6 +162,7 @@ describe('workspace skill-aware send hooks', () => {
     mocks.chatState.portalThreadId = undefined;
     mocks.chatState.mainSendMessageOperations = {};
     mocks.chatState.preSendCompactionOperations = {};
+    mocks.chatState.serverGenerationOperations = {};
     mocks.replyBusy = false;
     mocks.fileState.files = [];
     mocks.skillState.installedSkills = [{ identifier: 'reviewer' }];
@@ -248,7 +251,7 @@ describe('workspace skill-aware send hooks', () => {
     expect(mocks.chatState.cancelSendMessageInServer).not.toHaveBeenCalled();
   });
 
-  it('does not send another message while the reply is still in flight', async () => {
+  it('keeps the draft when a busy producer has no server job to queue behind', async () => {
     mocks.replyBusy = true;
     mocks.chatState.inputMessage = 'follow up';
     const { result } = renderHook(() => useSend());
@@ -256,6 +259,54 @@ describe('workspace skill-aware send hooks', () => {
     await act(() => result.current.send());
 
     expect(mocks.chatState.sendMessage).not.toHaveBeenCalled();
+    expect(mocks.chatState.queueMessage).not.toHaveBeenCalled();
+    expect(mocks.editor.clearContent).not.toHaveBeenCalled();
+  });
+
+  it('queues a follow-up with its files, pasted text and skills while preserving Stop', async () => {
+    mocks.replyBusy = true;
+    mocks.chatState.serverGenerationOperations[messageMapKey('session-1')] = {
+      chat: { kind: 'chat', lane: 'lane', operationId: 'cgo-1' },
+    };
+    mocks.fileState.files = [{ id: 'file' }];
+    mocks.chatState.queueMessage.mockResolvedValueOnce(true);
+    usePastedTextStore.getState().addPastedText(MAIN_PASTED_TEXT_SCOPE, 'dump');
+    const { result } = renderHook(() => useSend());
+    expect(result.current).toMatchObject({
+      disabled: false,
+      generating: true,
+      queueAvailable: true,
+    });
+    await act(() => result.current.send());
+    expect(mocks.chatState.queueMessage).toHaveBeenCalledWith({
+      activatedSkillIds: ['reviewer'],
+      files: [{ id: 'file' }],
+      message: '/reviewer\n\ndump',
+      operationId: 'cgo-1',
+    });
+    expect(mocks.chatState.sendMessage).not.toHaveBeenCalled();
+    expect(mocks.chatState.stopGenerateMessage).not.toHaveBeenCalled();
+    expect(mocks.editor.clearContent).toHaveBeenCalledTimes(1);
+    expect(selectPastedTextItems(MAIN_PASTED_TEXT_SCOPE)(usePastedTextStore.getState())).toEqual(
+      [],
+    );
+  });
+
+  it('does not clear the editor after an error or when the user has typed a newer draft', async () => {
+    mocks.replyBusy = true;
+    mocks.chatState.serverGenerationOperations[messageMapKey('session-1')] = {
+      chat: { kind: 'continue', lane: 'lane', operationId: 'cgo-2' },
+    };
+    mocks.chatState.queueMessage.mockResolvedValueOnce(false).mockImplementationOnce(async () => {
+      mocks.chatState.inputMessage = 'new text';
+      return true;
+    });
+    const { result } = renderHook(() => useSend());
+    await act(() => result.current.send());
+    await act(() => result.current.send());
+    expect(mocks.chatState.queueMessage).toHaveBeenCalledTimes(2);
+    expect(mocks.editor.clearContent).not.toHaveBeenCalled();
+    expect(mocks.fileState.clearChatUploadFileList).not.toHaveBeenCalled();
   });
 
   it('cancels the create RPC when that is the only in-flight work', () => {

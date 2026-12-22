@@ -5,6 +5,7 @@ import { ChatStore } from '@/store/chat/store';
 import { AIGenerateAction, generateAIChat } from './generateAIChat';
 import { AIGenerateV2Action, generateAIChatV2 } from './generateAIChatV2';
 import { ChatMemoryAction, chatMemory } from './memory';
+import { MessageQueueAction, messageQueue } from './messageQueue';
 import { ChatRAGAction, chatRag } from './rag';
 import {
   ConversationGenerationAction,
@@ -16,7 +17,8 @@ export interface ChatAIChatAction
     ChatMemoryAction,
     AIGenerateAction,
     AIGenerateV2Action,
-    ConversationGenerationAction {
+    ConversationGenerationAction,
+    MessageQueueAction {
   /**/
 }
 
@@ -31,4 +33,5 @@ export const chatAiChat: StateCreator<
   ...chatMemory(...params),
   ...generateAIChatV2(...params),
   ...conversationGeneration(...params),
+  ...messageQueue(...params),
 });

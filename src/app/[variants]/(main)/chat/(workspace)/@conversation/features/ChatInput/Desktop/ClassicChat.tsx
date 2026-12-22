@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Flexbox } from 'react-layout-kit';
 
 import { type ActionKeys, ChatInputProvider, DesktopChatInput } from '@/features/ChatInput';
+import MessageQueue from '@/features/ChatInput/MessageQueue';
 import MemoryContextOrchestrator from '@/features/Conversation/components/ContextMemory/MemoryContextOrchestrator';
 import WideScreenContainer from '@/features/Conversation/components/WideScreenContainer';
 import { useChatStore } from '@/store/chat';
@@ -32,7 +33,7 @@ const rightActions: ActionKeys[] = ['saveTopic'];
 
 const ClassicChatInput = memo(() => {
   const { t } = useTranslation('chat');
-  const { send, generating, disabled, stop } = useSend();
+  const { send, generating, disabled, queueAvailable, stop } = useSend();
 
   const [mainInputSendErrorMsg, clearSendMessageError] = useChatStore((s) => [
     aiChatSelectors.isCurrentSendMessageError(s),
@@ -55,7 +56,7 @@ const ClassicChatInput = memo(() => {
         send();
       }}
       rightActions={rightActions}
-      sendButtonProps={{ disabled, generating, onStop: stop }}
+      sendButtonProps={{ disabled, generating, onStop: stop, queueAvailable }}
       sendMenu={{
         items: sendMenuItems,
       }}
@@ -72,7 +73,7 @@ const ClassicChatInput = memo(() => {
             />
           </Flexbox>
         )}
-        <DesktopChatInput />
+        <DesktopChatInput extra={<MessageQueue />} />
       </WideScreenContainer>
       <Suspense>
         <MessageFromUrl />

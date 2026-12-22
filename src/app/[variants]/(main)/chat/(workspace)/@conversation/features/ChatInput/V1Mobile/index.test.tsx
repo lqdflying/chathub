@@ -38,6 +38,7 @@ vi.mock('@/features/ChatInput/pastedText', () => ({
   useClearPastedTextsOnChatChange: () => {},
 }));
 vi.mock('@/features/ChatInput/pastedText/PastedTextList', () => ({ default: () => null }));
+vi.mock('@/features/ChatInput/MessageQueue', () => ({ default: () => null }));
 
 vi.mock('@/store/chat', () => ({
   useChatStore: () => [false, '', vi.fn(), vi.fn()],

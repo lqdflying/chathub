@@ -3,7 +3,7 @@
 import { ChatInput, ChatInputActionBar } from '@lobehub/editor/react';
 import { Text } from '@lobehub/ui';
 import { createStyles } from 'antd-style';
-import { memo, useEffect } from 'react';
+import { type ReactNode, memo, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Center, Flexbox } from 'react-layout-kit';
 
@@ -73,7 +73,12 @@ const useStyles = createStyles(({ css, token }) => ({
   `,
 }));
 
-const DesktopChatInput = memo<{ showFootnote?: boolean }>(({ showFootnote }) => {
+interface DesktopChatInputProps {
+  extra?: ReactNode;
+  showFootnote?: boolean;
+}
+
+const DesktopChatInput = memo<DesktopChatInputProps>(({ extra, showFootnote }) => {
   const { t } = useTranslation('chat');
   const [chatInputHeight, updateSystemStatus] = useGlobalStore((s) => [
     systemStatusSelectors.chatInputHeight(s),
@@ -98,6 +103,7 @@ const DesktopChatInput = memo<{ showFootnote?: boolean }>(({ showFootnote }) => 
 
   const extraNode = (
     <>
+      {extra}
       {leftActions.flat().includes('fileUpload') && <FilePreview />}
       <PastedTextList />
     </>

@@ -121,6 +121,14 @@ vi.mock('@/libs/logger/generationDebug', () => ({
 vi.mock('@/libs/logger/compactionDebug', () => ({
   logCompactionDebugSafe: compactionDebugMocks.logCompactionDebugSafe,
 }));
+vi.mock('./queue', () => ({
+  ConversationQueueService: class {
+    constructor(private db: unknown) {}
+    finishReply = (_operation: unknown, finish: (db: unknown) => Promise<boolean>) =>
+      finish(this.db);
+  },
+}));
+
 vi.mock('./service', () => ({
   ConversationGenerationService: class {
     enqueue = serviceMocks.enqueue;

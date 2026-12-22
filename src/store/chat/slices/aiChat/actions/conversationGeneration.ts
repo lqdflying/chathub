@@ -1,4 +1,4 @@
-import { LOADING_FLAT, MESSAGE_CANCEL_FLAT } from '@lobechat/const';
+import { INBOX_SESSION_ID, LOADING_FLAT, MESSAGE_CANCEL_FLAT } from '@lobechat/const';
 import {
   ConversationGenerationChatFamilyKinds,
   type ConversationGenerationDeferReason,
@@ -16,6 +16,7 @@ import {
   logDeferredGenerationLane,
   logGenerationDebugClientSafe,
 } from '@/libs/logger/generationDebugClient';
+import { mutateAccountSWR } from '@/libs/swr';
 import { conversationGenerationService } from '@/services/conversationGeneration';
 import { captureAccountMutationSnapshot, isAccountMutationCurrent } from '@/store/accountMutation';
 import type { ChatStore } from '@/store/chat/store';
@@ -42,6 +43,7 @@ import {
   isDeferredLaneProducerAlive,
 } from '@/store/chat/utils/deferredBrowserGeneration';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { messageQueueKey } from '@/store/chat/utils/messageQueue';
 import { useUserStore } from '@/store/user';
 import { isPendingServerToolMessage } from '@/tools/serverToolStatus';
 import { setNamespace } from '@/utils/storeDebug';
@@ -296,6 +298,12 @@ const matchesOperationScope = (
   return true;
 };
 
+// Inbox is SQL NULL. A queue handoff can arrive while a different assistant is visible.
+const operationSession = (operation: ConversationGenerationOperation, activeId: string) =>
+  operation.sessionId === null
+    ? operation.groupId || INBOX_SESSION_ID
+    : operation.sessionId || activeId;
+
 const matchesActiveServerOperationScope = (
   operation: ConversationGenerationOperation,
   options: ConversationGenerationScope | undefined,
@@ -309,7 +317,7 @@ const matchesActiveServerOperationScope = (
     kind: operation.kind,
     lane: operation.lane,
     operationId: operation.id,
-    sessionId: operation.sessionId || state.activeId,
+    sessionId: operationSession(operation, state.activeId),
     threadId: operation.threadId ?? undefined,
     topicId: operation.topicId ?? undefined,
     userScope: '',
@@ -338,6 +346,54 @@ export const conversationGeneration: StateCreator<
 > = (set, get, store) => ({
   applyConversationGenerationEvent: (event): ConversationGenerationApplyResult => {
     const state = get();
+    // Queue changes do not consume a stream revision. The new job can start
+    // without an attached browser, including while a different topic is open.
+    if (event.type === 'queue') {
+      const account = captureAccountMutationSnapshot(useUserStore.getState());
+      const { assistantMessageId, lane, laneGeneration, sessionId, started } = event.payload;
+      const topicId = typeof event.payload.topicId === 'string' ? event.payload.topicId : undefined;
+      const threadId =
+        typeof event.payload.threadId === 'string' ? event.payload.threadId : undefined;
+      if (
+        !account ||
+        typeof sessionId !== 'string' ||
+        (account.scope.startsWith('user:') && account.scope !== `user:${event.userId}`)
+      ) {
+        return DROPPED_FOREIGN_RESULT;
+      }
+      void mutateAccountSWR(messageQueueKey(account.scope, { sessionId, threadId, topicId })).catch(
+        console.error,
+      );
+      if (
+        !started ||
+        typeof assistantMessageId !== 'string' ||
+        typeof lane !== 'string' ||
+        typeof laneGeneration !== 'number'
+      )
+        return APPLIED_OWNED_RESULT;
+      const ref = { lane, laneGeneration, operationId: event.operationId };
+      if (
+        isConversationLaneDurableGenerationStopped(state, sessionId, topicId, threadId, ref) ||
+        isConversationTopicDurableGenerationStopped(state, sessionId, topicId, ref) ||
+        !topicExistsInMaps(state.topicMaps, sessionId, topicId)
+      )
+        return DROPPED_OWNED_TERMINAL_RESULT;
+      const operation: ServerGenerationOperation = {
+        ...ref,
+        assistantMessageId,
+        clearGeneration: resolveConversationClearGeneration(state, sessionId, topicId, threadId),
+        generation: state.conversationNavigationGeneration,
+        kind: 'chat',
+        revision: 0,
+        sessionId,
+        threadId,
+        topicId,
+        userScope: account.scope,
+      };
+      get().attachConversationGeneration(operation);
+      void refreshAttachedConversation(get, operation).catch(console.error);
+      return APPLIED_OWNED_RESULT;
+    }
     let attached = findAttachedOperation(state.serverGenerationOperations, event.operationId);
     if (!attached) {
       if (hasDurableInFlightEnqueue(state)) {
@@ -540,6 +596,14 @@ export const conversationGeneration: StateCreator<
     };
     const key = conversationKeyFor(attached.sessionId, attached.topicId);
     const operations = state.serverGenerationOperations[key] || {};
+    const { laneGeneration } = attached;
+    if (
+      laneGeneration !== undefined &&
+      Object.values(operations).some(
+        (item) => item.lane === attached.lane && (item.laneGeneration ?? 0) > laneGeneration,
+      )
+    )
+      return;
     const current = operations[attached.operationId];
     // A snapshot can advance the tool loop while listActive is in flight.
     // Keep that progress while rebasing the attachment to the current navigation.
@@ -654,7 +718,7 @@ export const conversationGeneration: StateCreator<
           (current) => {
             let conversationLaneStopMarkers = current.conversationLaneStopMarkers;
             for (const operation of scoped) {
-              const sessionId = operation.sessionId || state.activeId;
+              const sessionId = operationSession(operation, state.activeId);
               const stoppedOperations = [
                 {
                   idempotencyKey: operation.idempotencyKey,
@@ -1025,11 +1089,21 @@ export const conversationGeneration: StateCreator<
     const accountSnapshot = captureAccountMutationSnapshot(useUserStore.getState());
     const currentScope = accountSnapshot?.scope;
     const visibleThreadId = visibleConversationThreadId(get());
+    if (currentScope && activeId && (!input || input.reason === 'visibility')) {
+      // A reset skips older queue notifications when the stream resumes at the live tail.
+      void mutateAccountSWR(
+        messageQueueKey(currentScope, {
+          sessionId: activeId,
+          threadId: get().activeThreadId,
+          topicId: activeTopicId,
+        }),
+      ).catch(console.error);
+    }
     const activeOperationIds = new Set<string>();
     let attachedCount = 0;
     let fencedCancelCount = 0;
     for (const operation of operations) {
-      const operationSessionId = operation.sessionId || activeId;
+      const operationSessionId = operationSession(operation, activeId);
       if (
         isDurableIdempotencyKeyStopped(get(), operation.idempotencyKey) ||
         isConversationLaneDurableGenerationStopped(

@@ -1,5 +1,5 @@
 import { LOADING_FLAT } from '@lobechat/const';
-import type { LobeChatDatabase } from '@lobechat/database';
+import type { LobeChatDatabase, Transaction } from '@lobechat/database';
 import { AgentRuntimeErrorType } from '@lobechat/model-runtime';
 import {
   SupervisorToolName,
@@ -134,6 +134,7 @@ import {
 } from './inboxSession';
 import { buildConversationChatPayload } from './payload';
 import { classifyProviderErrorParam, readProviderErrorParam } from './providerErrorParam';
+import { ConversationQueueService } from './queue';
 import {
   type ConversationRuntimeChatOptionsInput,
   createConversationRuntimeChatOptions,
@@ -733,7 +734,7 @@ const finalize = async (
   operation: ConversationGenerationOperation,
   status: 'succeeded' | 'cancelled' | 'failed' | 'interrupted',
   error?: ConversationGenerationError,
-  db?: LobeChatDatabase,
+  db?: LobeChatDatabase | Transaction,
   annotateMessageId?: string | null,
   extraMessageIds?: Array<string | null | undefined>,
   extras?: { stopReason?: ConversationGenerationChatStopReason },
@@ -2076,10 +2077,17 @@ const executeChat = async (
       );
     }
 
-    if (!options?.skipFinalize)
-      await finalize(model, operation, 'succeeded', undefined, db, undefined, undefined, {
-        stopReason: chatStopReason,
-      });
+    if (!options?.skipFinalize) {
+      const finish = (database: LobeChatDatabase | Transaction) =>
+        finalize(model, operation, 'succeeded', undefined, database, undefined, undefined, {
+          stopReason: chatStopReason,
+        });
+      if (operation.groupId || waitingForUser) {
+        await finish(db);
+      } else {
+        await new ConversationQueueService(db, operation.userId).finishReply(operation, finish);
+      }
+    }
     return {
       assistantMessageId: assistantId,
       status: 'succeeded',

@@ -59,6 +59,7 @@ export const ConversationGenerationPhases = [
 export type ConversationGenerationPhase = (typeof ConversationGenerationPhases)[number];
 
 export const ConversationGenerationEventTypes = [
+  'queue',
   'status',
   'snapshot',
   'delta',
@@ -304,6 +305,57 @@ export const optionalConversationScopeIdSchema = z
   .string()
   .nullish()
   .transform(toOptionalConversationScopeId);
+
+export const MessageQueueScopeSchema = z.object({
+  sessionId: z.string().min(1),
+  threadId: optionalConversationScopeIdSchema,
+  topicId: optionalConversationScopeIdSchema,
+});
+
+export const QueueMessageSchema = MessageQueueScopeSchema.extend({
+  config: ConversationGenerationConfigSchema.pick({
+    activatedSkillIds: true,
+    agentParams: true,
+    chatConfig: true,
+    debugSpanId: true,
+    enableMemoryTool: true,
+    fetchOnClient: true,
+    imageGeneration: true,
+    locale: true,
+    model: true,
+    plugins: true,
+    provider: true,
+    ragQuery: true,
+    systemRole: true,
+  }),
+  content: z.string(),
+  fileIds: z.array(z.string().min(1)),
+  id: z.string().min(8).max(128),
+  operationId: z.string().min(1),
+});
+
+export const ChangeQueuedMessageSchema = MessageQueueScopeSchema.extend({
+  change: z.discriminatedUnion('type', [
+    z.object({ type: z.literal('edit') }),
+    z.object({ content: z.string(), type: z.literal('save') }),
+    z.object({ type: z.literal('delete') }),
+    z.object({ operationId: z.string().nullable(), type: z.literal('sendNow') }),
+  ]),
+  id: z.string().min(8).max(128),
+  revision: z.number().int().nonnegative(),
+});
+
+export type MessageQueueScope = z.input<typeof MessageQueueScopeSchema>;
+export type QueueMessageInput = z.input<typeof QueueMessageSchema>;
+export type ChangeQueuedMessageInput = z.input<typeof ChangeQueuedMessageSchema>;
+
+export interface QueuedMessage {
+  content: string;
+  editing: boolean;
+  fileIds: string[];
+  id: string;
+  revision: number;
+}
 
 export const ConversationGenerationEnqueueSchema = z.object({
   agentId: z.string().optional(),

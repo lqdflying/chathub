@@ -15,6 +15,9 @@ vi.mock('@/server/services/conversationGeneration/featureFlag', () => ({
 vi.mock('@/server/services/conversationGeneration/service', () => ({
   ConversationGenerationService: class {},
 }));
+vi.mock('@/server/services/conversationGeneration/queue', () => ({
+  ConversationQueueService: class {},
+}));
 
 describe('conversationGenerationRouter.reportCompactionDebug', () => {
   let consoleLogSpy: ReturnType<typeof vi.spyOn>;

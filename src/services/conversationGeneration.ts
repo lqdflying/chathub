@@ -1,9 +1,12 @@
 import type {
+  ChangeQueuedMessageInput,
   ConversationGenerationDeferred,
   ConversationGenerationEnqueueInput,
   ConversationGenerationEvent,
   ConversationGenerationOperation,
   ConversationGenerationStreamEvent,
+  MessageQueueScope,
+  QueueMessageInput,
 } from '@lobechat/types';
 import { isActiveConversationGenerationStatus, isConversationGenerationDeferred as isDeferredResult } from '@lobechat/types';
 import { TRPCClientError } from '@trpc/client';
@@ -33,6 +36,21 @@ const parseSseBlocks = (chunk: string) => {
 };
 
 class ConversationGenerationClient {
+  queueMessage = (input: QueueMessageInput) =>
+    lambdaClient.conversationGeneration.queueMessage.mutate(input, {
+      context: { showNotification: false },
+    });
+
+  changeQueuedMessage = (input: ChangeQueuedMessageInput) =>
+    lambdaClient.conversationGeneration.changeQueuedMessage.mutate(input, {
+      context: { showNotification: false },
+    });
+
+  listQueuedMessages = (scope: MessageQueueScope) =>
+    lambdaClient.conversationGeneration.listQueuedMessages.query(scope, {
+      context: { showNotification: false },
+    });
+
   enqueue = async (input: ConversationGenerationEnqueueInput) => {
     return lambdaClient.conversationGeneration.enqueue.mutate(input, {
       context: { showNotification: false },

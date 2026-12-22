@@ -84,6 +84,7 @@ export interface ChatAIChatState {
    * stopGenerateMessage can abort it for the current conversation only.
    */
   preSendCompactionOperations: Record<string, PreSendCompactionOperation>;
+  queueSubmissions: Record<string, string>;
   /**
    * is the AI message is reasoning
    */
@@ -116,6 +117,7 @@ export const initialAiChatState: ChatAIChatState = {
   pluginApiAbortControllers: {},
   pluginApiLoadingIds: [],
   preSendCompactionOperations: {},
+  queueSubmissions: {},
   reasoningLoadingIds: [],
   searchWorkflowLoadingIds: [],
   threadInputEditor: null,

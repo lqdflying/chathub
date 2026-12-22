@@ -8,10 +8,20 @@ import type {
   ConversationGenerationStatus,
 } from '@lobechat/types';
 import { sql } from 'drizzle-orm';
-import { bigint, index, integer, jsonb, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
 
 import { idGenerator } from '../utils/idGenerator';
 import { timestamps, timestamptz, varchar255 } from './_helpers';
+import { messages } from './message';
 import { users } from './user';
 
 export const conversationGenerationOperations = pgTable(
@@ -78,6 +88,32 @@ export const conversationGenerationOperations = pgTable(
       .where(
         sql`${t.placeholdersCleanedAt} is null and ${t.finishedAt} is not null and ${t.status} in ('cancelled', 'failed', 'interrupted', 'succeeded')`,
       ),
+  ],
+);
+
+// A draft must never enter a running model or tool's transcript. Its anchor
+// owns the draft's lifetime, including a rewind or a clear of the default topic.
+export const conversationQueuedMessages = pgTable(
+  'conversation_queued_messages',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    lane: text('lane').notNull(),
+    anchorMessageId: text('anchor_message_id')
+      .references(() => messages.id, { onDelete: 'cascade' })
+      .notNull(),
+    position: bigint('position', { mode: 'number' }).generatedAlwaysAsIdentity().notNull(),
+    content: text('content').notNull(),
+    fileIds: jsonb('file_ids').$type<string[]>().notNull(),
+    config: jsonb('config').$type<ConversationGenerationConfigSnapshot>().notNull(),
+    editing: boolean('editing').default(false).notNull(),
+    revision: integer('revision').default(0).notNull(),
+  },
+  (t) => [
+    index('conversation_queue_lane_idx').on(t.userId, t.lane, t.position),
+    index('conversation_queue_anchor_idx').on(t.anchorMessageId),
   ],
 );
 

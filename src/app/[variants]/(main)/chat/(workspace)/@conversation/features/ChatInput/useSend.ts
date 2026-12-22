@@ -14,12 +14,15 @@ import { agentSelectors } from '@/store/agent/selectors';
 import { getChatStoreState, useChatStore } from '@/store/chat';
 import { aiChatSelectors, chatSelectors, topicSelectors } from '@/store/chat/selectors';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { currentQueueTarget, isSubmittingQueuedMessage } from '@/store/chat/utils/messageQueue';
 import { fileChatSelectors, useFileStore } from '@/store/file';
 import { mentionSelectors, useMentionStore } from '@/store/mention';
 import { useSessionStore } from '@/store/session';
 import { sessionMetaSelectors } from '@/store/session/selectors';
 import { getSkillSelectionKey, getSkillStoreState, skillSelectors } from '@/store/skill';
 import { getUserStoreState } from '@/store/user';
+
+import { queueComposerMessage } from './queueComposerMessage';
 
 export interface UseSendMessageParams {
   isWelcomeQuestion?: boolean;
@@ -41,8 +44,10 @@ export const useSend = () => {
     turnBusy,
     isSendButtonDisabledByMessage,
     isSendingMessage,
+    queueAvailable,
+    submitting,
   ] = useChatStore((s) => [
-    !s.inputMessage,
+    !s.inputMessage.trim(),
     s.sendMessage,
     s.addAIMessage,
     s.stopGenerateMessage,
@@ -50,6 +55,8 @@ export const useSend = () => {
     chatSelectors.isCurrentChatTurnBusy(s),
     chatSelectors.isSendButtonDisabledByMessage(s),
     aiChatSelectors.isCurrentSendMessageLoading(s),
+    Boolean(currentQueueTarget(s)),
+    isSubmittingQueuedMessage(s),
   ]);
   const { analytics } = useAnalytics();
   const checkGeminiChineseWarning = useGeminiChineseWarning();
@@ -65,7 +72,10 @@ export const useSend = () => {
   const isInputEmpty = isContentEmpty && reactiveFileList.length === 0 && pastedCount === 0;
 
   const canNotSend =
-    isInputEmpty || isUploadingFiles || isSendButtonDisabledByMessage || isSendingMessage;
+    isInputEmpty ||
+    isUploadingFiles ||
+    submitting ||
+    (!queueAvailable && (isSendButtonDisabledByMessage || isSendingMessage));
 
   const handleSend = async (params: UseSendMessageParams = {}) => {
     if (canNotSend) return;
@@ -78,7 +88,16 @@ export const useSend = () => {
       return;
     }
 
-    if (chatSelectors.isCurrentChatTurnBusy(store)) return;
+    const target = currentQueueTarget(store);
+    if (
+      isSubmittingQueuedMessage(store) ||
+      (chatSelectors.isCurrentChatTurnBusy(store) &&
+        (!target ||
+          params.onlyAddAIMessage ||
+          params.onlyAddUserMessage ||
+          params.isWelcomeQuestion))
+    )
+      return;
 
     const inputMessage = store.inputMessage;
     const selectionKey = getSkillSelectionKey({
@@ -115,7 +134,17 @@ export const useSend = () => {
 
     if (!shouldContinue) return;
 
-    if (params.onlyAddAIMessage) {
+    if (target) {
+      const accepted = await queueComposerMessage({
+        activatedSkillIds,
+        files: fileList,
+        message: messageToSend,
+        operationId: target.operationId,
+      });
+      if (!accepted) return;
+    } else if (chatSelectors.isCurrentChatTurnBusy(useChatStore.getState())) {
+      return;
+    } else if (params.onlyAddAIMessage) {
       addAIMessage();
     } else {
       sendMessage({ activatedSkillIds, files: fileList, message: messageToSend, ...params });
@@ -126,6 +155,7 @@ export const useSend = () => {
     mainInputEditor.setExpand(false);
     mainInputEditor.clearContent();
     mainInputEditor.focus();
+    if (target) return;
 
     // 获取分析数据
     const userStore = getUserStoreState();
@@ -191,10 +221,11 @@ export const useSend = () => {
     () => ({
       disabled: canNotSend,
       generating: turnBusy,
+      queueAvailable,
       send: handleSend,
       stop,
     }),
-    [canNotSend, turnBusy, stop, handleSend],
+    [canNotSend, turnBusy, queueAvailable, stop, handleSend],
   );
 };
 

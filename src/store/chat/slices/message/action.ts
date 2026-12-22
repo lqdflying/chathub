@@ -55,6 +55,7 @@ import {
   findDeferredBrowserGenerationLaneForConversation,
 } from '@/store/chat/utils/deferredBrowserGeneration';
 import { findMessageInMessagesMap, messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { MESSAGE_QUEUE_CACHE_KEY, messageQueueKey } from '@/store/chat/utils/messageQueue';
 import {
   isPendingUncreatedTopicId,
   shouldIgnoreEmptyFetchedMessages,
@@ -103,6 +104,7 @@ const SWR_USE_FETCH_MESSAGES = 'SWR_USE_FETCH_MESSAGES';
 const FINALIZE_MAX_ATTEMPTS = 3;
 const FINALIZE_RETRY_BACKOFF_MS = 400;
 const conversationCacheKeys = new Set([
+  MESSAGE_QUEUE_CACHE_KEY,
   SWR_USE_FETCH_MESSAGES,
   'SWR_USE_FETCH_TOPIC',
   'SWR_USE_FETCH_THREADS',
@@ -373,6 +375,13 @@ export const chatMessage: StateCreator<
     try {
       await messageService.removeMessages(ids);
       if (isCurrentRequest()) {
+        void mutateAccountSWR(
+          messageQueueKey(accountMutationSnapshot.scope, {
+            sessionId: requestedSessionId,
+            threadId: message.threadId,
+            topicId: requestedTopicId,
+          }),
+        ).catch(console.error);
         await get().internal_ensureReportedInputTokenFloorWatermark();
         await get().refreshMessages();
       }
@@ -474,6 +483,12 @@ export const chatMessage: StateCreator<
     } else {
       // For regular session, activeId is the sessionId
       await messageService.removeMessagesByAssistant(activeId, activeTopicId);
+      void mutateAccountSWR(
+        messageQueueKey(accountMutationSnapshot.scope, {
+          sessionId: activeId,
+          topicId: activeTopicId,
+        }),
+      ).catch(console.error);
     }
     if (!isUiContinuationCurrent()) return;
 
@@ -599,6 +614,7 @@ export const chatMessage: StateCreator<
         messagesInit: false,
         messagesMap: {},
         mainSendMessageOperations: {},
+        queueSubmissions: {},
         knowledgeBaseContextTokens: {},
         localFileLoading: {},
         pluginApiAbortControllers: {},

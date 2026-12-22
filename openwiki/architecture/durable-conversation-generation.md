@@ -47,6 +47,9 @@ Migrations `0054_add_conversation_generation.sql` through
   unique by operation and deterministic tool-call input hash
 - `conversation_generation_events` — append-only SSE payload (`bigserial` ids)
 
+Migration `0077_conversation_queued_messages.sql` and
+`ensureConversationQueuedMessages.cjs` create the [follow-up queue](#queued-follow-ups).
+
 Lanes are unique only while status is `pending` or `processing`. A
 `cancelling` predecessor therefore cannot block its replacement:
 
@@ -214,6 +217,35 @@ writing further snapshots.
 
 The active-lane unique index covers only `pending` and `processing`, so a
 `cancelling` operation no longer blocks the replacement enqueue.
+
+## Queued follow-ups
+
+The desktop and mobile workspace composers queue follow-ups behind an attached
+single-assistant chat, continuation or regeneration. `conversationGeneration.queueMessage`
+checks server tool support, credentials, the owned source operation and its message.
+`conversation_queued_messages` stores the text, file IDs and request settings outside
+the transcript. A foreign key to the source message removes the draft if history
+deletion removes that message. Each user, session, topic and thread has its own order.
+
+`ConversationQueueService` serializes edits, deletion, Send now and successful
+reply finalization with the conversation [write lock](https://www.postgresql.org/docs/16/explicit-locking.html#LOCKING-ROWS).
+The first eligible draft becomes a user message, assistant placeholder and Graphile
+job in the same transaction. A [savepoint](https://orm.drizzle.team/docs/transactions)
+keeps the answer and draft if automatic dispatch fails. The worker reads the
+completed transcript and latest saved summary. There is no browser pre-send
+compaction pass for a server-dispatched draft. Worker overflow recovery still applies.
+
+Editing holds a draft in place. Mutations check the draft revision. Send now
+also checks which operation the user saw before replacing it. A question,
+approval, failed turn or Stop leaves the queue waiting. The next completed
+answer resumes it. A late add or saved edit checks for an already finished answer
+under the same lock. The request key `chat-queue:<draft id>` supports recovery
+after an acknowledgement is lost.
+
+The `queue` stream event [refreshes the account-scoped list](https://swr.vercel.app/docs/mutation#revalidation)
+and attaches a started job, including in an inactive topic. Its revision is zero
+and it carries no draft text. With `CHATHUB_GENERATION_DEBUG=1`, match
+`message_queued` with `enqueue_persisted` or `queue_dispatch_failed` by `spanId`.
 
 ## Client sync
 

@@ -2,7 +2,9 @@ import { SendButton as Send } from '@lobehub/editor/react';
 import { Button } from '@lobehub/ui';
 import { createStyles } from 'antd-style';
 import isEqual from 'fast-deep-equal';
+import { ListPlus } from 'lucide-react';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import StopLoadingIcon from '@/components/StopLoading';
 
@@ -21,26 +23,43 @@ const useStyles = createStyles(({ css, prefixCls }) => ({
 
 const SendButton = memo(() => {
   const { styles } = useStyles();
+  const { t } = useTranslation('chat');
   const sendMenu = useChatInputStore((s) => s.sendMenu);
   const shape = useChatInputStore((s) => s.sendButtonProps?.shape);
-  const { generating, disabled } = useChatInputStore(selectors.sendButtonProps, isEqual);
+  const { generating, disabled, queueAvailable } = useChatInputStore(
+    selectors.sendButtonProps,
+    isEqual,
+  );
   const [send, handleStop] = useChatInputStore((s) => [s.handleSendButton, s.handleStop]);
 
   if (generating) {
     return (
-      <Button
-        aria-label={'Stop'}
-        className={styles.stop}
-        data-testid={'chat-send-stop'}
-        icon={<StopLoadingIcon size={24} />}
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          handleStop();
-        }}
-        shape={shape}
-        type={'primary'}
-      />
+      <>
+        {queueAvailable && (
+          <Button
+            disabled={disabled}
+            icon={<ListPlus size={16} />}
+            onClick={() => send()}
+            shape={shape}
+            title={t('input.queue.addHint')}
+          >
+            {t('input.queue.add')}
+          </Button>
+        )}
+        <Button
+          aria-label={t('input.stop')}
+          className={styles.stop}
+          data-testid={'chat-send-stop'}
+          icon={<StopLoadingIcon size={24} />}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            handleStop();
+          }}
+          shape={shape}
+          type={'primary'}
+        />
+      </>
     );
   }
 

@@ -8,6 +8,7 @@ const { ensureKnowledgePages } = require('./ensureKnowledgePages.cjs');
 const { ensureAsyncTaskMetadataColumn } = require('./ensureAsyncTaskMetadataColumn.cjs');
 const { ensureChatGroupMembershipOwnership } = require('./ensureChatGroupMembershipOwnership.cjs');
 const { ensureConversationVersionColumn } = require('./ensureConversationVersion.cjs');
+const { ensureConversationQueuedMessages } = require('./ensureConversationQueuedMessages.cjs');
 const { ensureMessageOrderColumn } = require('./ensureMessageOrder.cjs');
 const { ensureMcpOAuthTokensTable } = require('./ensureMcpOAuthTokens.cjs');
 const { ensurePicbedImagesTable } = require('./ensurePicbedImages.cjs');
@@ -62,6 +63,7 @@ const runMigrations = async () => {
   await ensureMessageOrderColumn(client);
   await ensureTopicLastActivityColumn(client);
   await ensureConversationGenerationOperations(client);
+  await ensureConversationQueuedMessages(client);
   await ensureOpenAICodexOAuthTokensTable(client);
   await ensureXaiOAuthTokensTable(client);
   await ensureTokenEstimationProfilesTable(client);

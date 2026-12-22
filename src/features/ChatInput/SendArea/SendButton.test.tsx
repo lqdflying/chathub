@@ -11,6 +11,11 @@ const buttonState = vi.hoisted(() => ({
   generating: false,
   handleSendButton: vi.fn(),
   handleStop: vi.fn(),
+  queueAvailable: false,
+}));
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
 }));
 
 vi.mock('@lobehub/editor/react', () => ({
@@ -57,6 +62,7 @@ vi.mock('../store', () => ({
         disabled: buttonState.disabled,
         generating: buttonState.generating,
         onStop: buttonState.handleStop,
+        queueAvailable: buttonState.queueAvailable,
       },
     }),
 }));
@@ -65,6 +71,7 @@ describe('SendButton', () => {
   beforeEach(() => {
     buttonState.disabled = false;
     buttonState.generating = false;
+    buttonState.queueAvailable = false;
     buttonState.handleSendButton.mockReset();
     buttonState.handleStop.mockReset();
   });
@@ -84,6 +91,18 @@ describe('SendButton', () => {
 
     expect(buttonState.handleStop).toHaveBeenCalledTimes(1);
     expect(buttonState.handleSendButton).not.toHaveBeenCalled();
+  });
+
+  it('exposes Queue alongside Stop and keeps the actions independent', () => {
+    buttonState.generating = true;
+    buttonState.queueAvailable = true;
+    render(<SendButton />);
+    fireEvent.click(screen.getByText('input.queue.add'));
+    expect(buttonState.handleSendButton).toHaveBeenCalledTimes(1);
+    expect(buttonState.handleStop).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('chat-send-stop'));
+    expect(buttonState.handleStop).toHaveBeenCalledTimes(1);
+    expect(buttonState.handleSendButton).toHaveBeenCalledTimes(1);
   });
 
   it('renders the editor send button when the turn is idle', () => {

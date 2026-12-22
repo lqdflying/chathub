@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MAIN_PASTED_TEXT_SCOPE } from '@/features/ChatInput/pastedText/scope';
 import { selectPastedTextItems, usePastedTextStore } from '@/features/ChatInput/pastedText/store';
+import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
 import { useSendMessage } from './useSend';
 
@@ -13,8 +14,10 @@ const mocks = vi.hoisted(() => {
     activeThreadId: undefined as string | undefined,
     activeTopicId: undefined as string | undefined,
     inputMessage: '/reviewer Review this',
+    queueMessage: vi.fn(),
     sendGroupMessage: vi.fn(),
     sendMessage: vi.fn(),
+    serverGenerationOperations: {} as Record<string, unknown>,
     updateInputMessage: vi.fn(),
   };
   const fileState = {
@@ -30,6 +33,7 @@ const mocks = vi.hoisted(() => {
     chatState,
     checkGeminiChineseWarning: vi.fn().mockResolvedValue(true),
     fileState,
+    replyBusy: false,
     skillState,
     track: vi.fn(),
   };
@@ -68,6 +72,7 @@ vi.mock('@/store/chat/selectors', () => ({
   chatSelectors: {
     activeBaseChats: () => [],
     isAIGenerating: () => false,
+    isCurrentChatTurnBusy: () => mocks.replyBusy,
     isSendButtonDisabledByMessage: () => false,
   },
   topicSelectors: { currentActiveTopic: () => undefined },
@@ -100,6 +105,8 @@ describe('V1 mobile skill-aware send hook', () => {
     mocks.chatState.activeId = 'session-1';
     mocks.chatState.activeSessionType = 'agent';
     mocks.chatState.inputMessage = '/reviewer Review this';
+    mocks.chatState.serverGenerationOperations = {};
+    mocks.replyBusy = false;
     mocks.fileState.files = [];
     mocks.skillState.installedSkills = [
       { identifier: 'reviewer' },
@@ -121,6 +128,25 @@ describe('V1 mobile skill-aware send hook', () => {
     });
     expect(mocks.chatState.updateInputMessage).toHaveBeenCalledWith('');
     expect(mocks.track).toHaveBeenCalledWith(expect.objectContaining({ name: 'send_message' }));
+  });
+
+  it('queues the mobile draft for the active reply without stopping or replacing it', async () => {
+    mocks.replyBusy = true;
+    mocks.chatState.serverGenerationOperations[messageMapKey('session-1')] = {
+      chat: { kind: 'regenerate', lane: 'lane', operationId: 'cgo-1' },
+    };
+    mocks.chatState.queueMessage.mockResolvedValueOnce(true);
+    const { result } = renderHook(() => useSendMessage());
+    expect(result.current).toMatchObject({ canSend: true, queueAvailable: true });
+    await act(() => result.current.send());
+    expect(mocks.chatState.queueMessage).toHaveBeenCalledWith({
+      activatedSkillIds: [],
+      files: [],
+      message: '/reviewer Review this',
+      operationId: 'cgo-1',
+    });
+    expect(mocks.chatState.sendMessage).not.toHaveBeenCalled();
+    expect(mocks.chatState.updateInputMessage).toHaveBeenCalledWith('');
   });
 
   it('sends command-only text as a normal message', async () => {
