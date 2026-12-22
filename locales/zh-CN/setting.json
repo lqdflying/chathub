@@ -729,7 +729,7 @@
     "instructions": "Markdown 指令",
     "lazyLoading": "每轮对话仅提供已启用技能的名称和描述，模型按需加载指令。",
     "linkError": "无法保存工具关联，请检查可用工具后重试。",
-    "linkHint": "启用任一所选工具时，自动启用 {{name}}。关联后，技能将从话题技能菜单中隐藏。取消全部关联可恢复手动选择。",
+    "linkHint": "启用任一关联工具时，自动启用 {{name}}。取消全部关联后，技能将重新出现在话题菜单中。",
     "linkTools": "关联工具",
     "linkedTools": "已关联 {{count}} 个工具",
     "localSource": "自定义来源",

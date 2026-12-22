@@ -729,7 +729,7 @@
     "instructions": "Markdown instructions",
     "lazyLoading": "Each turn shares the names and descriptions of enabled skills. The model loads instructions when relevant.",
     "linkError": "Could not save tool links. Check the available tools and try again.",
-    "linkHint": "Enable {{name}} when any selected tool is on. Linked skills are hidden from the topic menu. Clear all links to restore manual selection.",
+    "linkHint": "Enable {{name}} when any linked tool is on. Clear all links to show it in the topic menu.",
     "linkTools": "Link tools",
     "linkedTools": "Linked · {{count}} tools",
     "linkedTools_one": "Linked · {{count}} tool",
