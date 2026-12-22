@@ -1,15 +1,24 @@
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useSendMessage } from '@/app/[variants]/(main)/chat/(workspace)/@conversation/features/ChatInput/V1Mobile/useSend';
+import { useSend } from '@/app/[variants]/(main)/chat/(workspace)/@conversation/features/ChatInput/useSend';
+import { MAIN_PASTED_TEXT_SCOPE, usePastedTextStore } from '@/features/ChatInput/pastedText';
 import { conversationGenerationService } from '@/services/conversationGeneration';
 import { useChatStore } from '@/store/chat';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { currentQueueTarget } from '@/store/chat/utils/messageQueue';
+import { selectionKey, useNotebookSelections } from '@/store/knowledgeBase/selection';
 import { useUserStore } from '@/store/user';
 
 import { TEST_IDS } from './fixtures';
 import { TEST_ACCOUNT_SCOPE, resetTestEnvironment, setupMockSelectors } from './helpers';
 
 vi.mock('zustand/traditional', async (importOriginal) => await importOriginal());
+vi.mock('@lobehub/analytics/react', () => ({ useAnalytics: () => ({}) }));
+vi.mock('@/hooks/useGeminiChineseWarning', () => ({
+  useGeminiChineseWarning: () => async () => true,
+}));
 
 const sessionId = TEST_IDS.SESSION_ID;
 const topicId = TEST_IDS.TOPIC_ID;
@@ -92,7 +101,7 @@ describe('topic queue in the chat store', () => {
     expect(await useChatStore.getState().queueMessage(input)).toBe(false);
     useChatStore.setState({ activeTopicId: 'other', conversationNavigationGeneration: 1 });
     resolve();
-    expect(await pending).toBe(false);
+    expect(await pending).toBe(true);
     expect(request).toHaveBeenCalledTimes(1);
     expect(request).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -111,6 +120,87 @@ describe('topic queue in the chat store', () => {
     expect(useChatStore.getState().activeTopicId).toBe('other');
   });
 
+  it('captures the notebook selection while queueing on an untitled topic', async () => {
+    const knowledge = { automatic: false, notebooks: ['library'] };
+    useNotebookSelections.setState({
+      [selectionKey(TEST_ACCOUNT_SCOPE, sessionId)]: {
+        hasPages: true,
+        names: [],
+        scope: knowledge,
+      },
+    });
+    const request = vi
+      .spyOn(conversationGenerationService, 'queueMessage')
+      .mockResolvedValue(undefined);
+    useChatStore.setState({ activeTopicId: undefined, internal_shouldUseRAG: () => false });
+    useChatStore
+      .getState()
+      .attachConversationGeneration({ ...active, operationId: 'default', topicId: undefined });
+    try {
+      await useChatStore.getState().queueMessage({ message: 'question', operationId: 'default' });
+      expect(request.mock.calls[0][0].config).toMatchObject({ knowledge, ragQuery: undefined });
+    } finally {
+      useNotebookSelections.setState({}, true);
+    }
+  });
+
+  it.each([false, true])(
+    'clears an acknowledged desktop draft after leaving its topic (pasted text %s)',
+    async (pasted) => {
+      let resolve!: () => void;
+      const request = vi.spyOn(conversationGenerationService, 'queueMessage').mockImplementation(
+        () =>
+          new Promise<void>((done) => {
+            resolve = done;
+          }),
+      );
+      const clearContent = vi.fn();
+      const editor = { clearContent, focus: vi.fn(), setExpand: vi.fn() };
+      useChatStore.setState({ inputMessage: 'typed', mainInputEditor: editor as never });
+      if (pasted) usePastedTextStore.getState().addPastedText(MAIN_PASTED_TEXT_SCOPE, 'paste');
+      const { result, unmount } = renderHook(() => useSend());
+      try {
+        await act(async () => {
+          const pending = result.current.send();
+          await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+          useChatStore.setState({ activeTopicId: 'other' });
+          usePastedTextStore.getState().clearAllPastedTexts();
+          resolve();
+          await pending;
+        });
+        expect(request.mock.calls[0][0].content).toBe(pasted ? 'typed\n\npaste' : 'typed');
+        expect(clearContent).toHaveBeenCalledOnce();
+        expect(useChatStore.getState().inputMessage).toBe('');
+        expect(editor.focus).not.toHaveBeenCalled();
+      } finally {
+        unmount();
+        useChatStore.setState({ mainInputEditor: null, inputMessage: '' });
+        usePastedTextStore.getState().clearAllPastedTexts();
+      }
+    },
+  );
+
+  it.each(['typed', 'new draft'])(
+    'clears only the submitted mobile text after a session change (%s)',
+    async (text) => {
+      useChatStore.setState({ inputMessage: 'typed' });
+      const request = vi
+        .spyOn(conversationGenerationService, 'queueMessage')
+        .mockImplementationOnce(async () => {
+          useChatStore.setState({ activeId: 'other-session', inputMessage: text });
+        });
+      const { result, unmount } = renderHook(() => useSendMessage());
+      try {
+        await act(() => result.current.send());
+        expect(request.mock.calls[0][0]).toMatchObject({ content: 'typed', sessionId, topicId });
+        expect(useChatStore.getState().inputMessage).toBe(text === 'typed' ? '' : text);
+      } finally {
+        unmount();
+        useChatStore.setState({ inputMessage: '' });
+      }
+    },
+  );
+
   it('recovers a consumed draft by its own idempotency key when an acknowledgement is lost', async () => {
     const request = vi
       .spyOn(conversationGenerationService, 'queueMessage')
@@ -124,6 +214,56 @@ describe('topic queue in the chat store', () => {
       .queueMessage({ message: 'more', operationId: 'first' });
     expect(accepted).toBe(true);
     expect(lookup).toHaveBeenCalledWith(`chat-queue:${request.mock.calls[0][0].id}`);
+  });
+
+  it('moves only the saved operation and preserves its streaming progress on Save Topic', () => {
+    const state = useChatStore.getState();
+    state.detachConversationGeneration('first');
+    useChatStore.setState({ activeTopicId: undefined });
+    state.attachConversationGeneration({
+      ...active,
+      phase: 'model',
+      revision: 5,
+      topicId: undefined,
+    });
+    state.applyConversationGenerationEvent({
+      ...event,
+      operationId: 'first',
+      payload: {
+        ...event.payload,
+        assistantMessageId: 'answer',
+        lane: 'saved',
+        previousLane: 'lane',
+      },
+    });
+    expect(currentQueueTarget(useChatStore.getState())).toBeUndefined();
+    expect(useChatStore.getState().serverGenerationOperations[key]?.first).toMatchObject({
+      lane: 'saved',
+      phase: 'model',
+      revision: 5,
+      topicId,
+    });
+    expect(useChatStore.getState().chatLoadingIds).toEqual(['answer']);
+  });
+
+  it('recovers a missed Save Topic event on reconnect and ignores an older default attachment', async () => {
+    const state = useChatStore.getState();
+    state.detachConversationGeneration('first');
+    useChatStore.setState({ activeTopicId: undefined });
+    const original = { ...active, topicId: undefined };
+    state.attachConversationGeneration(original);
+    vi.spyOn(conversationGenerationService, 'listActive').mockResolvedValue([
+      {
+        ...active,
+        id: 'first',
+        lane: 'saved',
+        status: 'processing',
+      },
+    ] as never);
+    await state.syncActiveConversationGenerations({ reason: 'visibility' });
+    state.attachConversationGeneration(original);
+    expect(currentQueueTarget(useChatStore.getState())).toBeUndefined();
+    expect(useChatStore.getState().serverGenerationOperations[key]?.first?.lane).toBe('saved');
   });
 
   it('attaches the new reply offscreen and keeps a late snapshot from replacing it', () => {

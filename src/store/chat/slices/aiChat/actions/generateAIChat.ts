@@ -50,6 +50,7 @@ import {
   logDeferredGenerationLane,
   logGenerationDebugClientSafe,
 } from '@/libs/logger/generationDebugClient';
+import { mutateAccountSWR } from '@/libs/swr';
 import { chatService } from '@/services/chat';
 import {
   type ConversationGenerationDeferred,
@@ -105,6 +106,7 @@ import {
   isDeferredLaneProducerAlive,
 } from '@/store/chat/utils/deferredBrowserGeneration';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { messageQueueKey } from '@/store/chat/utils/messageQueue';
 import { getFileStoreState } from '@/store/file/store';
 import { globalHelpers } from '@/store/global/helpers';
 import { useUserStore } from '@/store/user';
@@ -1956,6 +1958,20 @@ export const generateAIChat: StateCreator<
           ? await messageService.rewindMessages(persistentTailIds)
           : { messageIds: [], threadIds: [] };
       rewindPersisted = true;
+      if (
+        persisted.messageIds.length &&
+        !isGroupChat &&
+        isAccountMutationCurrent(useUserStore.getState(), accountMutationSnapshot)
+      ) {
+        // Removing a later user turn also removes drafts anchored to it.
+        void mutateAccountSWR(
+          messageQueueKey(accountMutationSnapshot.scope, {
+            sessionId: activeId,
+            threadId: requestedThreadId,
+            topicId: activeTopicId,
+          }),
+        ).catch(console.error);
+      }
       if (!isCurrentConversation()) return;
 
       await get().internal_ensureReportedInputTokenFloorWatermark().catch(console.error);

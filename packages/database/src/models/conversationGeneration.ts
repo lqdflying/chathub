@@ -172,16 +172,24 @@ export class ConversationGenerationModel {
     return found;
   };
 
-  findMaxLaneGeneration = async (lane: string) => {
+  findMaxLaneGeneration = async (lane: string, defaultChatSession?: string | null) => {
+    // Saving an untitled chat moves its jobs out of the default lane. The next
+    // default job must still outrank any Stop recorded before the move.
+    const scope =
+      defaultChatSession === undefined
+        ? eq(conversationGenerationOperations.lane, lane)
+        : and(
+            defaultChatSession === null
+              ? isNull(conversationGenerationOperations.sessionId)
+              : eq(conversationGenerationOperations.sessionId, defaultChatSession),
+            isNull(conversationGenerationOperations.groupId),
+            isNull(conversationGenerationOperations.threadId),
+            inArray(conversationGenerationOperations.kind, ['chat', 'continue', 'regenerate']),
+          );
     const [row] = await this.db
       .select({ laneGeneration: max(conversationGenerationOperations.laneGeneration) })
       .from(conversationGenerationOperations)
-      .where(
-        and(
-          eq(conversationGenerationOperations.userId, this.userId),
-          eq(conversationGenerationOperations.lane, lane),
-        ),
-      );
+      .where(and(eq(conversationGenerationOperations.userId, this.userId), scope));
 
     return row?.laneGeneration ?? 0;
   };

@@ -25,6 +25,7 @@ import {
 } from '@/store/chat/utils/conversationClearGeneration';
 import { currentQueueTarget, messageQueueKey } from '@/store/chat/utils/messageQueue';
 import { globalHelpers } from '@/store/global/helpers';
+import { getNotebookSelection } from '@/store/knowledgeBase/selection';
 import { useUserStore } from '@/store/user';
 
 export interface MessageQueueAction {
@@ -115,7 +116,11 @@ export const messageQueue: StateCreator<
     try {
       await conversationGenerationService.queueMessage({
         ...scope,
-        config: { ...config, debugSpanId: createGenerationDebugSpanId() },
+        config: {
+          ...config,
+          debugSpanId: createGenerationDebugSpanId(),
+          knowledge: !topicId ? getNotebookSelection(account.scope, sessionId)?.scope : undefined,
+        },
         content,
         fileIds: files?.map((file) => file.id) ?? [],
         id,
@@ -148,11 +153,6 @@ export const messageQueue: StateCreator<
       });
       void refreshQueue(account.scope, scope);
     }
-    return (
-      isAccountMutationCurrent(useUserStore.getState(), account) &&
-      get().activeId === sessionId &&
-      (get().activeTopicId ?? null) === (topicId ?? null) &&
-      (get().activeThreadId ?? null) === (threadId ?? null)
-    );
+    return isAccountMutationCurrent(useUserStore.getState(), account);
   },
 });

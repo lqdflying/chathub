@@ -1,4 +1,5 @@
 export const CONVERSATION_GENERATION_TASK = 'conversation_generation';
+export const CONVERSATION_GENERATION_TURN_COMPLETE = 'conversationGenerationTurnComplete';
 
 export const CONVERSATION_GENERATION_CHECKPOINT_MS = 250;
 export const CONVERSATION_GENERATION_CHECKPOINT_CHARS = 32;

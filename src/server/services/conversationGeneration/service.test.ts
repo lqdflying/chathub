@@ -631,6 +631,7 @@ describe('sweepStaleConversationGenerationOperations', () => {
 describe('ConversationGenerationService.enqueueInTransaction', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    messageMocks.findChatImageMessagesByOperation.mockResolvedValue([]);
     modelMocks.findActiveByLane.mockResolvedValue(undefined);
     modelMocks.findByIdempotencyKey.mockReset();
     modelMocks.findByIdempotencyKey.mockResolvedValue(undefined);

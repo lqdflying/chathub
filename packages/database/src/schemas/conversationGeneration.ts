@@ -1,5 +1,6 @@
 /* eslint-disable sort-keys-fix/sort-keys-fix */
 import type {
+  ChatTopicMetadata,
   ConversationGenerationConfigSnapshot,
   ConversationGenerationError,
   ConversationGenerationEventType,
@@ -107,7 +108,9 @@ export const conversationQueuedMessages = pgTable(
     position: bigint('position', { mode: 'number' }).generatedAlwaysAsIdentity().notNull(),
     content: text('content').notNull(),
     fileIds: jsonb('file_ids').$type<string[]>().notNull(),
-    config: jsonb('config').$type<ConversationGenerationConfigSnapshot>().notNull(),
+    config: jsonb('config')
+      .$type<ConversationGenerationConfigSnapshot & Pick<ChatTopicMetadata, 'knowledge'>>()
+      .notNull(),
     editing: boolean('editing').default(false).notNull(),
     revision: integer('revision').default(0).notNull(),
   },

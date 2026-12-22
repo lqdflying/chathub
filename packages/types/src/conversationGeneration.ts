@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import type { LobeAgentChatConfig } from './agent';
 import type { ChatMessageError } from './message';
-import type { MemoryCompactionTrigger } from './topic';
+import { ChatTopicMetadataSchema, type MemoryCompactionTrigger } from './topic';
 
 export const ConversationGenerationKinds = [
   'chat',
@@ -327,7 +327,7 @@ export const QueueMessageSchema = MessageQueueScopeSchema.extend({
     provider: true,
     ragQuery: true,
     systemRole: true,
-  }),
+  }).extend({ knowledge: ChatTopicMetadataSchema.shape.knowledge }),
   content: z.string(),
   fileIds: z.array(z.string().min(1)),
   id: z.string().min(8).max(128),

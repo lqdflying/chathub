@@ -124,7 +124,7 @@ vi.mock('@/libs/logger/compactionDebug', () => ({
 vi.mock('./queue', () => ({
   ConversationQueueService: class {
     constructor(private db: unknown) {}
-    finishReply = (_operation: unknown, finish: (db: unknown) => Promise<boolean>) =>
+    finishReply = (_operation: unknown, finish: (db: unknown) => Promise<unknown>) =>
       finish(this.db);
   },
 }));

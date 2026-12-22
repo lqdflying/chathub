@@ -350,7 +350,8 @@ export const conversationGeneration: StateCreator<
     // without an attached browser, including while a different topic is open.
     if (event.type === 'queue') {
       const account = captureAccountMutationSnapshot(useUserStore.getState());
-      const { assistantMessageId, lane, laneGeneration, sessionId, started } = event.payload;
+      const { assistantMessageId, lane, laneGeneration, previousLane, sessionId, started } =
+        event.payload;
       const topicId = typeof event.payload.topicId === 'string' ? event.payload.topicId : undefined;
       const threadId =
         typeof event.payload.threadId === 'string' ? event.payload.threadId : undefined;
@@ -364,26 +365,54 @@ export const conversationGeneration: StateCreator<
       void mutateAccountSWR(messageQueueKey(account.scope, { sessionId, threadId, topicId })).catch(
         console.error,
       );
+      const moved = !!topicId && typeof previousLane === 'string';
+      const sourceKey = conversationKeyFor(sessionId, null);
+      const source = moved
+        ? state.serverGenerationOperations[sourceKey]?.[event.operationId]
+        : undefined;
+      if (moved) {
+        void mutateAccountSWR(messageQueueKey(account.scope, { sessionId })).catch(console.error);
+        if (!started && source?.lane === previousLane) {
+          get().detachConversationGeneration(event.operationId, sourceKey);
+          if (source.assistantMessageId)
+            get().internal_markDurableGenerating(source.assistantMessageId, false);
+        }
+      }
       if (
         !started ||
-        typeof assistantMessageId !== 'string' ||
+        (!moved && typeof assistantMessageId !== 'string') ||
         typeof lane !== 'string' ||
         typeof laneGeneration !== 'number'
       )
         return APPLIED_OWNED_RESULT;
       const ref = { lane, laneGeneration, operationId: event.operationId };
       if (
+        moved &&
+        (isConversationLaneDurableGenerationStopped(state, sessionId, null, null, {
+          operationId: event.operationId,
+        }) ||
+          isConversationTopicDurableGenerationStopped(state, sessionId, null, {
+            operationId: event.operationId,
+          }))
+      ) {
+        void conversationGenerationService.cancel(event.operationId).catch(() => undefined);
+        return DROPPED_OWNED_TERMINAL_RESULT;
+      }
+      if (
         isConversationLaneDurableGenerationStopped(state, sessionId, topicId, threadId, ref) ||
         isConversationTopicDurableGenerationStopped(state, sessionId, topicId, ref) ||
-        !topicExistsInMaps(state.topicMaps, sessionId, topicId)
+        (!source && !topicExistsInMaps(state.topicMaps, sessionId, topicId))
       )
         return DROPPED_OWNED_TERMINAL_RESULT;
       const operation: ServerGenerationOperation = {
         ...ref,
-        assistantMessageId,
+        assistantMessageId: typeof assistantMessageId === 'string' ? assistantMessageId : undefined,
         clearGeneration: resolveConversationClearGeneration(state, sessionId, topicId, threadId),
         generation: state.conversationNavigationGeneration,
-        kind: 'chat',
+        kind:
+          event.payload.kind === 'continue' || event.payload.kind === 'regenerate'
+            ? event.payload.kind
+            : 'chat',
         revision: 0,
         sessionId,
         threadId,
@@ -596,6 +625,22 @@ export const conversationGeneration: StateCreator<
     };
     const key = conversationKeyFor(attached.sessionId, attached.topicId);
     const operations = state.serverGenerationOperations[key] || {};
+    // Save Topic moves the same operation. An older listActive response must
+    // never put it back in the default conversation.
+    if (
+      !attached.topicId &&
+      findAttachedOperation(state.serverGenerationOperations, attached.operationId)?.topicId
+    )
+      return;
+    const defaultKey = conversationKeyFor(attached.sessionId, null);
+    const moved = attached.topicId
+      ? state.serverGenerationOperations[defaultKey]?.[attached.operationId]
+      : undefined;
+    if (moved) {
+      get().detachConversationGeneration(attached.operationId, defaultKey);
+      if (moved.assistantMessageId)
+        get().internal_markDurableGenerating(moved.assistantMessageId, false);
+    }
     const { laneGeneration } = attached;
     if (
       laneGeneration !== undefined &&
@@ -604,7 +649,7 @@ export const conversationGeneration: StateCreator<
       )
     )
       return;
-    const current = operations[attached.operationId];
+    const current = operations[attached.operationId] ?? moved;
     // A snapshot can advance the tool loop while listActive is in flight.
     // Keep that progress while rebasing the attachment to the current navigation.
     if (
@@ -1104,6 +1149,11 @@ export const conversationGeneration: StateCreator<
     let fencedCancelCount = 0;
     for (const operation of operations) {
       const operationSessionId = operationSession(operation, activeId);
+      const saved =
+        operation.topicId &&
+        get().serverGenerationOperations[conversationKeyFor(operationSessionId, null)]?.[
+          operation.id
+        ];
       if (
         isDurableIdempotencyKeyStopped(get(), operation.idempotencyKey) ||
         isConversationLaneDurableGenerationStopped(
@@ -1131,16 +1181,16 @@ export const conversationGeneration: StateCreator<
         }
         continue;
       }
-      if (
+      const visible =
         operationSessionId === activeId &&
         (operation.topicId ?? null) === (activeTopicId ?? null) &&
-        (operation.threadId ?? null) === visibleThreadId
-      ) {
-        activeOperationIds.add(operation.id);
+        (operation.threadId ?? null) === visibleThreadId;
+      if (visible || saved) {
+        if (visible) activeOperationIds.add(operation.id);
         if (
           !currentScope ||
           !isSyncAttachableConversationGenerationStatus(operation.status) ||
-          !topicExistsInMaps(topicMaps, operationSessionId, operation.topicId)
+          (!saved && !topicExistsInMaps(topicMaps, operationSessionId, operation.topicId))
         ) {
           continue;
         }

@@ -1,4 +1,5 @@
-import { DBMessageItem, TopicRankItem } from '@lobechat/types';
+import { INBOX_SESSION_ID } from '@lobechat/const';
+import { DBMessageItem, TopicRankItem, buildConversationGenerationLane } from '@lobechat/types';
 import {
   and,
   asc,
@@ -16,7 +17,17 @@ import {
   sql,
 } from 'drizzle-orm';
 
-import { TopicItem, agentsToSessions, chatGroups, messages, sessions, topics } from '../schemas';
+import {
+  TopicItem,
+  agentsToSessions,
+  chatGroups,
+  conversationGenerationEvents,
+  messages,
+  conversationGenerationOperations as operations,
+  conversationQueuedMessages as queue,
+  sessions,
+  topics,
+} from '../schemas';
 import { LobeChatDatabase, Transaction } from '../type';
 import { genEndDateWhere, genRangeWhere, genStartDateWhere, genWhere } from '../utils/genWhere';
 import { idGenerator } from '../utils/idGenerator';
@@ -60,8 +71,11 @@ export interface AccountTopicSearchHit {
   title: string | null;
 }
 
-const isPostgresUniqueViolation = (error: unknown): boolean =>
-  (error as { code?: string })?.code === '23505';
+const isPostgresUniqueViolation = (error: unknown): boolean => {
+  // DrizzleQueryError wraps the driver's SQLSTATE in cause.
+  const failure = error as { cause?: { code?: string }; code?: string };
+  return (failure?.code ?? failure?.cause?.code) === '23505';
+};
 
 export class TopicCreateContainerMismatchError extends Error {
   constructor() {
@@ -90,13 +104,74 @@ const reparentTopicMessages = async (
   if (container?.groupId) {
     conditions.push(eq(messages.groupId, container.groupId));
   } else {
-    conditions.push(eq(messages.sessionId, container?.sessionId ?? null));
+    conditions.push(
+      isNull(messages.groupId),
+      container?.sessionId
+        ? eq(messages.sessionId, container.sessionId)
+        : isNull(messages.sessionId),
+    );
   }
 
-  await tx
+  const moved = await tx
     .update(messages)
     .set({ topicId })
-    .where(and(...conditions));
+    .where(and(...conditions))
+    .returning({ id: messages.id });
+  if (container?.groupId || !moved.length) return;
+
+  // Only the default chat moves on Save Topic. Keep title, group and thread jobs independent.
+  const sessionId = container?.sessionId ?? INBOX_SESSION_ID;
+  const previousLane = buildConversationGenerationLane({ sessionId, userId });
+  const lane = buildConversationGenerationLane({ sessionId, topicId, userId });
+  const ids = moved.map(({ id }) => id);
+  const anchor = sql<string>`coalesce(${operations.config}->'imageRetry'->>'messageId', ${operations.userMessageId}, ${operations.assistantMessageId})`;
+  const replies = await tx
+    .update(operations)
+    .set({ lane, topicId })
+    .where(
+      and(
+        eq(operations.userId, userId),
+        eq(operations.lane, previousLane),
+        isNull(operations.topicId),
+        inArray(anchor, ids),
+      ),
+    )
+    .returning({
+      assistantMessageId: operations.assistantMessageId,
+      id: operations.id,
+      kind: operations.kind,
+      laneGeneration: operations.laneGeneration,
+      status: operations.status,
+    });
+  if (!replies.length) return;
+  await tx
+    .update(queue)
+    .set({ lane })
+    .where(
+      and(
+        eq(queue.userId, userId),
+        eq(queue.lane, previousLane),
+        inArray(queue.anchorMessageId, ids),
+      ),
+    );
+
+  const latest = replies.reduce((a, b) => (a.laneGeneration > b.laneGeneration ? a : b));
+  await tx.insert(conversationGenerationEvents).values({
+    operationId: latest.id,
+    payload: {
+      assistantMessageId: latest.assistantMessageId,
+      kind: latest.kind,
+      lane,
+      laneGeneration: latest.laneGeneration,
+      previousLane,
+      sessionId,
+      started: latest.status === 'processing' || latest.status === 'pending',
+      topicId,
+    },
+    revision: 0,
+    type: 'queue',
+    userId,
+  });
 };
 
 /** Minimal topic row for assistant memory rollup (all sessions linked to an agent). */

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOADING_FLAT } from '@/const/message';
 import { isClientDurableConversationGenerationEnabled } from '@/helpers/durableConversationGeneration';
 import * as generationDebugClient from '@/libs/logger/generationDebugClient';
+import { useClientDataSWR } from '@/libs/swr';
 import { sanitizeServerToolMessageForClient } from '@/server/services/serverToolMessage';
 import { aiChatService } from '@/services/aiChat';
 import { chatService } from '@/services/chat';
@@ -17,11 +18,16 @@ import { aiProviderSelectors } from '@/store/aiInfra';
 import { aiChatSelectors, chatSelectors } from '@/store/chat/selectors';
 import { deferredBrowserGenerationLaneKey } from '@/store/chat/utils/deferredBrowserGeneration';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { messageQueueKey } from '@/store/chat/utils/messageQueue';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 import { getSkillSelectionKey, useSkillStore } from '@/store/skill';
 import { useUserStore } from '@/store/user';
-import { userGeneralSettingsSelectors, userProfileSelectors } from '@/store/user/selectors';
+import {
+  authSelectors,
+  userGeneralSettingsSelectors,
+  userProfileSelectors,
+} from '@/store/user/selectors';
 import { UploadFileItem } from '@/types/files/upload';
 
 import { useChatStore } from '../../../../store';
@@ -3112,6 +3118,37 @@ describe('chatMessage actions', () => {
     });
 
     describe('context generation', () => {
+      it('refreshes the queued drafts for the rewound thread after deleting a later user turn', async () => {
+        vi.mocked(authSelectors.currentUserScope).mockReturnValue('local');
+        const state = useChatStore.getState();
+        const threadId = 'queued-thread';
+        const scope = { sessionId: state.activeId, threadId, topicId: state.activeTopicId };
+        const rows = [
+          createMockMessage({ id: 'anchor', role: 'user', threadId }),
+          createMockMessage({ id: 'answer', parentId: 'anchor', role: 'assistant', threadId }),
+          createMockMessage({ id: 'later', role: 'user', threadId }),
+        ];
+        useChatStore.setState({ messagesMap: { [chatSelectors.currentChatKey(state)]: rows } });
+        let drafts = ['draft'];
+        vi.mocked(messageService.rewindMessages).mockImplementationOnce(async (ids) => {
+          if (ids.includes('later')) drafts = [];
+          return { messageIds: ids, threadIds: [] };
+        });
+        const { result, unmount } = renderHook(() =>
+          useClientDataSWR(messageQueueKey('local', scope), async () => drafts),
+        );
+        try {
+          await waitFor(() => expect(result.current.data).toEqual(['draft']));
+          await act(async () =>
+            state.internal_resendMessage('answer', { messages: rows, threadId }),
+          );
+          expect(messageService.rewindMessages).toHaveBeenCalledWith(['answer', 'later']);
+          await waitFor(() => expect(result.current.data).toEqual([]));
+        } finally {
+          unmount();
+        }
+      });
+
       it('rewinds every message after the anchor before regenerating', async () => {
         const { result } = renderHook(() => useChatStore());
         const user = createMockMessage({ id: 'user-1', role: 'user' });

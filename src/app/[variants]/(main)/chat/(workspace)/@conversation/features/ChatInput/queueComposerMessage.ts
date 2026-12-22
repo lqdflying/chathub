@@ -2,7 +2,9 @@ import type { SendMessageParams } from '@lobechat/types';
 
 import {
   MAIN_PASTED_TEXT_SCOPE,
+  getPastedTextStoreState,
   joinInputWithPendingPastedTexts,
+  selectPastedTextItems,
 } from '@/features/ChatInput/pastedText';
 import { useChatStore } from '@/store/chat';
 import { fileChatSelectors, useFileStore } from '@/store/file';
@@ -12,13 +14,21 @@ export const queueComposerMessage = async (
     operationId: string;
   },
 ) => {
-  const accepted = await useChatStore.getState().queueMessage(input);
+  const { activeId, activeTopicId, inputMessage, queueMessage } = useChatStore.getState();
+  const pastedItems = selectPastedTextItems(MAIN_PASTED_TEXT_SCOPE);
+  const submittedPastes = pastedItems(getPastedTextStoreState());
+  if (joinInputWithPendingPastedTexts(inputMessage, MAIN_PASTED_TEXT_SCOPE) !== input.message)
+    return false;
+  const accepted = await queueMessage(input);
   if (!accepted) return false;
 
-  // Never erase text, paste chips or uploads added while the server acknowledged the draft.
+  // Navigation clears paste chips separately, but leaves the typed text in the shared editor.
   const current = useChatStore.getState();
+  const leftChat = current.activeId !== activeId || current.activeTopicId !== activeTopicId;
+  const currentPastes = pastedItems(getPastedTextStoreState());
   return (
-    joinInputWithPendingPastedTexts(current.inputMessage, MAIN_PASTED_TEXT_SCOPE) ===
-      input.message && fileChatSelectors.chatUploadFileList(useFileStore.getState()) === input.files
+    current.inputMessage === inputMessage &&
+    (currentPastes === submittedPastes || (leftChat && !currentPastes.length)) &&
+    fileChatSelectors.chatUploadFileList(useFileStore.getState()) === input.files
   );
 };

@@ -314,7 +314,16 @@ export class ConversationGenerationService {
       await model.requestCancel(active.id);
     }
 
-    const laneGeneration = (await model.findMaxLaneGeneration(lane)) + 1;
+    const defaultChat =
+      !parsed.topicId &&
+      !parsed.groupId &&
+      !parsed.threadId &&
+      ['chat', 'continue', 'regenerate'].includes(parsed.kind);
+    const laneGeneration =
+      (await model.findMaxLaneGeneration(
+        lane,
+        defaultChat ? (persistedSessionId ?? null) : undefined,
+      )) + 1;
 
     let assistantMessageId = parsed.assistantMessageId;
     if (

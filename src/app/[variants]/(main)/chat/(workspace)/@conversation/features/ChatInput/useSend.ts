@@ -152,6 +152,17 @@ export const useSend = () => {
 
     clearChatUploadFileList();
     clearPendingPastedTexts(MAIN_PASTED_TEXT_SCOPE);
+    const current = useChatStore.getState();
+    if (
+      target &&
+      (current.activeId !== store.activeId ||
+        current.activeTopicId !== store.activeTopicId ||
+        current.activeThreadId !== store.activeThreadId)
+    ) {
+      mainInputEditor.clearContent();
+      current.updateInputMessage('');
+      return;
+    }
     mainInputEditor.setExpand(false);
     mainInputEditor.clearContent();
     mainInputEditor.focus();

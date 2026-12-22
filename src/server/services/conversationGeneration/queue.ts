@@ -9,12 +9,13 @@ import {
   buildConversationGenerationLane,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
 import { ConversationGenerationModel } from '@/database/models/conversationGeneration';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import {
+  conversationGenerationEvents as events,
   files,
   messages,
   conversationGenerationOperations as operations,
@@ -25,6 +26,7 @@ import { hashGenerationDebugValue, logGenerationDebugSafe } from '@/libs/logger/
 import { withConversationWriteLockOrThrow } from '@/server/services/conversationWriteLock';
 
 import { clearUnfinishedPlaceholders } from './assistantPlaceholders';
+import { CONVERSATION_GENERATION_TURN_COMPLETE } from './constants';
 import { resolveConversationRuntimePayload } from './credentials';
 import {
   resolveConversationInboxSessionId,
@@ -139,7 +141,26 @@ export class ConversationQueueService {
     });
     return withConversationWriteLockOrThrow(this.db, this.userId, async (tx) => {
       const model = new ConversationGenerationModel(tx, this.userId);
-      const lane = this.lane(input);
+      const source = await model.findById(input.operationId);
+      if (!source || source.groupId) throw conflict();
+      const lane = source.lane;
+      const requestedLane = this.lane(input);
+      if (lane !== requestedLane) {
+        // Accept an in-flight add only when this exact operation moved from the requested lane.
+        const moved =
+          !input.topicId &&
+          source.topicId &&
+          (await tx.query.conversationGenerationEvents.findFirst({
+            columns: { id: true },
+            where: and(
+              eq(events.operationId, source.id),
+              eq(events.userId, this.userId),
+              eq(events.type, 'queue'),
+              sql`${events.payload}->>'previousLane' = ${requestedLane}`,
+            ),
+          }));
+        if (!moved) throw conflict();
+      }
       const sent = await model.findByIdempotencyKey(requestKey(id));
       if (sent) {
         if (sent.lane !== lane) throw conflict();
@@ -150,14 +171,16 @@ export class ConversationQueueService {
       });
       if (existing) return;
 
-      const source = await model.findById(input.operationId);
-      if (!source || source.lane !== lane || source.groupId || source.config.imageRetry)
-        throw conflict();
-      const anchor = source.userMessageId || source.assistantMessageId;
+      // Image retries update the existing tool message without creating a new assistant.
+      const anchor =
+        source.config.imageRetry?.messageId || source.userMessageId || source.assistantMessageId;
       if (!anchor) throw conflict();
       await this.validateAnchor(tx, source, anchor);
 
-      const latest = await this.latestReply(tx, input);
+      const latest = await this.latestReply(
+        tx,
+        lane === requestedLane ? input : { ...input, topicId: source.topicId },
+      );
       await this.validateFiles(tx, fileIds);
       await tx.insert(queue).values({
         anchorMessageId: anchor,
@@ -224,20 +247,43 @@ export class ConversationQueueService {
   // Serialize the terminal event and handoff with queue edits and Send now.
   finishReply = (
     operation: ConversationGenerationOperation,
-    finish: (tx: Transaction) => Promise<boolean>,
+    finish: (tx: Transaction) => Promise<ConversationGenerationOperation | undefined>,
   ) =>
     withConversationWriteLockOrThrow(
       this.db,
       this.userId,
       async (tx) => {
-        if (!(await finish(tx))) return;
-        await this.sendNext(tx, { ...operation, status: 'succeeded' });
+        // Save Topic can move the operation after the worker claimed it.
+        const completed = await finish(tx);
+        if (completed) await this.sendNext(tx, completed);
       },
       operation.conversationVersion ?? undefined,
     );
 
+  private hasCompletedAnswer = async (tx: Transaction, op: ConversationGenerationOperation) => {
+    const image = op.config.imageRetry;
+    const id = image?.messageId ?? op.assistantMessageId;
+    if (!id) return false;
+    const answer = await new MessageModel(tx, this.userId).findById(id);
+    if (!answer || answer.error || answer.content === LOADING_FLAT) return false;
+    if (image) {
+      return (
+        answer.role === 'tool' &&
+        answer.metadata?.chatImage?.operationId === op.id &&
+        answer.metadata.serverToolSuccess === true
+      );
+    }
+    // Only completed tool stops have this marker. A question can also finish its worker job.
+    const complete =
+      (answer.metadata as Record<string, unknown> | null)?.[
+        CONVERSATION_GENERATION_TURN_COMPLETE
+      ] === true;
+    if (answer.tools?.length) return complete;
+    return !!answer.content?.trim() || (complete && !!answer.reasoning?.content?.trim());
+  };
+
   private sendNext = async (tx: Transaction, op: ConversationGenerationOperation) => {
-    if (op.status !== 'succeeded' || !op.assistantMessageId || op.config.imageRetry) return false;
+    if (op.status !== 'succeeded') return false;
     const [head] = await tx
       .select()
       .from(queue)
@@ -245,17 +291,7 @@ export class ConversationQueueService {
       .orderBy(asc(queue.position))
       .limit(1)
       .for('update');
-    if (!head || head.editing) return false;
-
-    // An approval or question can end a worker operation without ending the turn.
-    const answer = await new MessageModel(tx, this.userId).findById(op.assistantMessageId);
-    if (
-      !answer?.content?.trim() ||
-      answer.content === LOADING_FLAT ||
-      answer.tools?.length ||
-      answer.error
-    )
-      return false;
+    if (!head || head.editing || !(await this.hasCompletedAnswer(tx, op))) return false;
 
     try {
       // A removed attachment or job error must not undo a reply or an edit.
@@ -276,7 +312,8 @@ export class ConversationQueueService {
     draft: Draft,
     immediate: boolean,
   ) => {
-    const { config, content, fileIds } = draft;
+    const { content, fileIds } = draft;
+    const { knowledge, ...config } = draft.config;
     const sessionId = toPersistedConversationSessionId(op.sessionId);
     const topicId = op.topicId ?? undefined;
     const threadId = op.threadId ?? undefined;
@@ -289,9 +326,12 @@ export class ConversationQueueService {
     const user = await new MessageModel(tx, this.userId).create({
       content,
       files: fileIds,
-      metadata: config.activatedSkillIds?.length
-        ? { skills: { activated: config.activatedSkillIds } }
-        : undefined,
+      metadata: {
+        ...(!topicId && knowledge && { knowledge }),
+        ...(config.activatedSkillIds?.length && {
+          skills: { activated: config.activatedSkillIds },
+        }),
+      },
       role: 'user',
       sessionId: sessionId!,
       threadId,

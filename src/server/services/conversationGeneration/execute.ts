@@ -125,6 +125,7 @@ import {
   CONVERSATION_GENERATION_MAX_SUPERVISOR_ROUNDS,
   CONVERSATION_GENERATION_MAX_TOOL_TURNS,
   CONVERSATION_GENERATION_STALE_PROCESSING_MS,
+  CONVERSATION_GENERATION_TURN_COMPLETE,
   titleTranscriptRetryDelayMs,
 } from './constants';
 import { loadConversationRuntimeState, resolveConversationRuntimePayload } from './credentials';
@@ -153,7 +154,7 @@ import { executeConversationToolStep, resolveConversationToolHttpMcp } from './t
 export const shouldCreateToolContinuation = (remainingTurns: number, shouldContinue: boolean) =>
   shouldContinue && remainingTurns > 0;
 
-export const CONVERSATION_GENERATION_TURN_COMPLETE = 'conversationGenerationTurnComplete';
+export { CONVERSATION_GENERATION_TURN_COMPLETE } from './constants';
 export const CONVERSATION_GENERATION_STOP_REASON = 'conversationGenerationStopReason';
 /** Durable closing mode. Not the banner flag; the UI reads STOP_REASON for that. */
 export const CONVERSATION_GENERATION_TOOL_PAUSE = 'conversationGenerationToolPause';
@@ -766,7 +767,7 @@ const finalize = async (
     });
   }
   if (db) {
-    const updated = await finalizeOperationWithCleanup({
+    return finalizeOperationWithCleanup({
       annotateMessageId,
       db,
       error,
@@ -774,13 +775,12 @@ const finalize = async (
       operation,
       status,
     });
-    return Boolean(updated);
   }
   const updated = await model.finalizeActive(operation.id, status, error, {
     attempt: operation.attempt,
     laneGeneration: operation.laneGeneration,
   });
-  if (!updated) return false;
+  if (!updated) return;
   await model.insertEvent({
     operationId: operation.id,
     payload: {
@@ -790,7 +790,7 @@ const finalize = async (
     revision: updated.revision,
     type: status === 'failed' ? 'error' : 'done',
   });
-  return true;
+  return updated;
 };
 
 type ConversationGenerationStopReason =
@@ -815,6 +815,16 @@ const outcomeFromStopReason = (
   return { status: 'interrupted' };
 };
 
+// The worker may have claimed an untitled chat before Save Topic moved it.
+const adoptSavedTopic = (
+  operation: ConversationGenerationOperation,
+  current?: ConversationGenerationOperation,
+) => {
+  if (operation.groupId || operation.topicId || !current?.topicId) return;
+  operation.topicId = current.topicId;
+  operation.lane = current.lane;
+};
+
 const shouldStopGeneration = async (
   db: LobeChatDatabase,
   model: ConversationGenerationModel,
@@ -827,6 +837,7 @@ const shouldStopGeneration = async (
   if (current.status === 'cancelling' || current.cancelRequestedAt) return 'cancelled';
   if (current.status !== 'processing') return 'retrying';
 
+  adoptSavedTopic(operation, current);
   if (operation.conversationVersion !== undefined && operation.conversationVersion !== null) {
     const currentVersion = await getConversationVersion(db, operation.userId);
     if (currentVersion !== operation.conversationVersion) return 'conversation_cleared';
@@ -915,7 +926,7 @@ const loadScopedMessages = async (
   db: LobeChatDatabase,
   operation: ConversationGenerationOperation,
   params: { groupId?: string; sessionId?: string; topicId?: string },
-) => {
+): Promise<UIChatMessage[]> => {
   const omitSessionFilter = Boolean(params.topicId);
   const persistedSessionId = toPersistedConversationSessionId(params.sessionId);
   const aiChat = new AiChatService(db, operation.userId);
@@ -934,6 +945,15 @@ const loadScopedMessages = async (
   const parentUser = operation.userMessageId
     ? scoped.find((message) => message.id === operation.userMessageId && message.role === 'user')
     : undefined;
+  if (!params.topicId && !params.groupId && operation.userMessageId && !parentUser) {
+    // Retry once only if the same owned operation is now bound to a saved topic.
+    const current = await new ConversationGenerationModel(db, operation.userId).findById(
+      operation.id,
+    );
+    adoptSavedTopic(operation, current);
+    if (operation.topicId)
+      return loadScopedMessages(db, operation, { ...params, topicId: operation.topicId });
+  }
   logGenerationDebugSafe('execute_transcript_loaded', {
     hasTopicId: Boolean(params.topicId),
     kind: operation.kind,
@@ -1926,6 +1946,10 @@ const executeChat = async (
         scheduleToolPause = true;
       } else if (loopStopReason) {
         chatStopReason = loopStopReason;
+        // A terminal tool batch can be the whole reply. Questions and approvals exit above.
+        await messageModel.updateMetadata(assistantId, {
+          [CONVERSATION_GENERATION_TURN_COMPLETE]: true,
+        });
         break;
       }
 
@@ -2179,7 +2203,10 @@ const executeImageRetry = async (
       await finalizeIfStopped(model, operation, reason, db);
       return { assistantMessageId: assistantMessage.id, status: 'cancelled' };
     }
-    await finalize(model, operation, 'succeeded', undefined, db);
+    const finish = (database: LobeChatDatabase | Transaction) =>
+      finalize(model, operation, 'succeeded', undefined, database);
+    if (operation.groupId || !result.success) await finish(db);
+    else await new ConversationQueueService(db, operation.userId).finishReply(operation, finish);
     return { assistantMessageId: assistantMessage.id, status: 'succeeded' };
   } finally {
     clearInterval(cancelWatcher);

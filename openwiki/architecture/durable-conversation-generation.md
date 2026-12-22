@@ -227,6 +227,19 @@ checks server tool support, credentials, the owned source operation and its mess
 the transcript. A foreign key to the source message removes the draft if history
 deletion removes that message. Each user, session, topic and thread has its own order.
 
+For an untitled chat the draft config captures the notebook selection. Dispatch
+copies it into user message metadata so `messageScope` can apply it even when
+automatic search is off. Saved topics use their own persisted selection.
+
+Save Topic moves the matching default-chat operations and anchored drafts in
+the transaction that moves the messages. Inbox uses
+[`IS NULL`](https://www.postgresql.org/docs/16/functions-comparison.html) for its
+session. The `queue` event records the previous lane for an add already in
+flight and refreshes both queues. Reconnect can also discover the move by
+operation ID. Worker checkpoints follow the saved lane and finalization uses
+the row returned by the database. New default turns use a generation above
+the session's previous main-chat jobs so an older Stop cannot suppress them.
+
 `ConversationQueueService` serializes edits, deletion, Send now and successful
 reply finalization with the conversation [write lock](https://www.postgresql.org/docs/16/explicit-locking.html#LOCKING-ROWS).
 The first eligible draft becomes a user message, assistant placeholder and Graphile
@@ -241,6 +254,16 @@ approval, failed turn or Stop leaves the queue waiting. The next completed
 answer resumes it. A late add or saved edit checks for an already finished answer
 under the same lock. The request key `chat-queue:<draft id>` supports recovery
 after an acknowledgement is lost.
+
+The worker marks completed tool stops and reasoning-only responses with
+`conversationGenerationTurnComplete`. A pending question or approval has
+no such marker. Image retries reuse the image tool message as the anchor.
+Only a successful image result for the same retry operation resumes the queue.
+
+After rewind the client revalidates the queue for the affected thread.
+The composer clears accepted input across navigation only if the text,
+uploads and remaining paste chips still match the submission and the account
+has not changed.
 
 The `queue` stream event [refreshes the account-scoped list](https://swr.vercel.app/docs/mutation#revalidation)
 and attaches a started job, including in an inactive topic. Its revision is zero
