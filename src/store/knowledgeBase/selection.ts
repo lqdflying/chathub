@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 
+import type { AgentStoreState } from '@/store/agent/initialState';
 import type { KnowledgeScope } from '@/tools/knowledge/model';
 
 type Entry = {
@@ -15,9 +16,16 @@ export const getNotebookSelection = (account: string, session: string, topic?: s
   useNotebookSelections.getState()[selectionKey(account, session, topic)];
 
 // Group defaults follow the speaker. Persist only a selection the user actually made.
-export const draftNotebookScope = (account: string, session: string) => {
+export const draftNotebookScope = (
+  account: string,
+  session: string,
+  agent?: AgentStoreState['agentMap'][string],
+) => {
   const entry = getNotebookSelection(account, session);
-  return entry?.speakerNotebooks ? undefined : entry?.scope;
+  if (entry) return entry.speakerNotebooks ? undefined : entry.scope;
+  // A send can precede the composer's first effect after a restart.
+  if (agent?.id)
+    return { automatic: agent.chatConfig?.defaultAutomaticRag ?? true, notebooks: [agent.id] };
 };
 
 export function moveNotebookSelection(

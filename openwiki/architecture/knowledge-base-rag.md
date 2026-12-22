@@ -131,11 +131,20 @@ An absent flag means on. The switch saves through the existing agent config
 write queue when clicked because [mobile apps can close without an unload
 event](https://developer.mozilla.org/en-US/docs/Web/API/Window/beforeunload_event#usage_notes).
 Only the switch becomes an assistant default. Notebook IDs stay in the draft
-until it moves to a saved topic.
+until it moves to a saved topic. The switch [updates the draft synchronously](https://github.com/pmndrs/zustand/blob/v5.0.4/README.md#readingwriting-state-and-reacting-to-changes-outside-of-components)
+so a send can use it while the write is queued. A failed write restores the
+previous choice only on the original, unchanged draft.
 
 `topics.metadata.knowledge` stores the automatic flag and notebook IDs.
-A missing selection uses the current assistant. In a group, the server checks
-that the speaker belongs to the group and is enabled before using their
+Send, queue and Save Topic use the session's loaded assistant config if the
+picker has not populated the draft yet. When a client omits the selection,
+`TopicModel.create` saves the owning assistant's default and notebook.
+For older topics with no selection, `messageScope` uses the same lookup.
+The lookup resolves Just Chat by the inbox slug and treats a
+[missing JSON field](https://www.postgresql.org/docs/16/functions-json.html)
+as on while preserving an explicit false.
+
+In a group, the server checks that the speaker is an enabled member before using their
 notebook. Explicit selections override the default. An empty list has no
 access. The draft travels with topic creation and temporary user messages.
 While a client-generated topic ID is pending, the Knowledge control uses

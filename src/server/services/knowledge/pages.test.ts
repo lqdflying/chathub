@@ -142,6 +142,55 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
     });
   });
 
+  it.each(['standard', 'inbox'])(
+    'uses the %s assistant default without a client selection',
+    async (kind) => {
+      const owner = randomUUID();
+      const id = randomUUID();
+      const session = randomUUID();
+      const sessionId = kind === 'inbox' ? null : session;
+      const chatConfig = { autoCreateTopicThreshold: 2, defaultAutomaticRag: false };
+      await db.insert(users).values({ id: owner });
+      onTestFinished(async () => {
+        await db.delete(users).where(eq(users.id, owner));
+      });
+      await db.insert(agents).values({ chatConfig, id, userId: owner });
+      await db.insert(sessions).values({ id: session, slug: kind, userId: owner });
+      await db.insert(agentsToSessions).values({ agentId: id, sessionId: session, userId: owner });
+      const [legacy] = await db.insert(topics).values({ sessionId, userId: owner }).returning();
+      const message = { content: 'question', role: 'user' as const, sessionId, userId: owner };
+      const explicit = { automatic: true, notebooks: ['library'] };
+      const [temporary, existing, draft] = await db
+        .insert(messages)
+        .values([
+          message,
+          { ...message, topicId: legacy.id },
+          { ...message, metadata: { knowledge: explicit } },
+        ])
+        .returning({ id: messages.id });
+      const expected = { automatic: false, notebooks: [id] };
+      expect(await messageScope(db, owner, temporary.id, second)).toEqual(expected);
+      expect(await messageScope(db, owner, existing.id)).toEqual(expected);
+      expect(await messageScope(db, owner, draft.id)).toEqual(explicit);
+
+      const model = new TopicModel(db, owner);
+      const created = await model.create({ metadata: { skillIds: ['reviewer'] }, sessionId });
+      expect(created.metadata).toEqual({ knowledge: expected, skillIds: ['reviewer'] });
+      const custom = await model.create({ metadata: { knowledge: explicit }, sessionId });
+      expect(custom.metadata?.knowledge).toEqual(explicit);
+      await db
+        .update(agents)
+        .set({ chatConfig: { ...chatConfig, defaultAutomaticRag: true } })
+        .where(eq(agents.id, id));
+      const [saved] = await db
+        .insert(messages)
+        .values({ ...message, topicId: created.id })
+        .returning({ id: messages.id });
+      expect(await messageScope(db, owner, saved.id)).toEqual(expected);
+      expect(await messageScope(db, owner, existing.id)).toEqual({ ...expected, automatic: true });
+    },
+  );
+
   it('uses only the enabled group speaker by default and preserves explicit overrides including empty', async () => {
     const [group] = await db.insert(chatGroups).values({ userId }).returning();
     await db.insert(chatGroupsAgents).values({ userId, agentId, chatGroupId: group.id });

@@ -28,6 +28,7 @@ import { agentChatConfigSelectors, agentSelectors } from '@/store/agent/selector
 import { resolveConversationAgentRuntime } from '@/store/chat/helpers/resolveConversationAgentRuntime';
 import { aiProviderSelectors } from '@/store/aiInfra';
 import { aiChatSelectors } from '@/store/chat/selectors';
+import { useNotebookSelections } from '@/store/knowledgeBase/selection';
 import { useSessionStore } from '@/store/session';
 import { getSkillSelectionKey, useSkillStore } from '@/store/skill';
 import * as anchorWitness from '@/store/chat/helpers/recordAnchorDispatchWitness';
@@ -1450,6 +1451,34 @@ describe('generateAIChatV2 actions', () => {
         const callArgs = (aiChatService.sendMessageInServer as Mock).mock.calls[0][0];
         expect(callArgs.newTopic).toBeUndefined();
       });
+
+      it.each([TEST_IDS.SESSION_ID, 'inbox'])(
+        'sends the %s assistant default before the knowledge picker mounts',
+        async (session) => {
+          const previous = useAgentStore.getState();
+          const selections = useNotebookSelections.getState();
+          try {
+            useNotebookSelections.setState({}, true);
+            useAgentStore.setState({
+              activeId: session,
+              agentMap: {
+                [session]: { chatConfig: { defaultAutomaticRag: false }, id: 'owned-notebook' },
+              },
+            });
+            useChatStore.setState({ activeId: session, activeTopicId: undefined, messagesMap: {} });
+            await useChatStore.getState().sendMessage({ message: 'first message' });
+            const input = vi.mocked(aiChatService.sendMessageInServer).mock.calls[0][0];
+            expect(input.newTopic?.id).toBeTruthy();
+            expect(input.newUserMessage.metadata?.knowledge).toEqual({
+              automatic: false,
+              notebooks: ['owned-notebook'],
+            });
+          } finally {
+            useAgentStore.setState(previous, true);
+            useNotebookSelections.setState(selections, true);
+          }
+        },
+      );
 
       it('should include newTopic payload when auto-create topic is enabled and threshold is reached', async () => {
         const { result } = renderHook(() => useChatStore());

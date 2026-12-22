@@ -147,7 +147,10 @@ it('keeps a saved topic independent of the assistant default', async () => {
     chatConfig: { autoCreateTopicThreshold: 2, defaultAutomaticRag: false },
     id: 'one',
   };
-  state.query.mockResolvedValue({ notebooks: [{ count: 1, id: 'one', title: 'One' }] });
+  state.query.mockResolvedValue({
+    notebooks: [{ count: 1, id: 'one', title: 'One' }],
+    scope: { automatic: true, notebooks: ['one'] },
+  });
   const { result } = openMenu();
   await waitFor(() => expect(result.current.length).toBeGreaterThan(0));
   expect(automaticControl(result.current).checked).toBe(true);
@@ -159,18 +162,50 @@ it('keeps a saved topic independent of the assistant default', async () => {
   expect(state.agent.internal_updateAgentConfig).not.toHaveBeenCalled();
 });
 
-it('does not restore draft notebooks after the first send moves them to a topic', async () => {
+it('uses the assistant default on a topic with no saved choice', async () => {
+  state.chat.activeTopicId = 'legacy';
+  state.agent.agentMap.session = {
+    chatConfig: { autoCreateTopicThreshold: 2, defaultAutomaticRag: false },
+    id: 'one',
+  };
+  state.query.mockResolvedValue({ notebooks: [{ count: 1, id: 'one', title: 'One' }] });
+  const { result } = openMenu();
+  await waitFor(() =>
+    expect(getNotebookSelection('owner', 'session', 'legacy')?.hasPages).toBe(true),
+  );
+  expect(automaticControl(result.current).checked).toBe(false);
+  expect(state.save).not.toHaveBeenCalled();
+});
+
+it('moves the new choice with the first send while the assistant write is pending', async () => {
   state.chat.activeId = 'moving';
   state.chat.activeTopicId = undefined;
   state.agent.agentMap.moving = { id: 'one' };
   state.query.mockResolvedValue({ notebooks: [{ count: 1, id: 'one', title: 'One' }] });
   const { result } = openMenu();
   await waitFor(() => expect(getNotebookSelection('owner', 'moving')?.hasPages).toBe(true));
-  state.agent.internal_updateAgentConfig.mockImplementationOnce(async () => {
-    moveNotebookSelection('owner', 'moving', 'created', draftNotebookScope('owner', 'moving'));
+  let finish!: () => void;
+  state.agent.internal_updateAgentConfig.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  let saving!: Promise<void>;
+  act(() => {
+    saving = automaticControl(result.current).onUpdate('automatic', false);
   });
-  await act(() => automaticControl(result.current).onUpdate('automatic', false));
-  expect(getNotebookSelection('owner', 'moving', 'created')?.scope.notebooks).toEqual(['one']);
+  const immediate = draftNotebookScope('owner', 'moving');
+  await waitFor(() => expect(state.agent.internal_updateAgentConfig).toHaveBeenCalledOnce());
+  const pending = draftNotebookScope('owner', 'moving');
+  act(() => moveNotebookSelection('owner', 'moving', 'created', pending));
+  await act(async () => {
+    finish();
+    await saving;
+  });
+  const expected = { automatic: false, notebooks: ['one'] };
+  expect(immediate).toEqual(expected);
+  expect(pending).toEqual(expected);
+  expect(getNotebookSelection('owner', 'moving', 'created')?.scope).toEqual(expected);
   expect(draftNotebookScope('owner', 'moving')).toBeUndefined();
 });
 
@@ -178,11 +213,34 @@ it('restores the previous switch if the assistant write fails', async () => {
   state.chat.activeId = 'failed';
   state.chat.activeTopicId = undefined;
   state.agent.agentMap.failed = { id: 'one' };
-  state.agent.internal_updateAgentConfig.mockRejectedValueOnce(new Error('offline'));
   state.query.mockResolvedValue({ notebooks: [{ count: 1, id: 'one', title: 'One' }] });
-  const { result } = openMenu();
+  const { result, rerender } = openMenu();
   await waitFor(() => expect(result.current.length).toBeGreaterThan(0));
-  await act(() => automaticControl(result.current).onUpdate('automatic', false));
+  const apply = (id: string, patch: Partial<LobeAgentConfig>) => {
+    state.agent.agentMap[id] = { ...state.agent.agentMap[id], ...patch };
+  };
+  state.agent.internal_dispatchAgentMap.mockImplementationOnce(apply);
+  let fail!: () => void;
+  state.agent.internal_updateAgentConfig.mockImplementationOnce((id, patch) => {
+    apply(id, patch);
+    return new Promise((_, reject) => {
+      fail = () => reject(new Error('offline'));
+    });
+  });
+  let saving!: Promise<void>;
+  await act(async () => {
+    saving = automaticControl(result.current).onUpdate('automatic', false);
+  });
+  rerender();
+  expect(state.agent.agentMap.failed.chatConfig?.defaultAutomaticRag).toBe(false);
+  expect(draftNotebookScope('owner', 'failed')?.automatic).toBe(false);
+  await act(async () => {
+    fail();
+    await saving;
+  });
+  expect(state.agent.agentMap.failed.chatConfig?.defaultAutomaticRag).toBe(true);
+  expect(draftNotebookScope('owner', 'failed')?.automatic).toBe(true);
+  rerender();
   expect(state.agent.internal_dispatchAgentMap).toHaveBeenCalledWith('failed', {
     chatConfig: { defaultAutomaticRag: true },
   });

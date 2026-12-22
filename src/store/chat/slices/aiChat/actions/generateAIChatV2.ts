@@ -94,7 +94,7 @@ import {
 } from '@/store/chat/utils/deferredBrowserGeneration';
 import { getFileStoreState } from '@/store/file/store';
 import { globalHelpers } from '@/store/global/helpers';
-import { getNotebookSelection, moveNotebookSelection } from '@/store/knowledgeBase/selection';
+import { draftNotebookScope, moveNotebookSelection } from '@/store/knowledgeBase/selection';
 import { getSessionStoreState } from '@/store/session';
 import { getSkillSelectionKey, getSkillStoreState } from '@/store/skill';
 import { useUserStore } from '@/store/user';
@@ -266,6 +266,9 @@ export const generateAIChatV2: StateCreator<
 
     // Capture before the first await. useSend clears the editor without waiting.
     const jsonState = inputEditorTempState ?? mainInputEditor?.getJSONState();
+    const knowledge = !activeTopicId
+      ? draftNotebookScope(requestedScope, activeId, getAgentStoreState().agentMap[activeId])
+      : undefined;
     // Topic creation and deferred enqueue can both finish after navigation.
     const ragQuery = !onlyAddUserMessage && get().internal_shouldUseRAG() ? message : undefined;
 
@@ -572,9 +575,6 @@ export const generateAIChatV2: StateCreator<
         alt: f.file?.name || f.id,
       }));
 
-    const knowledge = !activeTopicId
-      ? getNotebookSelection(requestedScope, activeId)?.scope
-      : undefined;
     const messageMetadata =
       metadata || activatedSkillIds?.length || knowledge
         ? {

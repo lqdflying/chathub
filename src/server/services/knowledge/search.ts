@@ -8,6 +8,7 @@ import { and, cosineDistance, desc, eq, exists, inArray, isNotNull, sql } from '
 
 import { serverFeatureFlags } from '@/config/featureFlags';
 import { ChunkModel } from '@/database/models/chunk';
+import { getAssistantNotebookScope } from '@/database/models/topic';
 import {
   agents,
   chatGroupsAgents,
@@ -84,14 +85,12 @@ export async function messageScope(
       ? { automatic: true, notebooks: [member.id] }
       : { automatic: false, notebooks: [] };
   }
-  const { rows } = await db.execute<{
-    id: string;
-  }>(sql`
-    SELECT a.id FROM agents a JOIN agents_to_sessions x ON a.id=x.agent_id
-        JOIN sessions s ON s.id=x.session_id WHERE x.user_id=${userId} AND a.user_id=${userId} AND s.user_id=${userId}
-        AND ${message.sessionId && message.sessionId !== 'inbox' ? sql`s.id=${message.sessionId}` : sql`s.slug='inbox'`} LIMIT 1
-  `);
-  return { automatic: true, notebooks: rows.map((r) => r.id) };
+  return (
+    (await getAssistantNotebookScope(db, userId, message.sessionId)) ?? {
+      automatic: true,
+      notebooks: [],
+    }
+  );
 }
 
 // A file can be shared by several pages. Require a live attachment in the

@@ -5,6 +5,7 @@ import { useSendMessage } from '@/app/[variants]/(main)/chat/(workspace)/@conver
 import { useSend } from '@/app/[variants]/(main)/chat/(workspace)/@conversation/features/ChatInput/useSend';
 import { MAIN_PASTED_TEXT_SCOPE, usePastedTextStore } from '@/features/ChatInput/pastedText';
 import { conversationGenerationService } from '@/services/conversationGeneration';
+import { useAgentStore } from '@/store/agent';
 import { useChatStore } from '@/store/chat';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { currentQueueTarget } from '@/store/chat/utils/messageQueue';
@@ -118,6 +119,29 @@ describe('topic queue in the chat store', () => {
     );
     expect(useChatStore.getState().queueSubmissions).toEqual({});
     expect(useChatStore.getState().activeTopicId).toBe('other');
+  });
+
+  it('queues the assistant default before the knowledge picker mounts', async () => {
+    const previous = useAgentStore.getState();
+    const request = vi
+      .spyOn(conversationGenerationService, 'queueMessage')
+      .mockResolvedValue(undefined);
+    try {
+      useAgentStore.setState({
+        agentMap: { [sessionId]: { chatConfig: { defaultAutomaticRag: false }, id: 'one' } },
+      });
+      useChatStore.setState({ activeTopicId: undefined, internal_shouldUseRAG: () => false });
+      useChatStore
+        .getState()
+        .attachConversationGeneration({ ...active, operationId: 'default', topicId: undefined });
+      await useChatStore.getState().queueMessage({ message: 'question', operationId: 'default' });
+      expect(request.mock.calls[0][0].config.knowledge).toEqual({
+        automatic: false,
+        notebooks: ['one'],
+      });
+    } finally {
+      useAgentStore.setState(previous, true);
+    }
   });
 
   it('captures the notebook selection while queueing on an untitled topic', async () => {

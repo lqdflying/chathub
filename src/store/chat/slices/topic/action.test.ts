@@ -10,6 +10,7 @@ import { chatService } from '@/services/chat';
 import { conversationGenerationService } from '@/services/conversationGeneration';
 import { messageService } from '@/services/message';
 import { topicService } from '@/services/topic';
+import { useAgentStore } from '@/store/agent';
 import { deferredBrowserGenerationLaneKey } from '@/store/chat/utils/deferredBrowserGeneration';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { useSessionStore } from '@/store/session';
@@ -1873,6 +1874,28 @@ describe('topic action', () => {
         topicLoadingIds: [],
       });
       expect(useChatStore.getState().topicMaps['test-session-id']).toBeUndefined();
+    });
+
+    it('saves the assistant default before the knowledge picker mounts', async () => {
+      const previous = useAgentStore.getState();
+      const session = 'cold-session';
+      try {
+        useAgentStore.setState({
+          agentMap: { [session]: { chatConfig: { defaultAutomaticRag: false }, id: 'notebook' } },
+        });
+        useChatStore.setState({
+          activeId: session,
+          activeSessionType: 'agent',
+          messagesMap: { [messageMapKey(session)]: [{ id: 'question' }] as UIChatMessage[] },
+        });
+        const create = vi.spyOn(topicService, 'createTopic').mockResolvedValue('saved');
+        await useChatStore.getState().createTopic();
+        expect(create.mock.calls[0][0].metadata).toMatchObject({
+          knowledge: { automatic: false, notebooks: ['notebook'] },
+        });
+      } finally {
+        useAgentStore.setState(previous, true);
+      }
     });
 
     it('should create a new topic and update the store', async () => {

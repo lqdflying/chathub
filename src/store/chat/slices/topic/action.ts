@@ -34,6 +34,7 @@ import {
   isAccountMutationCurrent,
 } from '@/store/accountMutation';
 import type { AccountMutationSnapshot } from '@/store/accountMutation';
+import { getAgentStoreState } from '@/store/agent';
 import type { ChatStore } from '@/store/chat';
 import type { ChatStoreState } from '@/store/chat/initialState';
 import {
@@ -1254,7 +1255,11 @@ export const chatTopic: StateCreator<
           getSkillStoreState(),
         );
     const knowledge = !get().activeTopicId
-      ? draftNotebookScope(accountMutationSnapshot.scope, requestedContainerId)
+      ? draftNotebookScope(
+          accountMutationSnapshot.scope,
+          requestedContainerId,
+          input.groupId ? undefined : getAgentStoreState().agentMap[requestedContainerId],
+        )
       : undefined;
     const params =
       skillIds.length || knowledge

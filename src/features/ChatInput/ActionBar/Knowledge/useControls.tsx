@@ -40,10 +40,9 @@ export const useControls = ({
   const assistantDraft = !topicId && !group;
   const agent = useAgentStore((s) => s.agentMap[session]?.id);
   const assistantDefault = useAgentStore((s) =>
-    assistantDraft ? s.agentMap[session]?.chatConfig?.defaultAutomaticRag : undefined,
+    group ? undefined : s.agentMap[session]?.chatConfig?.defaultAutomaticRag,
   );
   const automatic = assistantDefault ?? true;
-  const waitingForAgent = assistantDraft && !agent;
   const key = selectionKey(account ?? '', session, topicId);
   const selected = useNotebookSelections((s) => s[key]);
   const queryKey = ['notebook-selection', key];
@@ -62,6 +61,7 @@ export const useControls = ({
   const fallback = { automatic, notebooks: current ? [current] : [] };
   // A send can return an older topic snapshot after the notebook selection was saved.
   const savedScope = data?.scope ?? topicScope;
+  const waitingForAgent = !group && !agent && !savedScope;
   const scope = selected?.scope ?? savedScope ?? fallback;
   const title = (n: (typeof choices)[number]) =>
     n.inbox ? t('workspace.inbox') : n.id === 'library' ? t('workspace.library') : n.title;
@@ -83,12 +83,12 @@ export const useControls = ({
     const draft = useNotebookSelections.getState()[key];
     if (!data) {
       // The first send can create a topic before the notebook list arrives.
-      if (agent && assistantDefault !== undefined && !draft)
+      if (assistantDraft && agent && assistantDefault !== undefined && !draft)
         cache({ automatic: assistantDefault, notebooks: [agent] });
       return;
     }
     const next = savedScope ?? (!topicId && !draft?.speakerNotebooks ? draft?.scope : undefined);
-    if (assistantDraft && next && next.automatic !== automatic) {
+    if (assistantDraft && next && next.automatic !== automatic && !writes.has(key)) {
       cache({ ...next, automatic });
     } else if (next || current || group) cache(next ?? fallback, group && !next);
   }, [data, key, current, savedScope, group, assistantDefault, agent, enabled, account]);
@@ -96,8 +96,7 @@ export const useControls = ({
     setUpdating(true);
     const save = async () => {
       if (authSelectors.currentUserScope(useUserStore.getState()) !== account) return;
-      const previous = useNotebookSelections.getState()[key];
-      const before = previous?.scope ?? scope;
+      const before = useNotebookSelections.getState()[key]?.scope ?? scope;
       const next =
         id === 'automatic'
           ? { ...before, automatic: checked }
@@ -109,24 +108,29 @@ export const useControls = ({
             };
       if (topicId) await lambdaClient.notebook.setSelection.mutate({ scope: next, topicId });
       if (assistantDraft && id === 'automatic') {
+        // Send and Save Topic can read the draft before the agent write starts.
+        cache(next);
         const store = useAgentStore.getState();
         try {
           await store.internal_updateAgentConfig(session, {
             chatConfig: { defaultAutomaticRag: checked },
           });
         } catch (error) {
-          // The agent store applies this patch optimistically, even if the request fails.
           if (
             authSelectors.currentUserScope(useUserStore.getState()) === account &&
             useAgentStore.getState().scopeGeneration === store.scopeGeneration
-          )
+          ) {
             store.internal_dispatchAgentMap(session, {
               chatConfig: { defaultAutomaticRag: before.automatic },
             });
+            // Never restore a draft already moved to a topic or replaced by another choice.
+            const draft = useNotebookSelections.getState()[key];
+            if (draft?.scope === next)
+              useNotebookSelections.setState({ [key]: { ...draft, scope: before } });
+          }
           throw error;
         }
-        // A concurrent send may have moved this draft into a saved topic.
-        if (useNotebookSelections.getState()[key] !== previous) return;
+        return;
       }
       if (authSelectors.currentUserScope(useUserStore.getState()) !== account) return;
       cache(next);
@@ -146,7 +150,8 @@ export const useControls = ({
           session,
         );
     };
-    const write = (writes.get(key) ?? Promise.resolve()).then(save, save);
+    const pendingWrite = writes.get(key);
+    const write = pendingWrite ? pendingWrite.then(save, save) : save();
     writes.set(key, write);
     try {
       await write;

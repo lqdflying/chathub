@@ -91,6 +91,24 @@ const topicMatchesContainer = (
   (topic.groupId ?? null) === (params.groupId ?? null) &&
   (topic.sessionId ?? null) === (params.sessionId ?? null);
 
+export const getAssistantNotebookScope = async (
+  db: LobeChatDatabase | Transaction,
+  userId: string,
+  sessionId?: string | null,
+) => {
+  const { rows } = await db.execute<{ automatic: boolean | null; id: string }>(sql`
+    SELECT a.id, a.chat_config -> 'defaultAutomaticRag' AS automatic
+    FROM agents a
+    JOIN agents_to_sessions x ON a.id = x.agent_id
+    JOIN sessions s ON s.id = x.session_id
+    WHERE x.user_id = ${userId} AND a.user_id = ${userId} AND s.user_id = ${userId}
+      AND ${sessionId && sessionId !== INBOX_SESSION_ID ? sql`s.id = ${sessionId}` : sql`s.slug = ${INBOX_SESSION_ID}`}
+    LIMIT 1
+  `);
+  const agent = rows[0];
+  if (agent) return { automatic: agent.automatic ?? true, notebooks: [agent.id] };
+};
+
 const reparentTopicMessages = async (
   tx: Transaction,
   userId: string,
@@ -594,8 +612,14 @@ export class TopicModel {
 
     try {
       return await this.db.transaction(async (tx) => {
+        // A cold client can create a topic before it loads the assistant or its notebooks.
+        const knowledge =
+          !params.groupId && !params.metadata?.knowledge
+            ? await getAssistantNotebookScope(tx, this.userId, params.sessionId)
+            : undefined;
         const insertData = {
           ...params,
+          ...(knowledge && { metadata: { ...params.metadata, knowledge } }),
           ...(clientId ? { clientId } : {}),
           groupId: params.groupId || null,
           id,

@@ -25,7 +25,7 @@ import {
 } from '@/store/chat/utils/conversationClearGeneration';
 import { currentQueueTarget, messageQueueKey } from '@/store/chat/utils/messageQueue';
 import { globalHelpers } from '@/store/global/helpers';
-import { getNotebookSelection } from '@/store/knowledgeBase/selection';
+import { draftNotebookScope } from '@/store/knowledgeBase/selection';
 import { useUserStore } from '@/store/user';
 
 export interface MessageQueueAction {
@@ -119,7 +119,9 @@ export const messageQueue: StateCreator<
         config: {
           ...config,
           debugSpanId: createGenerationDebugSpanId(),
-          knowledge: !topicId ? getNotebookSelection(account.scope, sessionId)?.scope : undefined,
+          knowledge: !topicId
+            ? draftNotebookScope(account.scope, sessionId, agent.agentMap[sessionId])
+            : undefined,
         },
         content,
         fileIds: files?.map((file) => file.id) ?? [],
