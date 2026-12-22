@@ -489,6 +489,40 @@ describe('chatRAG actions', () => {
   });
 
   describe('internal_shouldUseRAG', () => {
+    it('uses the notebook selection for the next send even if a late response has older settings', () => {
+      const owner = vi.spyOn(authSelectors, 'currentUserScope').mockReturnValue('local');
+      const previous = useChatStore.getState();
+      const selections = useNotebookSelections.getState();
+      try {
+        const key = selectionKey('local', 'session', 'topic');
+        const scope = { automatic: false, notebooks: ['one'] };
+        useChatStore.setState({ activeId: 'session', activeTopicId: 'topic' });
+        useNotebookSelections.setState({ [key]: { hasPages: true, names: [], scope } });
+        const chat = useChatStore.getState();
+        chat.internal_refreshAiChat({
+          messages: [],
+          sessionId: 'session',
+          topicId: 'topic',
+          topics: [
+            {
+              createdAt: 1,
+              id: 'topic',
+              metadata: { knowledge: { ...scope, automatic: true } },
+              title: 'Saved',
+              updatedAt: 1,
+            },
+          ],
+        });
+        expect(chat.internal_shouldUseRAG()).toBe(false);
+        useNotebookSelections.setState(selections, true);
+        expect(chat.internal_shouldUseRAG()).toBe(true);
+      } finally {
+        owner.mockRestore();
+        useNotebookSelections.setState(selections, true);
+        useChatStore.setState(previous, true);
+      }
+    });
+
     it('uses the speaking member by default without saving a group-wide selection', () => {
       const owner = vi.spyOn(authSelectors, 'currentUserScope').mockReturnValue('local');
       const previous = useChatStore.getState();

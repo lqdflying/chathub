@@ -3,7 +3,7 @@ import { ExternalLink, LibraryBig } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import useSWR from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 
 import { message } from '@/components/AntdStaticMethods';
 import { lambdaClient } from '@/libs/trpc/client';
@@ -41,9 +41,12 @@ export const useControls = ({
   const agent = useAgentStore((s) => agentSelectors.currentAgentConfig(s)?.id);
   const key = selectionKey(account ?? '', session, topicId);
   const selected = useNotebookSelections((s) => s[key]);
-  const { data, mutate } = useSWR(
-    enabled && account && !pending ? ['notebook-selection', key] : null,
+  const queryKey = ['notebook-selection', key];
+  const { mutate } = useSWRConfig();
+  const { data } = useSWR(
+    enabled && account && !pending ? queryKey : null,
     () => lambdaClient.notebook.selection.query({ topicId }),
+    { dedupingInterval: 0 },
   );
   const choices = data?.notebooks ?? [];
   const current = group
@@ -52,7 +55,9 @@ export const useControls = ({
       ? (choices.find((n) => n.inbox)?.id ?? agent)
       : choices.find((n) => n.id === agent)?.id;
   const fallback = { automatic: true, notebooks: current ? [current] : [] };
-  const scope = selected?.scope ?? data?.scope ?? topicScope ?? fallback;
+  // A send can return an older topic snapshot after the notebook selection was saved.
+  const savedScope = data?.scope ?? topicScope;
+  const scope = selected?.scope ?? savedScope ?? fallback;
   const title = (n: (typeof choices)[number]) =>
     n.inbox ? t('workspace.inbox') : n.id === 'library' ? t('workspace.library') : n.title;
   const cache = (value: KnowledgeScope, speakerDefault = false) => {
@@ -69,12 +74,11 @@ export const useControls = ({
     });
   };
   useEffect(() => {
-    if (!data || writes.has(key)) return;
+    if (!data) return;
     const draft = useNotebookSelections.getState()[key];
-    const next =
-      topicScope ?? data.scope ?? (!topicId && !draft?.speakerNotebooks ? draft?.scope : undefined);
+    const next = savedScope ?? (!topicId && !draft?.speakerNotebooks ? draft?.scope : undefined);
     if (next || current || group) cache(next ?? fallback, group && !next);
-  }, [data, key, current, topicScope, group]);
+  }, [data, key, current, savedScope, group]);
   const update = async (id: string, checked: boolean) => {
     setUpdating(true);
     const save = async () => {
@@ -92,7 +96,9 @@ export const useControls = ({
       if (topicId) await lambdaClient.notebook.setSelection.mutate({ scope: next, topicId });
       if (authSelectors.currentUserScope(useUserStore.getState()) !== account) return;
       cache(next);
-      if (topicId && data) void mutate({ ...data, scope: next }, { revalidate: false });
+      // Invalidate even the first read if it started before this save.
+      if (topicId)
+        void mutate(queryKey, { notebooks: choices, scope: next }, { revalidate: !data });
       const chat = useChatStore.getState();
       const topic = chat.topicMaps[session]?.find((row) => row.id === topicId);
       if (topic && topicId)
@@ -117,7 +123,7 @@ export const useControls = ({
       setUpdating(false);
     }
   };
-  if (pending) return [];
+  if (pending || (!data && !topicScope && !selected)) return [];
   const items: ItemType[] = [
     {
       key: 'automatic',

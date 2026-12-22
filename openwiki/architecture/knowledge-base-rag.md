@@ -133,6 +133,14 @@ access. The draft travels with topic creation and temporary user messages.
 While a client-generated topic ID is pending, the Knowledge control uses
 [SWR conditional fetching](https://swr.vercel.app/docs/conditional-fetching)
 to postpone `notebook.selection` until the server has saved the topic.
+
+The composer and the send action use the notebook selection for the current
+account, assistant or group, and topic. Topic metadata supplies a fallback
+because a send response can contain an older copy. A successful save
+[updates the original SWR key](https://swr.vercel.app/docs/mutation#avoid-race-conditions)
+and invalidates earlier reads. If the first read was still pending, the
+composer fetches the notebook list again to recover page counts.
+
 Summary updates preserve the saved selection. Both chat producers resolve
 scope from persisted messages and topic ownership. The file set comes from
 `notebookFileScope`. It checks file and page ownership and requires an

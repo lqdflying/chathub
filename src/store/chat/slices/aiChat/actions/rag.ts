@@ -348,7 +348,7 @@ export const chatRag: StateCreator<ChatStore, [['zustand/devtools', never]], [],
     const saved = topicMaps?.[activeId]?.find((t) => t.id === activeTopicId)?.metadata?.knowledge;
     if (!saved && entry?.speakerNotebooks)
       return !!speakerIds?.some((id) => entry.speakerNotebooks?.includes(id));
-    const scope = saved ?? entry?.scope;
+    const scope = entry?.scope ?? saved;
     if (scope) return scope.automatic && scope.notebooks.length > 0 && (!entry || entry.hasPages);
     return false;
   },
