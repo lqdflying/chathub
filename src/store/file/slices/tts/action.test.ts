@@ -1,12 +1,14 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { modal } from '@/components/AntdStaticMethods';
 import { fileService } from '@/services/file';
 import { createServerConfigStore } from '@/store/serverConfig/store';
 import { useUserStore } from '@/store/user';
 
 import { useFileStore as useStore } from '../../store';
 
+vi.mock('@/components/AntdStaticMethods', () => ({ modal: { warning: vi.fn() } }));
 vi.mock('zustand/traditional', async (importOriginal) => await importOriginal());
 vi.mock('@/const/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/const/auth')>()),
@@ -61,6 +63,19 @@ const createDeferred = <Value>() => {
 };
 
 describe('TTSFileAction', () => {
+  it('returns and displays notebook references blocking audio cleanup', async () => {
+    const blockedBy = [
+      { deleted: true, fileId: 'audio', fileName: 'clip.mp3', pageId: 'p', title: 'Note' },
+    ];
+    vi.spyOn(fileService, 'removeFile').mockResolvedValue({ blockedBy });
+    await expect(useStore.getState().removeTTSFile('audio')).resolves.toEqual({ blockedBy });
+    expect(modal.warning).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.objectContaining({ props: { references: blockedBy } }),
+      }),
+    );
+  });
+
   // Test for removeTTSFile
   it('removeTTSFile should call fileService.removeFile', async () => {
     const fileId = 'tts-file-id';
@@ -154,8 +169,17 @@ describe('TTSFileAction', () => {
       expect(createdFileId).toBeUndefined();
     });
 
-    it('allows explicit removal to settle without requiring active navigation identity', async () => {
-      const removalFinished = createDeferred<void>();
+    it('suppresses blocked audio cleanup results after account invalidation', async () => {
+      const blockedBy = [
+        {
+          deleted: false,
+          fileId: 'target-tts-file',
+          fileName: 'private',
+          pageId: 'p',
+          title: 'Old page',
+        },
+      ];
+      const removalFinished = createDeferred<{ blockedBy: typeof blockedBy }>();
       const removeFile = vi
         .spyOn(fileService, 'removeFile')
         .mockReturnValue(removalFinished.promise);
@@ -169,11 +193,12 @@ describe('TTSFileAction', () => {
         useUserStore.setState((state) => ({
           ownershipInvalidationGeneration: state.ownershipInvalidationGeneration + 1,
         }));
-        removalFinished.resolve();
+        removalFinished.resolve({ blockedBy });
       });
 
       await expect(removalPromise).resolves.toBeUndefined();
       expect(removeFile).toHaveBeenCalledTimes(1);
+      expect(modal.warning).not.toHaveBeenCalled();
     });
   });
 

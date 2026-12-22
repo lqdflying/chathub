@@ -43,8 +43,9 @@ const fileProcedure = authedProcedure.use(serverDatabase).use(async (opts) => {
 // This also covers a page that attached the file after the user opened the dialog.
 const blockingPages = async (model: FileModel, ids: string[], error: unknown) => {
   const cause = error instanceof Error && error.cause ? error.cause : error;
-  if (!cause || typeof cause !== 'object' || !('code' in cause) || cause.code !== '23503')
-    throw error;
+  if (!cause || typeof cause !== 'object' || !('code' in cause)) throw error;
+  // ON DELETE RESTRICT uses restrict_violation starting with PostgreSQL 18.
+  if (cause.code !== '23503' && cause.code !== '23001') throw error;
   const references = await model.listPageReferences(ids);
   if (!references.length) throw error;
   return { blockedBy: references };

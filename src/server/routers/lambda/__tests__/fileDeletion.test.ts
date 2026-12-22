@@ -18,6 +18,7 @@ import { fileRouter } from '../file';
 const getServerDB = vi.hoisted(() => vi.fn());
 const storage = vi.hoisted(() => ({ deleteFile: vi.fn(), deleteFiles: vi.fn() }));
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB }));
+vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://chat.example.com' } }));
 vi.mock('@/const/auth', async (load) => ({
   ...(await load<typeof import('@/const/auth')>()),
   enableAuth: true,

@@ -1,6 +1,7 @@
 import { SWRResponse } from 'swr';
 import { StateCreator } from 'zustand/vanilla';
 
+import { showBlockingPages } from '@/components/BlockingPages';
 import { useClientDataSWR } from '@/libs/swr';
 import { fileService } from '@/services/file';
 import {
@@ -33,7 +34,7 @@ const isTTSMutationCurrent = (
   state.scopeGeneration === snapshot.scopeGeneration;
 
 export interface TTSFileAction {
-  removeTTSFile: (id: string) => Promise<void>;
+  removeTTSFile: typeof fileService.removeFile;
 
   uploadTTSByArrayBuffers: (
     messageId: string,
@@ -53,7 +54,10 @@ export const createTTSFileSlice: StateCreator<
     const mutationSnapshot = captureTTSMutationSnapshot(get());
     if (!mutationSnapshot || !isTTSMutationCurrent(get(), mutationSnapshot)) return;
 
-    await fileService.removeFile(id);
+    const result = await fileService.removeFile(id);
+    if (!isTTSMutationCurrent(get(), mutationSnapshot)) return;
+    if (result?.blockedBy) showBlockingPages(result.blockedBy);
+    return result;
   },
   uploadTTSByArrayBuffers: async (messageId, arrayBuffers) => {
     const mutationSnapshot = captureTTSMutationSnapshot(get());

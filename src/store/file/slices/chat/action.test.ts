@@ -2,7 +2,7 @@ import { setChunkableFileCapabilities } from '@lobechat/utils';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { notification } from '@/components/AntdStaticMethods';
+import { modal, notification } from '@/components/AntdStaticMethods';
 import { fileService } from '@/services/file';
 import { ragService } from '@/services/rag';
 import { uploadService } from '@/services/upload';
@@ -19,6 +19,7 @@ vi.mock('@/const/auth', async (importOriginal) => ({
 
 // Mock necessary modules and functions
 vi.mock('@/components/AntdStaticMethods', () => ({
+  modal: { warning: vi.fn() },
   notification: {
     error: vi.fn(),
   },
@@ -92,6 +93,39 @@ describe('useFileStore:chat', () => {
     expect(result.current.chatUploadFileList).toEqual([]);
   });
 
+  it('keeps a notebook attachment listed and warns until deletion succeeds', async () => {
+    const blockedBy = [
+      { deleted: false, fileId: 'saved', fileName: 'a.txt', pageId: 'note', title: 'Note' },
+    ];
+    const remove = vi
+      .spyOn(fileService, 'removeFile')
+      .mockResolvedValueOnce({ blockedBy })
+      .mockResolvedValueOnce(undefined);
+    const upload = { file: new File(['a'], 'a.txt'), id: 'saved', status: 'success' as const };
+    useStore.setState({ chatUploadFileList: [upload] });
+    await useStore.getState().removeChatUploadFile('saved');
+    expect(remove).toHaveBeenCalledWith('saved');
+    expect(useStore.getState().chatUploadFileList).toEqual([upload]);
+    expect(modal.warning).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.objectContaining({ props: { references: blockedBy } }),
+      }),
+    );
+    await useStore.getState().removeChatUploadFile('saved');
+    expect(useStore.getState().chatUploadFileList).toEqual([]);
+    expect(modal.warning).toHaveBeenCalledOnce();
+  });
+
+  it('dismisses a pending file locally without treating its name as a stored ID', async () => {
+    const remove = vi.spyOn(fileService, 'removeFile').mockResolvedValue(undefined);
+    useStore.setState({
+      chatUploadFileList: [{ file: new File(['a'], 'a.txt'), id: 'a.txt', status: 'pending' }],
+    });
+    await useStore.getState().removeChatUploadFile('a.txt');
+    expect(useStore.getState().chatUploadFileList).toEqual([]);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
   describe('account mutation ownership', () => {
     it('blocks upload and removal during a same-scope owner mismatch', async () => {
       const existingFiles = [{ id: 'account-a-file', status: 'success' }] as any;
@@ -162,7 +196,16 @@ describe('useFileStore:chat', () => {
     });
 
     it('does not touch the current file list when removal settles after invalidation', async () => {
-      const removalFinished = createDeferred<void>();
+      const blockedBy = [
+        {
+          deleted: false,
+          fileId: 'remove-file',
+          fileName: 'private',
+          pageId: 'old',
+          title: 'Old page',
+        },
+      ];
+      const removalFinished = createDeferred<{ blockedBy: typeof blockedBy }>();
       vi.spyOn(fileService, 'removeFile').mockReturnValue(removalFinished.promise);
       useStore.setState({
         chatUploadFileList: [
@@ -182,13 +225,14 @@ describe('useFileStore:chat', () => {
           ownershipInvalidationGeneration: state.ownershipInvalidationGeneration + 1,
         }));
         useStore.setState({ chatUploadFileList: currentAccountFiles });
-        removalFinished.resolve();
+        removalFinished.resolve({ blockedBy });
       });
       await act(async () => {
         await removalPromise;
       });
 
       expect(useStore.getState().chatUploadFileList).toBe(currentAccountFiles);
+      expect(modal.warning).not.toHaveBeenCalled();
     });
   });
 

@@ -28,10 +28,13 @@ owned file IDs. The authenticated `/webapi/knowledge/:id` route resolves them
 to S3 bytes. A referenced file cannot be removed while still linked.
 
 The file API protects attachments during single and batch deletion.
-After a foreign key violation rolls back the transaction, the file router
-looks up the selected files in `knowledge_page_files`, including pages in
-Trash. It checks ownership of both files and pages and returns `blockedBy`
-with file names and page links. No storage cleanup runs on this path. Other failures propagate normally.
+After rollback, the file router checks SQLSTATE `23503` and `23001` because
+[PostgreSQL 18 changed the code for RESTRICT](https://www.postgresql.org/docs/18/release-18.html).
+It returns `blockedBy` only for owned files with matching owned pages in
+`knowledge_page_files`, including Trash. Other errors propagate. No storage
+cleanup runs for a blocked delete. Chat keeps the registered upload in the
+composer. Chat and audio cleanup show the blocking pages only while the
+original account and file store are current.
 
 The workspace sends `notebook.emptyTrash` the page IDs and revisions captured
 when the dialog opened. Under the same account lock as `writePage`, the transaction
@@ -347,7 +350,12 @@ that its task is still current, so a superseded retry cannot overwrite vectors
 written by a newer task.
 
 Page saves queue missing parses. Explicit `notebook.reindex` marks the
-page job with `repairAttachments`. The worker checks the current revision,
+page job with `repairAttachments`. [Graphile replaces pending object payloads](https://github.com/graphile/worker/blob/v0.17.3/website/docs/job-key.md)
+when a save uses the same key. Enqueue reads the repair flag from the
+[public jobs view](https://github.com/graphile/worker/blob/v0.17.3/website/docs/jobs-view.md)
+and carries it forward with the newest revision. Reindex queues the job
+while it holds the page row lock. Once the job finishes, later autosaves
+return to normal indexing. The worker checks the current revision,
 parse and embedding task states, chunk counts and the active embedding
 fingerprint. It retries missing or failed parsing, reuses extracted text
 for incomplete embeddings and skips active tasks or complete indexes.

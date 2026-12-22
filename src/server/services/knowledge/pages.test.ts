@@ -2,7 +2,7 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { FileSource } from '@lobechat/types';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { makeWorkerUtils } from 'graphile-worker';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -43,7 +43,6 @@ import {
   previewKnowledge,
 } from '../conversationTools';
 import { indexPage, reindexPages } from './indexing';
-import * as pageStore from './pages';
 import { emptyTrash, getPage, pageDetail, references, writePage } from './pages';
 import { loadKnowledgeReferences } from './references';
 import { messageScope, notebookFileScope, retrieveKnowledge, scopeFiles, searchKnowledge } from './search';
@@ -500,21 +499,40 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
     expect(tasks.parse.mock.calls.map(([id]) => id)).toEqual([missing.id]);
     expect(tasks.embed).not.toHaveBeenCalled();
     tasks.parse.mockClear();
-    const enqueued = vi.spyOn(pageStore, 'enqueuePageIndex');
-    onTestFinished(() => {
-      enqueued.mockRestore();
-    });
     expect(await reindexPages(db, userId, page.id)).toBe(1);
-    const [, , scheduledId, revision, repairAttachments] = enqueued.mock.calls[0];
-    expect(scheduledId).toEqual(page.id);
-    expect(repairAttachments).toBe(true);
-    await indexPage(db, { id: scheduledId, repairAttachments, revision, userId });
+    const edit = await db.transaction((tx) =>
+      writePage(tx, userId, {
+        ...initial,
+        id: page.id,
+        markdown: page.markdown + '\n\nEdited during reindex.',
+        revision: page.revision,
+      }),
+    );
+    const takeJob = async () => {
+      const { rows } = await db.execute<{ payload: Parameters<typeof indexPage>[1] }>(sql`
+        SELECT (graphile_worker.remove_job(${'knowledge:' + page.id})).payload AS payload
+      `);
+      return rows[0].payload;
+    };
+    const queued = await takeJob();
+    expect(queued).toMatchObject({ id: page.id, revision: edit.revision, userId });
+    await indexPage(db, queued);
     expect(tasks.parse.mock.calls.map(([id]) => id).sort()).toEqual([missing.id, failed.id].sort());
     expect(tasks.parse.mock.calls.every((call) => call[2].embedAfterParse === true)).toBe(true);
     expect(tasks.embed.mock.calls.map(([id]) => id).sort()).toEqual(
       [failedVector.id, noVector.id, stale.id].sort(),
     );
     expect((await getPage(db, userId, page.id)).indexStatus).toBe('ready');
+    await db.transaction((tx) =>
+      writePage(tx, userId, {
+        ...initial,
+        id: page.id,
+        markdown: edit.markdown,
+        revision: edit.revision,
+        title: 'Next edit',
+      }),
+    );
+    expect((await takeJob()).repairAttachments).toBe(false);
   });
 
   it('reads extracted text from scoped attachment URLs and refuses other files', async () => {

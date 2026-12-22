@@ -3,6 +3,7 @@ import { t } from 'i18next';
 import { StateCreator } from 'zustand/vanilla';
 
 import { notification } from '@/components/AntdStaticMethods';
+import { showBlockingPages } from '@/components/BlockingPages';
 import { FILE_UPLOAD_BLACKLIST } from '@/const/file';
 import { fileService } from '@/services/file';
 import { ServerService } from '@/services/file/server';
@@ -76,13 +77,19 @@ export const createFileSlice: StateCreator<
     const mutationSnapshot = captureFileMutationSnapshot(get());
     if (!mutationSnapshot) return;
 
-    const { dispatchChatUploadFileList } = get();
+    const upload = get().chatUploadFileList.find((item) => item.id === id);
+    if (!upload) return;
 
-    if (!isFileMutationCurrent(get(), mutationSnapshot)) return;
-    dispatchChatUploadFileList({ id, type: 'removeFile' });
-    if (!isFileMutationCurrent(get(), mutationSnapshot)) return;
-
-    await fileService.removeFile(id);
+    // Before registration the row ID is the local filename, not a database key.
+    if (upload.status === 'success') {
+      const result = await fileService.removeFile(id);
+      if (!isFileMutationCurrent(get(), mutationSnapshot)) return;
+      if (result?.blockedBy) {
+        showBlockingPages(result.blockedBy);
+        return;
+      }
+    }
+    get().dispatchChatUploadFileList({ id, type: 'removeFile' });
   },
 
   startAsyncTask: async (id, runner, onFileItemUpdate) => {

@@ -104,10 +104,22 @@ export const enqueuePageIndex = async (
       .where(and(eq(pages.id, id), eq(pages.userId, userId), eq(pages.revision, revision)));
     return;
   }
+  // Graphile replaces an object payload on autosave. Its public jobs view
+  // exposes flags, so the next revision can inherit a requested repair.
+  const key = 'knowledge:' + id;
   await db.execute(sql`
+    WITH request AS (
+      SELECT ${repairAttachments}::boolean OR EXISTS (
+        SELECT 1 FROM graphile_worker.jobs
+        WHERE key = ${key} AND task_identifier = 'index_knowledge_page'
+          AND flags ? 'repairAttachments' AND (locked_at IS NOT NULL OR attempts < max_attempts)
+      ) AS repair
+    )
     SELECT graphile_worker.add_job('index_knowledge_page',
-        ${JSON.stringify({ id, repairAttachments, revision, userId })}::json, run_at := now()+interval '4 seconds',
-        job_key := ${'knowledge:' + id}, job_key_mode := 'replace', max_attempts := 3)
+        (${JSON.stringify({ id, revision, userId })}::jsonb || jsonb_build_object('repairAttachments', repair))::json,
+        run_at := now()+interval '4 seconds', job_key := ${key}, job_key_mode := 'replace',
+        flags := CASE WHEN repair THEN ARRAY['repairAttachments'] END, max_attempts := 3)
+    FROM request
   `);
 };
 

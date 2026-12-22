@@ -36,7 +36,7 @@ export default {
       copyUrlSuccess: '文件地址复制成功',
       createChunkingTask: '准备中...',
       deleteBlocked: '未删除任何文件',
-      deleteBlockedHelp: '以下笔记页面仍在使用所选文件。请移除附件链接并保存各页面，或取消选择这些文件。回收站中的页面需先恢复才能编辑。',
+      deleteBlockedHelp: '以下笔记页面仍在使用这些文件。请移除附件链接并保存各页面，然后重试删除。回收站中的页面需先恢复才能编辑。',
       deleteSuccess: '文件删除成功',
       downloading: '文件下载中...',
       inTrash: '回收站',

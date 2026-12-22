@@ -26,6 +26,7 @@ function createCallerWithCtx(partialCtx: any = {}) {
     create: vi.fn().mockResolvedValue({ id: 'test-id' }),
     repairGlobalFile: vi.fn().mockResolvedValue({}),
     findById: vi.fn().mockResolvedValue(undefined),
+    listPageReferences: vi.fn(),
     query: vi.fn().mockResolvedValue([]),
     queryImageArtifacts: vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 40, total: 0 }),
     delete: vi.fn().mockResolvedValue(undefined),
@@ -419,6 +420,27 @@ describe('fileRouter', () => {
   });
 
   describe('removeFile', () => {
+    it.each(['23503', '23001'])('reports referenced pages after a %s rollback', async (code) => {
+      const references = [{ fileId: 'f', pageId: 'p', title: 'Notes', deleted: false }];
+      ctx.fileModel.delete.mockRejectedValue(new Error('Delete failed', { cause: { code } }));
+      ctx.fileModel.listPageReferences.mockResolvedValue(references);
+      await expect(caller.removeFile({ id: 'f' })).resolves.toEqual({ blockedBy: references });
+      expect(ctx.fileModel.listPageReferences).toHaveBeenCalledWith(['f']);
+      expect(ctx.fileService.deleteFile).not.toHaveBeenCalled();
+    });
+
+    it('propagates unrelated database failures and constraint errors without page links', async () => {
+      ctx.fileModel.delete.mockRejectedValueOnce(new Error('Connection lost'));
+      await expect(caller.removeFile({ id: 'f' })).rejects.toThrow('Connection lost');
+      expect(ctx.fileModel.listPageReferences).not.toHaveBeenCalled();
+      ctx.fileModel.delete.mockRejectedValueOnce(
+        new Error('Unrelated constraint', { cause: { code: '23001' } }),
+      );
+      ctx.fileModel.listPageReferences.mockResolvedValue([]);
+      await expect(caller.removeFile({ id: 'f' })).rejects.toThrow('Unrelated constraint');
+      expect(ctx.fileModel.listPageReferences).toHaveBeenCalledOnce();
+    });
+
     it('should do nothing when file not found', async () => {
       ctx.fileModel.delete.mockResolvedValue(null);
 

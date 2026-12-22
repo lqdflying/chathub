@@ -169,16 +169,20 @@ export async function indexPage(db: LobeChatDatabase, input: z.infer<typeof job>
 }
 
 export async function reindexPages(db: LobeChatDatabase, userId: string, id?: string) {
-  const rows = await db
-    .update(pages)
-    .set({ indexStatus: 'pending' })
-    .where(
-      and(eq(pages.userId, userId), eq(pages.deleted, false), id ? eq(pages.id, id) : undefined),
-    )
-    .returning({ id: pages.id, revision: pages.revision });
-  // Provider-wide reindex already dispatches each shared file once.
-  for (const row of rows) await enqueuePageIndex(db, userId, row.id, row.revision, !!id);
-  return rows.length;
+  // Keep the page locked until the job is queued so a concurrent save
+  // cannot enqueue a newer revision before this one.
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .update(pages)
+      .set({ indexStatus: 'pending' })
+      .where(
+        and(eq(pages.userId, userId), eq(pages.deleted, false), id ? eq(pages.id, id) : undefined),
+      )
+      .returning({ id: pages.id, revision: pages.revision });
+    // Provider-wide reindex already dispatches each shared file once.
+    for (const row of rows) await enqueuePageIndex(tx, userId, row.id, row.revision, !!id);
+    return rows.length;
+  });
 }
 
 export async function runPageIndex(payload: unknown) {
