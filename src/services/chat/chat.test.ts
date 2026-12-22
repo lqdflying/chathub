@@ -4,7 +4,6 @@ import { LobeTool } from '@lobechat/types';
 import { UIChatMessage } from '@lobechat/types';
 import { ChatErrorType } from '@lobechat/types';
 import { ChatStreamPayload } from '@lobechat/types';
-import { MAX_ACTIVE_SKILLS } from '@lobechat/types';
 import { LobeChatPluginManifest } from '@lobehub/chat-plugin-sdk';
 import { act } from '@testing-library/react';
 import { type Mock, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -73,6 +72,67 @@ vi.mock('@/helpers/isCanUseFC', () => ({
 
 describe('ChatService', () => {
   describe('createAssistantMessage', () => {
+    beforeEach(() => {
+      vi.spyOn(skillService, 'getInstalledSkills').mockResolvedValue([]);
+    });
+
+    it('follows the speaker’s MCP and built-in tools even without any manual picks', async () => {
+      const previous = useToolStore.getState().installedPlugins;
+      const request = vi
+        .spyOn(chatService, 'getChatCompletion')
+        .mockResolvedValue(undefined as never);
+      const saved = vi.spyOn(skillService, 'getTopicSkills');
+      const skills = [
+        {
+          contentHash: 'version',
+          createdAt: new Date(0),
+          description: 'Research documents.',
+          identifier: 'research',
+          linkedToolIds: ['docs', 'lobe-topic-history'],
+          name: 'research',
+          sourceType: 'file' as const,
+          updatedAt: new Date(0),
+        },
+      ];
+      saved.mockResolvedValue(skills);
+      vi.mocked(skillService.getInstalledSkills).mockResolvedValue(skills);
+      const send = async (plugins: string[], topicId?: string) => {
+        await chatService.createAssistantMessage({
+          activatedSkillIds: [],
+          messages: [{ content: 'Research', id: 'u', role: 'user', topicId }] as UIChatMessage[],
+          model: 'gpt-4',
+          plugins,
+          provider: 'openai',
+        });
+        return JSON.stringify(request.mock.calls.at(-1)![0].messages);
+      };
+      try {
+        useToolStore.setState({
+          installedPlugins: [
+            {
+              identifier: 'docs',
+              manifest: { api: [], identifier: 'docs', meta: { avatar: 'D', title: 'Docs' } },
+              runtimeType: 'mcp',
+              type: 'customPlugin',
+            },
+          ],
+        });
+        expect(await send(['docs'])).toContain('research: Research documents.');
+        expect(
+          (await send(['docs', 'lobe-topic-history'], 'topic')).match(
+            /research: Research documents/g,
+          ),
+        ).toHaveLength(1);
+        expect(saved).toHaveBeenCalledWith('topic', true);
+        expect(await send([], 'topic')).not.toContain('Research documents.');
+        useToolStore.setState({ installedPlugins: [] });
+        expect(await send(['docs'], 'topic')).not.toContain('Research documents.');
+        expect(await send(['lobe-topic-history'], 'topic')).toContain('Research documents.');
+      } finally {
+        useToolStore.setState({ installedPlugins: previous });
+      }
+    });
+
     it('includes pasted Knowledge pages in browser requests without enabling a tool', async () => {
       const id = '01234567-89ab-cdef-0123-456789abcdef';
       const loader = vi
@@ -212,12 +272,9 @@ describe('ChatService', () => {
       expect(JSON.stringify(request.mock.calls[0][0].messages)).not.toContain('Review code.');
     });
 
-    it('lists at most the first 16 checked installed skills', async () => {
+    it('lists more than 16 checked skills once without loading their instructions', async () => {
       const request = vi.spyOn(chatService, 'getChatCompletion');
-      const identifiers = Array.from(
-        { length: MAX_ACTIVE_SKILLS + 2 },
-        (_, index) => `skill-${index + 1}`,
-      );
+      const identifiers = Array.from({ length: 24 }, (_, index) => `skill-${index + 1}`);
       vi.spyOn(skillService, 'getInstalledSkills').mockResolvedValue(
         identifiers.map((identifier) => ({
           contentHash: `hash-${identifier}`,
@@ -240,12 +297,9 @@ describe('ChatService', () => {
       });
 
       expect(resolveSkillsSpy).not.toHaveBeenCalled();
-      expect(JSON.stringify(request.mock.calls[0][0].messages)).toContain(
-        'Description for skill-16',
-      );
-      expect(JSON.stringify(request.mock.calls[0][0].messages)).not.toContain(
-        'Description for skill-17',
-      );
+      const text = JSON.stringify(request.mock.calls[0][0].messages);
+      expect(text.match(/Description for skill-/g)).toHaveLength(24);
+      expect(text).toContain('Description for skill-24');
     });
 
     it('sanitizes legacy loader messages without activating their skill metadata', async () => {
@@ -264,13 +318,10 @@ describe('ChatService', () => {
       const resolveSkillsSpy = vi.spyOn(skillService, 'resolveSkills').mockResolvedValue([
         {
           contentHash: 'hash-reviewer',
-          createdAt: new Date(0),
           description: 'Review code.',
           identifier: 'reviewer',
           instructions: 'Inspect the current request carefully.',
           name: 'reviewer',
-          sourceType: 'url',
-          updatedAt: new Date(0),
         },
       ]);
       const messages = [
@@ -346,13 +397,10 @@ describe('ChatService', () => {
       vi.spyOn(skillService, 'resolveSkills').mockResolvedValue([
         {
           contentHash: 'hash-reviewer',
-          createdAt: new Date(0),
           description: 'Review code.',
           identifier: 'reviewer',
           instructions: 'Inspect the request carefully.',
           name: 'reviewer',
-          sourceType: 'url',
-          updatedAt: new Date(0),
         },
       ]);
 
@@ -525,7 +573,7 @@ describe('ChatService', () => {
           provider: 'openai',
         });
         const payload = request.mock.calls[0][0];
-        expect(topicSkills).toHaveBeenCalledWith('saved');
+        expect(topicSkills).toHaveBeenCalledWith('saved', false);
         expect(JSON.stringify(payload.messages)).toContain('reviewer: Review code.');
         expect(JSON.stringify(payload)).not.toContain('load_skill');
       } finally {

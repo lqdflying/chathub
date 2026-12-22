@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   installSkillFromUrl: vi.fn(),
   installedSkills: [] as any[],
   instructionsInputProps: undefined as any,
+  linkModalProps: undefined as any,
+  setSkillToolLinks: vi.fn(),
   parseSkillArchive: vi.fn(),
   registryButtonProps: undefined as any,
   searchInputProps: undefined as any,
@@ -34,6 +36,7 @@ vi.mock('@lobehub/ui', () => {
   const Empty = Object.assign(() => null, { PRESENTED_IMAGE_SIMPLE: 'simple' });
 
   return {
+    Avatar: () => null,
     Button: (props: any) => {
       if (props.type === 'text') mocks.registryButtonProps = props;
       return (
@@ -66,14 +69,21 @@ vi.mock('antd', () => {
     App: {
       useApp: () => appContext,
     },
+    Checkbox: ({ children, checked, onChange }: any) => (
+      <label>
+        <input type="checkbox" checked={checked} onChange={onChange} />
+        {children}
+      </label>
+    ),
     Form,
     Modal: (props: any) => {
+      if (props.title === 'skills.linkTools') mocks.linkModalProps = props;
       if (props.title === 'skills.edit') mocks.editModalProps = props;
       return props.children ?? null;
     },
     Segmented: () => null,
     Skeleton: () => null,
-    Tag: ({ children }: { children?: React.ReactNode }) => children ?? null,
+    Tag: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
     Upload: {
       Dragger: (props: any) => {
         mocks.uploadProps = props;
@@ -105,6 +115,32 @@ vi.mock('@/services/skill/archive', () => ({
   parseSkillArchive: mocks.parseSkillArchive,
 }));
 
+vi.mock('@/components/Plugins/PluginAvatar', () => ({ default: () => null }));
+vi.mock('@/hooks/useFetchInstalledPlugins', () => ({ useFetchInstalledPlugins: vi.fn() }));
+vi.mock('@/store/serverConfig', () => ({
+  featureFlagsSelectors: vi.fn(),
+  useServerConfigStore: () => ({ enableKnowledgeBase: false, showDalle: true }),
+}));
+vi.mock('@/store/tool', () => ({
+  useToolStore: (select: (s: any) => unknown) =>
+    select({
+      builtinTools: [
+        { identifier: 'lobe-artifacts', manifest: { meta: { title: 'Artifacts' } } },
+        { identifier: 'lobe-knowledge-base', manifest: { meta: { title: 'Knowledge' } } },
+        { hidden: true, identifier: 'lobe-skill-loader' },
+      ],
+      installedPlugins: [
+        {
+          identifier: 'docs',
+          manifest: { identifier: 'docs', meta: { title: 'Docs' } },
+          runtimeType: 'mcp',
+        },
+        { identifier: 'legacy', manifest: { identifier: 'legacy' }, runtimeType: 'default' },
+      ],
+      useFetchSandboxProfiles: vi.fn(),
+    }),
+}));
+
 vi.mock('@/store/skill', () => {
   return {
     useSkillStore: (selector: (state: any) => unknown) =>
@@ -112,6 +148,7 @@ vi.mock('@/store/skill', () => {
         installSkill: mocks.installSkill,
         installSkillFromUrl: mocks.installSkillFromUrl,
         installedSkills: mocks.installedSkills,
+        setSkillToolLinks: mocks.setSkillToolLinks,
         uninstallSkill: mocks.uninstallSkill,
         updateSkill: mocks.updateSkill,
         useFetchSkills: mocks.useFetchSkills,
@@ -262,6 +299,40 @@ describe('SkillsManagement registry search', () => {
     expect(screen.getByText('Second body')).toBeTruthy();
     expect(screen.queryByText('Late body')).toBeNull();
   });
+
+  it.each([false, true])(
+    'edits links independently from tool and skill content settings (mobile %s)',
+    async (mobile) => {
+      mocks.installedSkills = [
+        {
+          identifier: 'reviewer',
+          linkedToolIds: ['offline'],
+          name: 'Reviewer',
+          sourceType: 'file',
+        },
+      ];
+      mocks.getSkill.mockResolvedValue({ ...mocks.installedSkills[0], instructions: 'Body' });
+      render(<SkillsManagement mobile={mobile} />);
+      await act(async () => screen.getByText('Reviewer').closest('button')?.click());
+      expect(screen.getByText('skills.linkedTools')).toBeTruthy();
+      const open = () => screen.getByRole('button', { name: 'skills.linkTools' }).click();
+      await act(open);
+      expect(screen.getAllByRole('checkbox')).toHaveLength(3);
+      const toggle = (name: string) => act(() => screen.getByRole('checkbox', { name }).click());
+      await toggle('offline');
+      await toggle('Artifacts');
+      await toggle('Docs');
+      await act(() => mocks.linkModalProps.onCancel());
+      expect(mocks.setSkillToolLinks).not.toHaveBeenCalled();
+      await act(open);
+      await toggle('offline');
+      await toggle('Docs');
+      await toggle('Artifacts');
+      await act(() => mocks.linkModalProps.onOk());
+      expect(mocks.setSkillToolLinks).toHaveBeenCalledWith('reviewer', ['docs', 'lobe-artifacts']);
+      expect(mocks.updateSkill).not.toHaveBeenCalled();
+    },
+  );
 
   it('hides the internal hash and updates editable skill fields', async () => {
     mocks.installedSkills = [

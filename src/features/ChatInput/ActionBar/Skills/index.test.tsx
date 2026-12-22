@@ -10,7 +10,10 @@ const serverConfigState = vi.hoisted(() => ({
   featureFlags: { enableSkills: true },
 }));
 const skillContext = vi.hoisted(() => ({
-  installedSkills: [{ identifier: 'reviewer' }],
+  installedSkills: [{ identifier: 'reviewer' }] as {
+    identifier: string;
+    linkedToolIds?: string[];
+  }[],
 }));
 
 vi.mock('react-i18next', () => ({
@@ -54,6 +57,12 @@ describe('ChatInput Skills action feature gate', () => {
 
     render(<Skills />);
 
+    expect(screen.queryByText('skills.title')).toBeNull();
+  });
+
+  it('hides the menu when every installed skill follows a tool', () => {
+    skillContext.installedSkills = [{ identifier: 'research', linkedToolIds: ['docs'] }];
+    render(<Skills />);
     expect(screen.queryByText('skills.title')).toBeNull();
   });
 

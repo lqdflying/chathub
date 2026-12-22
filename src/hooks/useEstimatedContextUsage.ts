@@ -51,6 +51,7 @@ import { appendTopicReferenceBlock, parseTopicReferenceIds } from '@/helpers/top
 import { composeSystemRole } from '@/services/chat/composeSystemRole';
 import { topicService } from '@/services/topic';
 import { selectedSkillMetadata } from '@/services/skill/context';
+import { enabledSkillToolIds } from '@/services/skill/tools';
 import { useAgentStore } from '@/store/agent';
 import { agentChatConfigSelectors, agentSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
@@ -125,9 +126,6 @@ export const useEstimatedContextUsage = (
     skillSelectors.selectedSkillIds(skillSelectionKey, savedIds),
   );
   const installedSkills = useSkillStore((s) => s.installedSkills);
-  const skillInstructions = formatSkillInstructionsBlock({
-    available: selectedSkillMetadata(selectedSkillIds, installedSkills),
-  });
   const hasPendingFiles = useFileStore(fileChatSelectors.chatUploadFileListHasItem);
 
   const [systemRole, model, provider, assistantMemory, fixedMemory, enableAssistantMemory] =
@@ -204,6 +202,10 @@ export const useEstimatedContextUsage = (
   );
   const canUseTool = useModelSupportToolUse(model, provider);
   const pluginIds = useAgentStore(agentSelectors.currentAgentPlugins);
+  const skillTools = useToolStore((s) => enabledSkillToolIds(pluginIds, s));
+  const skillInstructions = formatSkillInstructionsBlock({
+    available: selectedSkillMetadata(selectedSkillIds, installedSkills, skillTools),
+  });
   const generalInstruction = useUserStore(userGeneralSettingsSelectors.generalInstruction);
   const composedSystemRole = composeSystemRole(generalInstruction, systemRole);
 

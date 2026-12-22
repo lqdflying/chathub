@@ -3,7 +3,26 @@ import { expect, it, vi } from 'vitest';
 
 import { KnowledgeIdentifier } from '@/tools/knowledge/model';
 
-import { prepareSkillContext } from './context';
+import { prepareSkillContext, selectedSkillMetadata } from './context';
+
+it('lists all matching skills once regardless of link order or previous picks', () => {
+  const installed = Array.from({ length: 32 }, (_, i) => ({
+    contentHash: 'v' + i,
+    createdAt: new Date(0),
+    description: 'Research',
+    identifier: 'skill-' + i,
+    linkedToolIds: ['docs', 'lobe-topic-history'],
+    name: 'skill-' + i,
+    sourceType: 'file' as const,
+    updatedAt: new Date(0),
+  }));
+  const saved = installed.map((item) => item.identifier);
+  expect(selectedSkillMetadata(saved, installed, [])).toEqual([]);
+  expect(selectedSkillMetadata([], installed, ['docs'])).toEqual(installed);
+  expect(selectedSkillMetadata(saved, installed, ['lobe-topic-history', 'docs'])).toEqual(
+    installed,
+  );
+});
 
 it('retains Knowledge decision targets without replaying drafts or unrelated arguments', async () => {
   const calls = [

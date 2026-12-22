@@ -681,6 +681,7 @@ export const chatPlugin: StateCreator<
             ? await skillService.prepareSkillTool({
                 apiName: payload.apiName,
                 args: params,
+                parentId: messageResource?.message.parentId,
                 selectedIds: latestUserSkillIds(rows ?? []),
                 topicId: messageResource?.topicId,
               })

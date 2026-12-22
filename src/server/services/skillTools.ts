@@ -1,11 +1,11 @@
 import type { LobeChatDatabase, Transaction } from '@lobechat/database';
-import { MAX_ACTIVE_SKILLS } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 
 import { SkillModel } from '@/database/models/skill';
 import { messagePlugins, messages, userInstalledSkills } from '@/database/schemas';
 import { hashGenerationDebugValue, logGenerationDebugSafe } from '@/libs/logger/generationDebug';
+import { selectedSkillMetadata } from '@/services/skill/context';
 import { parseSkill, serializeSkill } from '@/services/skill/parser';
 import { readSkillToolResult, skillArguments, skillProposalHash } from '@/services/skill/proposal';
 import type { SkillProposal } from '@/services/skill/proposal';
@@ -20,6 +20,7 @@ import {
 } from '@/tools/skills';
 
 import { withConversationWriteLockOrThrow } from './conversationWriteLock';
+import { speakerSkillToolIds } from './skillLinks';
 
 const unavailable = { error: 'Choose a skill from available_skills.' };
 const invalid = {
@@ -46,11 +47,13 @@ export const prepareSkillTool = async (
   {
     apiName,
     args,
+    getToolIds,
     selectedIds,
     topicId,
   }: {
     apiName: string;
     args?: unknown;
+    getToolIds?: () => Promise<string[]>;
     selectedIds: string[];
     topicId?: string | null;
   },
@@ -64,17 +67,20 @@ export const prepareSkillTool = async (
     return unavailable;
 
   if (!create) {
-    const topicSkills = topicId ? await model.queryTopicSkills(topicId) : undefined;
-    const selected =
-      topicSkills?.map((skill) => skill.identifier) ?? selectedIds.slice(0, MAX_ACTIVE_SKILLS);
-    if (!selected.includes(identifier)) return unavailable;
+    const skills = topicId
+      ? await model.queryTopicSkills(topicId, true)
+      : await model.query([identifier]);
+    const skill = skills.find((item) => item.identifier === identifier);
+    if (!skill) return unavailable;
+    const tools = skill.linkedToolIds?.length ? await getToolIds?.() : [];
+    if (!selectedSkillMetadata(topicId ? undefined : selectedIds, [skill], tools).length)
+      return unavailable;
+    if (apiName === SkillLoaderApiName)
+      return { contentHash: skill.contentHash, identifier, name: skill.name, status: 'loaded' };
   }
 
   const current = create ? undefined : await model.findById(identifier);
   if (!create && !current) return unavailable;
-  if (apiName === SkillLoaderApiName && current) {
-    return { contentHash: current.contentHash, identifier, name: current.name, status: 'loaded' };
-  }
 
   try {
     const draft = buildSkill(input, current);
@@ -256,12 +262,15 @@ export const decideSkillProposal = async (
         if (!created) throw conflict();
       } else if (row.apiName === SkillUpdateApiName && pending.baseHash) {
         const model = new SkillModel(tx, userId);
-        if (row.topicId) {
+        const previous = await model.findById(identifier);
+        if (!previous || previous.contentHash !== pending.baseHash) throw conflict();
+        if (previous.linkedToolIds.length) {
+          const tools = await speakerSkillToolIds(tx, userId, row.parentId, row.topicId);
+          if (!selectedSkillMetadata([], [previous], tools).length) throw conflict();
+        } else if (row.topicId) {
           const selected = await model.queryTopicSkills(row.topicId);
           if (!selected.some((skill) => skill.identifier === identifier)) throw conflict();
         }
-        const previous = await model.findById(identifier);
-        if (!previous || previous.contentHash !== pending.baseHash) throw conflict();
         const { contentHash, description, instructions } = buildSkill(args, previous);
         const [updated] = await tx
           .update(userInstalledSkills)
@@ -271,6 +280,7 @@ export const decideSkillProposal = async (
               eq(userInstalledSkills.userId, userId),
               eq(userInstalledSkills.identifier, identifier),
               eq(userInstalledSkills.contentHash, pending.baseHash),
+              eq(userInstalledSkills.linkedToolIds, previous.linkedToolIds),
             ),
           )
           .returning({ identifier: userInstalledSkills.identifier });

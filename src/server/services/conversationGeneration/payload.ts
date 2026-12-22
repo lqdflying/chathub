@@ -29,6 +29,7 @@ import type {
 import type { LobeChatPluginManifest } from '@lobehub/chat-plugin-sdk';
 import { ModelProvider, findRetiredModelCard } from 'model-bank';
 
+import { serverFeatureFlags } from '@/config/featureFlags';
 import { PluginModel } from '@/database/models/plugin';
 import { SkillModel } from '@/database/models/skill';
 import { getLLMConfig } from '@/envs/llm';
@@ -63,6 +64,7 @@ import {
   selectedSkillMetadata,
   summarizeSkillContext,
 } from '@/services/skill/context';
+import { enabledSkillToolIds } from '@/services/skill/tools';
 import { builtinTools } from '@/tools';
 import { RoleIdentifier, conversationToolIds } from '@/tools/conversation';
 import { MemoryManifest } from '@/tools/memory';
@@ -150,18 +152,43 @@ export const buildConversationChatPayload = async ({
   const pluginIds = normalizeBuiltinToolIds(config.plugins || []);
   const skillModel = new SkillModel(db, userId);
   const requested = config.activatedSkillIds ?? latestUserSkillIds(messages);
-  const available = excludeTopicId
-    ? await skillModel.queryTopicSkills(excludeTopicId)
-    : requested.length
-      ? selectedSkillMetadata(requested, await skillModel.query())
+  const installed = await new PluginModel(db, userId).query();
+  const pluginManifests = installed
+    .map((item) => item.manifest)
+    .filter(Boolean) as LobeChatPluginManifest[];
+  // Sandbox tools come from the user's Sandbox Hub profiles. They go last,
+  // where the single static Sandbox manifest used to be, so an existing
+  // lobe-sandbox agent builds the same tools and system prompt bytes.
+  const sandboxManifests = pluginIds.some((id) => isSandboxToolIdentifier(id))
+    ? await getUserSandboxManifests(db, userId)
+    : [];
+  const activeBuiltins = [
+    ...builtinTools.filter((tool) => !isSandboxToolIdentifier(tool.identifier)),
+    ...sandboxManifests.map((manifest) => ({
+      identifier: manifest.identifier,
+      manifest,
+      type: 'builtin' as const,
+    })),
+  ];
+  const skillTools = enabledSkillToolIds(
+    pluginIds,
+    { builtinTools: activeBuiltins, installedPlugins: installed },
+    serverFeatureFlags(userId),
+  );
+  const candidates = excludeTopicId
+    ? await skillModel.queryTopicSkills(excludeTopicId, skillTools.length > 0)
+    : requested.length || skillTools.length
+      ? await skillModel.query()
       : [];
+  const available = selectedSkillMetadata(
+    excludeTopicId ? undefined : requested,
+    candidates,
+    skillTools,
+  );
   const skillContext = await prepareSkillContext(
     messages,
     available,
-    async (ids) => {
-      const records = await Promise.all(ids.map((id) => skillModel.findById(id)));
-      return records.filter((item) => !!item);
-    },
+    skillModel.resolveSkills,
     groupMemberId,
     (parentId) => loadSavedAssistantRole(db, userId, parentId),
   );
@@ -185,20 +212,7 @@ export const buildConversationChatPayload = async ({
   const canUseFC = Boolean(modelCard?.abilities?.functionCall);
   const canUseVision = Boolean(modelCard?.abilities?.vision);
   const canUseVideo = Boolean(modelCard?.abilities?.video);
-  const installed = await new PluginModel(db, userId).query();
-  const pluginManifests = installed
-    .map((item) => item.manifest)
-    .filter(Boolean) as LobeChatPluginManifest[];
-  // Sandbox tools come from the user's Sandbox Hub profiles. They go last,
-  // where the single static Sandbox manifest used to be, so an existing
-  // lobe-sandbox agent builds the same tools and system prompt bytes.
-  const sandboxManifests = pluginIds.some((id) => isSandboxToolIdentifier(id))
-    ? await getUserSandboxManifests(db, userId)
-    : [];
-  const builtinManifests = [
-    ...builtinTools.filter((tool) => !isSandboxToolIdentifier(tool.identifier)),
-    ...sandboxManifests.map((manifest) => ({ manifest })),
-  ].map((tool) => tool.manifest as LobeChatPluginManifest);
+  const builtinManifests = activeBuiltins.map((tool) => tool.manifest as LobeChatPluginManifest);
   const defaultToolIds = [
     ...conversationToolIds,
     SkillLoaderManifest.identifier,

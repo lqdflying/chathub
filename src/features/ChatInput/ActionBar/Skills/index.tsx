@@ -12,7 +12,9 @@ const Skills = memo(() => {
   const { t } = useTranslation('setting');
   const { enableSkills } = useServerConfigStore(featureFlagsSelectors);
   const items = useControls();
-  const hasSkills = useSkillStore((s) => s.installedSkills.length > 0);
+  const hasSkills = useSkillStore((s) =>
+    s.installedSkills.some((skill) => !skill.linkedToolIds?.length),
+  );
   const isLoading = useSkillStore((s) => s.isLoading);
 
   if (!enableSkills || !hasSkills) return null;

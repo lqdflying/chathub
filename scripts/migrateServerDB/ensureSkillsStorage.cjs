@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS "user_installed_skills" (
   PRIMARY KEY ("user_id", "identifier"),
   UNIQUE ("user_id", "content_hash")
 );
+
+ALTER TABLE "user_installed_skills" ADD COLUMN IF NOT EXISTS "linked_tool_ids" jsonb NOT NULL DEFAULT '[]'::jsonb;
 `;
 
 const ensureSkillsStorage = async (client) => {

@@ -1,4 +1,3 @@
-import { MAX_ACTIVE_SKILLS } from '@lobechat/types';
 import { ItemType } from '@lobehub/ui';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -137,35 +136,32 @@ export const useControls = (): ItemType[] => {
 
   return [
     {
-      children: skills.map((skill) => ({
-        key: skill.identifier,
-        label: (
-          <CheckboxItem
-            checked={selected.includes(skill.identifier)}
-            id={skill.identifier}
-            label={skill.name}
-            onUpdate={async (id, enabled) => {
-              const debug = startSkillSelectionDebug(activeId, activeTopicId, id, enabled);
-              if (enabled && selected.length >= MAX_ACTIVE_SKILLS) {
-                debug?.report('limit');
-                message.warning(t('skills.selectionLimit', { count: MAX_ACTIVE_SKILLS }));
-                return;
-              }
-              if (!activeTopicId) {
-                toggle(id, enabled, selectionKey);
-                debug?.report('draft');
-                return;
-              }
-              try {
-                await saveTopicSelection(activeId, activeTopicId, id, enabled, debug);
-              } catch {
-                debug?.report('failed');
-                message.error(t('skills.selectionError'));
-              }
-            }}
-          />
-        ),
-      })),
+      children: skills
+        .filter((skill) => !skill.linkedToolIds?.length)
+        .map((skill) => ({
+          key: skill.identifier,
+          label: (
+            <CheckboxItem
+              checked={selected.includes(skill.identifier)}
+              id={skill.identifier}
+              label={skill.name}
+              onUpdate={async (id, enabled) => {
+                const debug = startSkillSelectionDebug(activeId, activeTopicId, id, enabled);
+                if (!activeTopicId) {
+                  toggle(id, enabled, selectionKey);
+                  debug?.report('draft');
+                  return;
+                }
+                try {
+                  await saveTopicSelection(activeId, activeTopicId, id, enabled, debug);
+                } catch {
+                  debug?.report('failed');
+                  message.error(t('skills.selectionError'));
+                }
+              }}
+            />
+          ),
+        })),
       key: 'skills',
       label: t('skills.groupName'),
       type: 'group',

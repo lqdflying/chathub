@@ -34,6 +34,7 @@ import { mcpService } from '@/server/services/mcp';
 import { McpOAuthService } from '@/server/services/mcp/oauth';
 import { invokeSandboxTool } from '@/server/services/sandbox';
 import { SearchService } from '@/server/services/search';
+import { resolveSkillToolIds } from '@/server/services/skillLinks';
 import { prepareSkillTool } from '@/server/services/skillTools';
 import { runTopicHistoryTool } from '@/server/services/topicHistory';
 import { builtinTools, isBuiltinToolIdentifier } from '@/tools';
@@ -524,6 +525,7 @@ export const invokeConversationTool = async ({
     const result = await prepareSkillTool(new SkillModel(db, userId), {
       apiName: payload.apiName,
       args,
+      getToolIds: () => resolveSkillToolIds(db, userId, config.plugins ?? []),
       selectedIds: config.activatedSkillIds ?? [],
       topicId: assistantMessage.topicId,
     });

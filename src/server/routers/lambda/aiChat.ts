@@ -4,7 +4,6 @@ import {
   ContextExportRequestContextSchema,
   ConversationGenerationOperation,
   CreateAssistantMessageServerResponse,
-  MAX_ACTIVE_SKILLS,
   SendMessageServerResponse,
   StructureOutputSchema,
   isSkillName,
@@ -351,9 +350,13 @@ export const aiChatRouter = router({
             log('creating new topic with title: %s', input.newTopic.title);
             const selected = input.newUserMessage.metadata?.skills?.activated;
             const skillIds = Array.isArray(selected)
-              ? selected
-                  .filter((id): id is string => typeof id === 'string' && isSkillName(id))
-                  .slice(0, MAX_ACTIVE_SKILLS)
+              ? [
+                  ...new Set(
+                    selected.filter(
+                      (id): id is string => typeof id === 'string' && isSkillName(id),
+                    ),
+                  ),
+                ]
               : [];
             const knowledge = knowledgeScope.safeParse(
               input.newUserMessage.metadata?.knowledge,

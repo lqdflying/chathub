@@ -45,6 +45,7 @@ import {
   selectedSkillMetadata,
   summarizeSkillContext,
 } from '@/services/skill/context';
+import { enabledSkillToolIds } from '@/services/skill/tools';
 import { topicService } from '@/services/topic';
 import { getAgentStoreState } from '@/store/agent';
 import { agentChatConfigSelectors, agentSelectors } from '@/store/agent/selectors';
@@ -144,11 +145,25 @@ class ChatService {
     const excludeTopicId = messages.find((message) => message.topicId)?.topicId;
     const requested =
       options?.activatedSkillIds ?? requestActivatedSkillIds ?? latestUserSkillIds(messages);
-    const available = excludeTopicId
-      ? await skillService.getTopicSkills(excludeTopicId)
-      : requested.length
-        ? selectedSkillMetadata(requested, await skillService.getInstalledSkills())
+    const pluginIds = normalizeBuiltinToolIds([...(enabledPlugins || [])]);
+
+    // Sandbox tools come from the user's Sandbox Hub profiles; make sure they
+    // are loaded before the tools engine reads the builtin list.
+    if (pluginIds.some((id) => isSandboxToolIdentifier(id))) {
+      await getToolStoreState().ensureSandboxProfiles();
+    }
+
+    const skillTools = enabledSkillToolIds(pluginIds, getToolStoreState());
+    const candidates = excludeTopicId
+      ? await skillService.getTopicSkills(excludeTopicId, skillTools.length > 0)
+      : requested.length || skillTools.length
+        ? await skillService.getInstalledSkills()
         : [];
+    const available = selectedSkillMetadata(
+      excludeTopicId ? undefined : requested,
+      candidates,
+      skillTools,
+    );
     const skillContext = await prepareSkillContext(
       messages,
       available,
@@ -157,13 +172,6 @@ class ChatService {
       conversationToolsService.readRole,
     );
     const { messages: sanitizedMessages, skills } = skillContext;
-    const pluginIds = normalizeBuiltinToolIds([...(enabledPlugins || [])]);
-
-    // Sandbox tools come from the user's Sandbox Hub profiles; make sure they
-    // are loaded before the tools engine reads the builtin list.
-    if (pluginIds.some((id) => isSandboxToolIdentifier(id))) {
-      await getToolStoreState().ensureSandboxProfiles();
-    }
 
     const toolsEngine = createChatToolsEngine(
       {

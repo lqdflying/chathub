@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { BaseDataModel } from '@/types/meta';
 
-import { MAX_ACTIVE_SKILLS, isSkillName } from '../skill';
+import { isSkillName } from '../skill';
 
 // 类型定义
 export type TimeGroupId =
@@ -139,7 +139,7 @@ export const ChatTopicMetadataSchema = z.object({
   provider: z.string().optional(),
   reportedInputTokenFloorAfterMessageId: z.string().min(1).optional(),
   knowledge: z.object({ automatic: z.boolean(), notebooks: z.array(z.string().min(1)) }).optional(),
-  skillIds: z.array(z.string().refine(isSkillName)).max(MAX_ACTIVE_SKILLS).optional(),
+  skillIds: z.array(z.string().refine(isSkillName)).optional(),
 }) satisfies z.ZodType<ChatTopicMetadata>;
 
 export interface ChatTopicSummary {

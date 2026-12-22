@@ -1,16 +1,21 @@
 # Agent Skills
 
 ChatHub skills are globally installed `SKILL.md` instruction bundles. Installed
-skills appear in the composer. Each turn includes names and descriptions for
-checked skills. Models that support tools can read instructions on demand and
+skills can follow a topic selection or the speaker’s enabled tools. Each turn
+includes names and descriptions for the skills that apply. Models that support tools can read instructions on demand and
 propose changes for the user to review.
 
 ## Storage and service boundary
 
 Installed skills are stored in the `userInstalledSkills` table. The table keeps
 the identifier, display metadata, source, source type, and SHA-256 content hash
-alongside the full instruction body. `SkillModel.query()` deliberately omits
-the body; `findById()` and `resolveSkills()` are the full-content boundary.
+alongside the full instruction body. The account-owned `linked_tool_ids` JSONB
+array defaults to empty. Migration 0076 and the startup `ensureSkillsStorage`
+check add it to existing installs. Skill edits, approved updates and reinstalls
+preserve the links. They are independent of the document hash.
+`SkillModel.query()` omits the body. Only `findById()` and `resolveSkills()`
+return instructions. Resolution reads distinct IDs in one query per batch.
+The browser splits long requests to fit the tRPC URL budget.
 
 The app-facing service is under `src/services/skill/`. The server router in
 `src/server/routers/lambda/skill.ts` provides metadata listing, full lookup,
@@ -92,6 +97,27 @@ and instructions. A selection or content hash change invalidates the preview.
 The identifier and provenance stay fixed. Install defaults to local-file
 upload and also accepts a URL.
 
+## Tool links
+
+Settings writes `linkedToolIds` through `skill.setSkillToolLinks`. The server
+validates new identifiers against visible built-ins, available Sandbox profiles
+and the account’s installed MCP servers. The link targets a server, not an
+individual MCP operation. Missing tools stay linked and can be removed.
+Internal tools such as the skill loader are excluded.
+
+A nonempty list hides the skill in the composer and suspends any saved manual
+choice. The picker reads only manual selections. Chat requests include linked
+candidates and apply `selectedSkillMetadata` against the current speaker’s
+enabled, available tools. A match on any link includes the skill once, in
+catalog order, even for an unsaved chat with no manual picks. Tool switches
+never write topic selections. Clearing all links restores the previous picks.
+
+Both context estimates use the same selection rule. Worker calls check the
+operation’s plugin list. Browser calls and update approvals resolve the speaker
+from the stored assistant message, including the inbox or enabled group
+membership. Approval rechecks availability and the saved links during the
+conditional update. Models cannot change links.
+
 ## Topic selections and model requests
 
 Before a topic exists, the composer keeps a draft selection in the account's
@@ -105,12 +131,14 @@ from the local topic list, the picker reads `skill.getTopicSkills` and caches
 the IDs under the session and topic in the account's skill store. The toggle
 response replaces that selection, including an empty list. A late read cannot
 overwrite a newer save. Summary writes preserve the selection. Threads and
-group members share the topic selection. The limit is 16 distinct skills.
+group members share the manual topic selection. Each group member has its own
+tool links in effect. There is no skill count limit. The context budget still
+includes the descriptions of every enabled skill.
 
 Both `src/services/chat/index.ts` and the Graphile payload builder read saved
 topic selections from the server. For unsaved conversations they use the
 request or latest user message. `prepareSkillContext` limits
-`<available_skills>` to installed, checked names and descriptions. The context
+`<available_skills>` to enabled names and descriptions. The context
 estimate uses this metadata too. A skill name typed as a slash command is
 ordinary text.
 
@@ -120,7 +148,7 @@ metadata and directs the model to call `load_skill` for a relevant skill.
 Models without tools receive metadata only.
 
 Storage keeps a compact load result with the skill identifier and content
-hash. For a checked skill loaded since the latest user message, the browser
+hash. For an enabled skill loaded since the latest user message, the browser
 and worker verify that hash against the catalog and the resolved record.
 The first matching result carries the instructions. Repeated calls for the
 same version in that turn receive `alreadyLoaded: true`, retaining their tool
@@ -130,7 +158,7 @@ budget again after each restoration.
 
 The system message stays stable across a load. Later user turns retain
 compact approval and rejection results alongside their calls. They omit
-draft arguments, prior instruction bodies, and unchecked identifiers.
+draft arguments, prior instruction bodies, and disabled identifiers.
 
 ## Skill proposals
 
@@ -160,7 +188,7 @@ turn. A decision remains saved even if the follow-up fails.
 
 An approved update stores the new content hash and which fields changed.
 For the current turn, the outgoing `update_skill` result includes freshly
-resolved instructions only if the skill is still selected and both the
+resolved instructions only if the skill is still enabled and both the
 catalog and resolved hashes match the approved version. Creation never
 checks a new skill automatically.
 

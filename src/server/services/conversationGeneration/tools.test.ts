@@ -211,6 +211,33 @@ describe('executeConversationToolStep', () => {
     expect(result).toMatchObject({ content: JSON.stringify(transcript), shouldContinue: true, success: true });
   });
 
+  it('permits a linked skill only when a matching tool is enabled for the worker', async () => {
+    skillMocks.queryTopicSkills.mockResolvedValue([
+      {
+        contentHash: 'hash',
+        identifier: 'reviewer',
+        linkedToolIds: ['lobe-artifacts'],
+        name: 'reviewer',
+      },
+    ]);
+    const run = (plugins: string[]) =>
+      executeConversationToolStep({
+        assistantMessage,
+        attempt: 1,
+        config: { ...operationConfig, plugins },
+        db: {} as any,
+        operationId: 'op-links',
+        userId: 'user-1',
+        payload: payload({
+          apiName: 'load_skill',
+          arguments: '{"name":"reviewer"}',
+          identifier: 'lobe-skill-loader',
+        }),
+      });
+    expect((await run([])).success).toBe(false);
+    expect(JSON.parse((await run(['lobe-artifacts'])).content)).toMatchObject({ status: 'loaded' });
+  });
+
   it('checks the saved topic before loading and persists only a version marker', async () => {
     const run = (name: string) =>
       executeConversationToolStep({
@@ -226,16 +253,14 @@ describe('executeConversationToolStep', () => {
           identifier: 'lobe-skill-loader',
         }),
       });
-    skillMocks.queryTopicSkills.mockResolvedValue([{ identifier: 'reviewer' }]);
-    skillMocks.findById.mockResolvedValue({
-      contentHash: 'hash',
-      instructions: 'private body',
-      name: 'reviewer',
-    });
+    skillMocks.queryTopicSkills.mockResolvedValue([
+      { contentHash: 'hash', identifier: 'reviewer', name: 'reviewer' },
+    ]);
     await expect(run('unchecked')).resolves.toMatchObject({ success: false });
     expect(skillMocks.findById).not.toHaveBeenCalled();
     const loaded = await run('reviewer');
-    expect(skillMocks.queryTopicSkills).toHaveBeenCalledWith('topic-1');
+    expect(skillMocks.queryTopicSkills).toHaveBeenCalledWith('topic-1', true);
+    expect(skillMocks.findById).not.toHaveBeenCalled();
     expect(loaded.shouldContinue).toBe(true);
     expect(JSON.parse(loaded.content)).toEqual({
       contentHash: 'hash',

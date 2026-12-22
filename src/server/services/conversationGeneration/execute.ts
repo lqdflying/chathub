@@ -1802,14 +1802,16 @@ const executeChat = async (
               attempt: operation.attempt,
               config:
                 tool.identifier === TopicHistoryIdentifier ||
-                tool.identifier === KnowledgeIdentifier
+                tool.identifier === KnowledgeIdentifier ||
+                tool.identifier === SkillLoaderManifest.identifier
                   ? {
                       ...operation.config,
+                      ...(!operation.topicId && tool.identifier === SkillLoaderManifest.identifier
+                        ? { activatedSkillIds: availableSkillIds }
+                        : {}),
                       plugins: operation.config.plugins ?? agent?.plugins ?? undefined,
                     }
-                  : tool.identifier === SkillLoaderManifest.identifier && !operation.topicId
-                    ? { ...operation.config, activatedSkillIds: availableSkillIds }
-                    : operation.config,
+                  : operation.config,
               db,
               debugSpanId: operation.config.debugSpanId,
               onPrepared: async ({ messageId }) => {

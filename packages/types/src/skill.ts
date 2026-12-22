@@ -23,6 +23,7 @@ export interface InstalledSkillItem extends SkillMetadata {
   contentHash: string;
   createdAt: Date;
   identifier: string;
+  linkedToolIds?: string[];
   sourceRef?: string | null;
   sourceType: SkillSourceType;
   sourceUrl?: string | null;
@@ -36,8 +37,6 @@ export interface SkillRecord extends InstalledSkillItem {
 export interface SkillMessageMetadata {
   activated: string[];
 }
-
-export const MAX_ACTIVE_SKILLS = 16;
 
 export const SKILL_NAME_PATTERN = /^[\da-z]+(?:-[\da-z]+)*$/;
 

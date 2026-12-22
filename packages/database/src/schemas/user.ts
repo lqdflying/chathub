@@ -92,6 +92,7 @@ export const userInstalledSkills = pgTable(
     name: text('name').notNull(),
     description: text('description').notNull(),
     instructions: text('instructions').notNull(),
+    linkedToolIds: jsonb('linked_tool_ids').$type<string[]>().notNull().default([]),
     sourceType: text('source_type', {
       enum: ['chat', 'file', 'github', 'registry', 'url'] as const,
     }).notNull(),

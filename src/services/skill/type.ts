@@ -33,8 +33,13 @@ export interface SkillService {
     sourceType: RemoteSkillSourceType;
     sourceUrl: string;
   }) => Promise<string>;
-  resolveSkills: (identifiers: string[]) => Promise<SkillRecord[]>;
+  resolveSkills: (
+    identifiers: string[],
+  ) => Promise<
+    Pick<SkillRecord, 'contentHash' | 'description' | 'identifier' | 'instructions' | 'name'>[]
+  >;
   searchRegistry: (query?: string) => Promise<SkillRegistryResult>;
+  setSkillToolLinks: (identifier: string, linkedToolIds: string[]) => Promise<void>;
   uninstallSkill: (identifier: string) => Promise<void>;
   updateSkill: (params: UpdateSkillParams) => Promise<void>;
 }

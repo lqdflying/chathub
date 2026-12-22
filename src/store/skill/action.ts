@@ -22,6 +22,7 @@ export interface SkillAction {
   }) => Promise<void>;
   moveSelectedSkills: (fromKey: string, toKey: string) => void;
   refreshSkills: () => Promise<void>;
+  setSkillToolLinks: (identifier: string, linkedToolIds: string[]) => Promise<void>;
   toggleSelectedSkill: (identifier: string, enabled?: boolean, conversationKey?: string) => void;
   uninstallSkill: (identifier: string) => Promise<void>;
   updateSkill: (params: UpdateSkillParams) => Promise<void>;
@@ -64,6 +65,10 @@ export const createSkillSlice: StateCreator<
     }
 
     await mutateAccountSWR(['installed-skills', requestedScope]);
+  },
+  setSkillToolLinks: async (identifier, linkedToolIds) => {
+    await skillService.setSkillToolLinks(identifier, linkedToolIds);
+    await get().refreshSkills();
   },
   toggleSelectedSkill: (identifier, enabled, conversationKey = 'global') => {
     const current = get().selectedSkillIdsByConversation[conversationKey] || [];

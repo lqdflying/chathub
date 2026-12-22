@@ -4,7 +4,6 @@ import type {
   SkillRecord,
   UIChatMessage,
 } from '@lobechat/types';
-import { MAX_ACTIVE_SKILLS } from '@lobechat/types';
 
 import { currentToolParent } from '@/store/chat/utils/toolTurn';
 import { RoleIdentifier, RoleReadApi, RoleReadIdentifier } from '@/tools/conversation';
@@ -23,9 +22,21 @@ import { readSkillToolResult } from './proposal';
 export const latestUserSkillIds = (messages: UIChatMessage[]) =>
   messages.findLast((message) => message.role === 'user')?.metadata?.skills?.activated ?? [];
 
-export const selectedSkillMetadata = (ids: string[], installed: InstalledSkillItem[]) => {
-  const byId = new Map(installed.map((item) => [item.identifier, item]));
-  return [...new Set(ids)].flatMap((id) => byId.get(id) ?? []).slice(0, MAX_ACTIVE_SKILLS);
+export const selectedSkillMetadata = (
+  ids: string[] | undefined,
+  installed: InstalledSkillItem[],
+  enabledToolIds: string[] = [],
+) => {
+  // Saved topics already restrict unlinked rows to the user's selection.
+  const selected = ids && new Set(ids);
+  const enabled = new Set(enabledToolIds);
+  // The account catalog has one row per skill, in stable order. A link
+  // suspends the saved manual choice until the user removes the last link.
+  return installed.filter(({ identifier, linkedToolIds }) =>
+    linkedToolIds?.length
+      ? linkedToolIds.some((id) => enabled.has(id))
+      : !selected || selected.has(identifier),
+  );
 };
 
 type LoadedSkill = Pick<SkillRecord, 'contentHash' | 'identifier' | 'instructions'>;
@@ -87,6 +98,7 @@ export const prepareSkillContext = async (
   readRole?: (parentId: string) => Promise<string | undefined>,
 ) => {
   const lastUser = messages.findLastIndex((item) => item.role === 'user');
+  const byId = new Map(available.map((item) => [item.identifier, item]));
   let roleDecision:
     | { messageId: string; parentId?: string; status: 'approved' | 'rejected' }
     | undefined;
@@ -201,14 +213,14 @@ export const prepareSkillContext = async (
     if (result && 'error' in result) {
       output.error = result.error;
     } else if (result?.status === 'loaded' && apiName === SkillLoaderApiName && current) {
-      const skill = available.find((item) => item.identifier === result.identifier);
+      const skill = byId.get(result.identifier);
       if (skill && result.contentHash === skill.contentHash) {
         loads.set(row, { result: { identifier: skill.identifier, status: 'loaded' }, skill });
       }
     } else if (result && result.status !== 'loaded') {
       output.status = result.status;
       if (result.status !== 'pending') {
-        const skill = available.find((item) => item.identifier === result.identifier);
+        const skill = byId.get(result.identifier);
         if (skill) output.identifier = skill.identifier;
         if (result.status === 'approved' && apiName === SkillUpdateApiName) {
           output.descriptionChanged = result.descriptionChanged;
@@ -239,9 +251,9 @@ export const prepareSkillContext = async (
   // the shared prompt prefix, and persisting instructions would replay old content.
   if (loads.size) {
     const ids = [...new Set(Array.from(loads.values(), ({ skill }) => skill.identifier))];
-    const records = await resolve(ids);
+    const records = new Map((await resolve(ids)).map((item) => [item.identifier, item]));
     for (const [row, { skill, result }] of loads) {
-      const record = records.find((item) => item.identifier === skill.identifier);
+      const record = records.get(skill.identifier);
       if (record?.contentHash !== skill.contentHash) continue;
       const callId = row.tool_call_id;
       if (!callId) continue;

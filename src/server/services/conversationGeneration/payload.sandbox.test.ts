@@ -19,7 +19,7 @@ vi.mock('@/database/models/plugin', () => ({
 }));
 vi.mock('@/database/models/skill', () => ({
   SkillModel: class {
-    findById = async () => undefined;
+    query = async () => [];
   },
 }));
 vi.mock('@/server/services/file', () => ({

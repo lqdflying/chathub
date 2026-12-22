@@ -301,7 +301,6 @@ export const startSkillSelectionDebug = (
     outcome:
       | 'requested'
       | 'draft'
-      | 'limit'
       | 'no_account'
       | 'account_changed'
       | 'failed'

@@ -55,6 +55,7 @@ vi.mock('@/store/skill', async () => {
     installedSkills: [
       { identifier: 'reviewer', name: 'Reviewer' },
       { identifier: 'summarizer', name: 'Summarizer' },
+      { identifier: 'research', linkedToolIds: ['docs'], name: 'Research' },
     ],
     get selectedSkillIdsByConversation() {
       return mocks.cached;
@@ -102,7 +103,7 @@ describe('Skills composer controls', () => {
     window.localStorage.removeItem('chathub.generationDebug');
   });
 
-  it('lists every globally installed skill and toggles the conversation-scoped selection', async () => {
+  it('lists only manual skills and toggles the conversation-scoped selection', async () => {
     const { result } = renderHook(() => useControls());
     const children = result.current[0].children as any[];
 

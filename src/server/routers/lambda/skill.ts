@@ -1,4 +1,4 @@
-import { MAX_ACTIVE_SKILLS, isSkillName } from '@lobechat/types';
+import { isSkillName } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { ssrfSafeFetch } from 'ssrf-safe-fetch';
 import { z } from 'zod';
@@ -12,6 +12,7 @@ import {
 } from '@/libs/logger/generationDebug';
 import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { resolveSkillToolIds, speakerSkillToolIds } from '@/server/services/skillLinks';
 import { decideSkillProposal, prepareSkillTool } from '@/server/services/skillTools';
 import {
   DUPLICATE_SKILL_CONTENT_MESSAGE,
@@ -220,8 +221,8 @@ export const skillRouter = router({
     .query(({ input, ctx }) => ctx.skillModel.findById(input.identifier)),
 
   getTopicSkills: skillProcedure
-    .input(z.object({ topicId: z.string() }))
-    .query(({ ctx, input }) => ctx.skillModel.queryTopicSkills(input.topicId)),
+    .input(z.object({ includeLinked: z.boolean().optional(), topicId: z.string() }))
+    .query(({ ctx, input }) => ctx.skillModel.queryTopicSkills(input.topicId, input.includeLinked)),
 
   installSkill: skillProcedure
     .input(installInputSchema)
@@ -260,31 +261,26 @@ export const skillRouter = router({
       z.object({
         apiName: z.string(),
         args: z.unknown(),
-        selectedIds: z.array(z.string()).max(MAX_ACTIVE_SKILLS),
+        parentId: z.string().nullish(),
+        selectedIds: z.array(z.string().refine(isSkillName)),
         topicId: z.string().nullish(),
       }),
     )
-    .mutation(({ ctx, input }) => prepareSkillTool(ctx.skillModel, input)),
+    .mutation(({ ctx, input }) =>
+      prepareSkillTool(ctx.skillModel, {
+        ...input,
+        getToolIds: () =>
+          speakerSkillToolIds(ctx.serverDB, ctx.userId, input.parentId, input.topicId),
+      }),
+    ),
 
   removeSkill: skillProcedure
     .input(z.object({ identifier: z.string().max(64) }))
     .mutation(({ input, ctx }) => ctx.skillModel.delete(input.identifier)),
 
   resolveSkills: skillProcedure
-    .input(z.object({ identifiers: z.array(z.string().max(64)).max(MAX_ACTIVE_SKILLS) }))
-    .query(async ({ input, ctx }) => {
-      const records = await Promise.all(
-        [...new Set(input.identifiers)].map((identifier) => ctx.skillModel.findById(identifier)),
-      );
-
-      return records.filter(Boolean).map((record) => ({
-        contentHash: record!.contentHash,
-        description: record!.description,
-        identifier: record!.identifier,
-        instructions: record!.instructions,
-        name: record!.name,
-      }));
-    }),
+    .input(z.object({ identifiers: z.array(z.string().refine(isSkillName)) }))
+    .query(({ input, ctx }) => ctx.skillModel.resolveSkills(input.identifiers)),
 
   searchRegistry: skillProcedure
     .input(z.object({ query: z.string().max(100).optional() }))
@@ -309,6 +305,25 @@ export const skillRouter = router({
         configured: true,
         items: parseSkillRegistry(payload, input.query),
       };
+    }),
+
+  setSkillToolLinks: skillProcedure
+    .input(
+      z.object({
+        identifier: z.string().refine(isSkillName),
+        linkedToolIds: z.array(z.string().min(1)),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const [skill] = await ctx.skillModel.query([input.identifier]);
+      if (!skill) throw new TRPCError({ code: 'NOT_FOUND' });
+      // Keep unavailable links removable without accepting new unknown tools.
+      const existing = new Set(skill.linkedToolIds);
+      const added = [...new Set(input.linkedToolIds)].filter((id) => !existing.has(id));
+      const allowed = new Set(await resolveSkillToolIds(ctx.serverDB, ctx.userId, added));
+      if (added.some((id) => !allowed.has(id))) throw new TRPCError({ code: 'BAD_REQUEST' });
+      const saved = await ctx.skillModel.setSkillToolLinks(input.identifier, input.linkedToolIds);
+      if (!saved) throw new TRPCError({ code: 'NOT_FOUND' });
     }),
 
   toggleTopicSkill: skillProcedure

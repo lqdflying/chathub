@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => ({
     description: string;
     identifier: string;
     instructions: string;
+    linkedToolIds?: string[];
     name: string;
   }>,
   topic: { metadata: {} as Record<string, unknown> },
@@ -118,7 +119,8 @@ vi.mock('@/store/skill', () => ({
     installedSkills: mocks.skillRecords.filter((record) => record.identifier !== 'missing'),
   }),
   skillSelectors: {
-    selectedSkillIds: () => () => mocks.skillRecords.map((skill) => skill.identifier),
+    selectedSkillIds: () => () =>
+      mocks.skillRecords.filter((item) => !item.linkedToolIds).map((skill) => skill.identifier),
   },
 }));
 
@@ -147,7 +149,10 @@ vi.mock('@/store/tool/selectors', () => ({
 }));
 
 vi.mock('@/store/tool/store', () => ({
-  getToolStoreState: () => ({}),
+  getToolStoreState: () => ({
+    builtinTools: [{ identifier: 'lobe-artifacts' }, { identifier: 'lobe-topic-history' }],
+    installedPlugins: [],
+  }),
 }));
 
 vi.mock('@/store/user/selectors', () => ({
@@ -276,6 +281,33 @@ describe('estimateContextUsageAsync', () => {
     expect(result.effectiveHistoryCount).toBe(2);
     expect(result.includedMessageCount).toBe(4);
     expect(result.contextMessages.map(({ id }) => id)).toEqual(['a2', 'u3', 'a3', 'tool3']);
+  });
+
+  it('counts linked descriptions once without treating them as missing manual selections', async () => {
+    const tools = ['lobe-artifacts', 'lobe-topic-history'];
+    mocks.skillRecords = [
+      {
+        description: 'Review code.',
+        identifier: 'reviewer',
+        instructions: 'private',
+        linkedToolIds: tools,
+        name: 'reviewer',
+      },
+    ];
+    const estimate = (plugins: string[]) =>
+      computeFixedContextOverheadInput({
+        agentConfig: { plugins } as any,
+        chatState: {} as any,
+        isGroupSession: false,
+        sessionId: 's',
+        skipSkills: true,
+      });
+    expect((await estimate([])).skillInstructions).toBe('');
+    const linked = await estimate(tools);
+    expect(linked.skillsUnresolved).toBe(false);
+    expect(linked.skillInstructions.match(/Review code/g)).toHaveLength(1);
+    expect(linked.skillInstructions).not.toContain('private');
+    expect(linked.fixedOverheadTokens).toBe((await estimate(tools.slice(1))).fixedOverheadTokens);
   });
 
   it('includes checked skill metadata and per-user template expansion in chats tokens', async () => {

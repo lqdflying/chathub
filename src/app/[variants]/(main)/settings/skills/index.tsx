@@ -12,6 +12,8 @@ import { skillService } from '@/services/skill';
 import { parseSkillArchive } from '@/services/skill/archive';
 import { useSkillStore } from '@/store/skill';
 
+import LinkTools from './LinkTools';
+
 const useStyles = createStyles(({ css, token }) => ({
   detail: css`
     min-width: 0;
@@ -101,6 +103,7 @@ const SkillsManagement = memo<SkillsManagementProps>(({ mobile = false }) => {
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof skillService.getSkill>>>();
   const [previewError, setPreviewError] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [linkingId, setLinkingId] = useState<string>();
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
   const [sourceModalOpen, setSourceModalOpen] = useState(false);
@@ -358,6 +361,15 @@ const SkillsManagement = memo<SkillsManagementProps>(({ mobile = false }) => {
               {mobile ? null : t('skills.edit')}
             </Button>
             <Button
+              aria-label={t('skills.linkTools')}
+              icon={Link2}
+              onClick={() => setLinkingId(selected.identifier)}
+              size={mobile ? 'middle' : 'small'}
+              title={t('skills.linkTools')}
+            >
+              {mobile ? null : t('skills.linkTools')}
+            </Button>
+            <Button
               aria-label={t('skills.uninstall')}
               danger
               icon={Trash2}
@@ -375,6 +387,11 @@ const SkillsManagement = memo<SkillsManagementProps>(({ mobile = false }) => {
           style={{ flexWrap: 'wrap' }}
         >
           <Tag>{t(`skills.sourceTypes.${selected.sourceType}`)}</Tag>
+          {!!selected.linkedToolIds?.length && (
+            <Tag color="blue">
+              {t('skills.linkedTools', { count: selected.linkedToolIds.length })}
+            </Tag>
+          )}
           {selected.sourceType !== 'chat' && (
             <span>{selected.sourceUrl || selected.sourceRef || t('skills.localSource')}</span>
           )}
@@ -485,6 +502,9 @@ const SkillsManagement = memo<SkillsManagementProps>(({ mobile = false }) => {
         >
           <div style={{ maxHeight: '70dvh', overflow: 'auto' }}>{skillDetail}</div>
         </Modal>
+      )}
+      {selected && linkingId === selected.identifier && (
+        <LinkTools key={linkingId} onClose={() => setLinkingId(undefined)} skill={selected} />
       )}
       <Modal
         centered

@@ -1,6 +1,5 @@
 import type { InstalledSkillItem } from '@lobechat/types';
-import { MAX_ACTIVE_SKILLS } from '@lobechat/types';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 
 import { NewInstalledSkill, agents, topics, userInstalledSkills } from '../schemas';
 import { LobeChatDatabase } from '../type';
@@ -14,7 +13,7 @@ export class SkillModel {
     this.userId = userId;
   }
 
-  create = async (params: Omit<NewInstalledSkill, 'userId'>) => {
+  create = async (params: Omit<NewInstalledSkill, 'linkedToolIds' | 'userId'>) => {
     const [result] = await this.db
       .insert(userInstalledSkills)
       .values({ ...params, userId: this.userId })
@@ -59,13 +58,14 @@ export class SkillModel {
         );
     });
 
-  queryTopicSkills = async (topicId: string) => {
+  queryTopicSkills = async (topicId: string, includeLinked = false) => {
     const [topic] = await this.db
       .select({ metadata: topics.metadata })
       .from(topics)
       .where(and(eq(topics.id, topicId), eq(topics.userId, this.userId)));
-    const ids = topic?.metadata?.skillIds ?? [];
-    return ids.length ? this.query(ids.slice(0, MAX_ACTIVE_SKILLS)) : [];
+    if (!topic) return [];
+    const ids = topic.metadata?.skillIds ?? [];
+    return ids.length || includeLinked ? this.query(ids, includeLinked) : [];
   };
 
   toggleTopicSkill = async (topicId: string, identifier: string, enabled: boolean) =>
@@ -78,19 +78,19 @@ export class SkillModel {
         .for('update');
       if (!topic) return;
       const selected = new Set(topic.metadata?.skillIds);
+      const [installed] = await tx
+        .select({ linkedToolIds: userInstalledSkills.linkedToolIds })
+        .from(userInstalledSkills)
+        .where(
+          and(
+            eq(userInstalledSkills.userId, this.userId),
+            eq(userInstalledSkills.identifier, identifier),
+          ),
+        );
+      if (installed?.linkedToolIds.length) return;
       if (enabled) {
-        const [installed] = await tx
-          .select({ identifier: userInstalledSkills.identifier })
-          .from(userInstalledSkills)
-          .where(
-            and(
-              eq(userInstalledSkills.userId, this.userId),
-              eq(userInstalledSkills.identifier, identifier),
-            ),
-          );
         if (!installed) return;
         selected.add(identifier);
-        if (selected.size > MAX_ACTIVE_SKILLS) return;
       } else selected.delete(identifier);
 
       const skillIds = [...selected];
@@ -101,13 +101,14 @@ export class SkillModel {
       return skillIds;
     });
 
-  query = async (ids?: string[]): Promise<InstalledSkillItem[]> =>
+  query = async (ids?: string[], includeLinked = false): Promise<InstalledSkillItem[]> =>
     this.db
       .select({
         contentHash: userInstalledSkills.contentHash,
         createdAt: userInstalledSkills.createdAt,
         description: userInstalledSkills.description,
         identifier: userInstalledSkills.identifier,
+        linkedToolIds: userInstalledSkills.linkedToolIds,
         name: userInstalledSkills.name,
         sourceRef: userInstalledSkills.sourceRef,
         sourceType: userInstalledSkills.sourceType,
@@ -118,10 +119,45 @@ export class SkillModel {
       .where(
         and(
           eq(userInstalledSkills.userId, this.userId),
-          ids && inArray(userInstalledSkills.identifier, ids),
+          ids &&
+            or(
+              inArray(userInstalledSkills.identifier, ids),
+              includeLinked ? sql`${userInstalledSkills.linkedToolIds} <> '[]'::jsonb` : undefined,
+            ),
         ),
       )
-      .orderBy(desc(userInstalledSkills.createdAt));
+      .orderBy(desc(userInstalledSkills.createdAt), userInstalledSkills.identifier);
+
+  resolveSkills = async (identifiers: string[]) =>
+    this.db
+      .select({
+        contentHash: userInstalledSkills.contentHash,
+        description: userInstalledSkills.description,
+        identifier: userInstalledSkills.identifier,
+        instructions: userInstalledSkills.instructions,
+        name: userInstalledSkills.name,
+      })
+      .from(userInstalledSkills)
+      .where(
+        and(
+          eq(userInstalledSkills.userId, this.userId),
+          inArray(userInstalledSkills.identifier, [...new Set(identifiers)]),
+        ),
+      );
+
+  setSkillToolLinks = async (identifier: string, linkedToolIds: string[]) => {
+    const [updated] = await this.db
+      .update(userInstalledSkills)
+      .set({ linkedToolIds: [...new Set(linkedToolIds)], updatedAt: new Date() })
+      .where(
+        and(
+          eq(userInstalledSkills.userId, this.userId),
+          eq(userInstalledSkills.identifier, identifier),
+        ),
+      )
+      .returning({ identifier: userInstalledSkills.identifier });
+    return updated;
+  };
 
   findById = async (identifier: string) =>
     this.db.query.userInstalledSkills.findFirst({

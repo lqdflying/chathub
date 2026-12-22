@@ -15,6 +15,7 @@ import { scaleLocalTokens } from '@/helpers/tokenCalibration';
 import { createChatToolsEngine } from '@/helpers/toolEngineering';
 import { composeSystemRole } from '@/services/chat/composeSystemRole';
 import { selectedSkillMetadata } from '@/services/skill/context';
+import { enabledSkillToolIds } from '@/services/skill/tools';
 import { agentChatConfigSelectors, agentSelectors } from '@/store/agent/selectors';
 import { getAgentStoreState } from '@/store/agent/store';
 import { aiModelSelectors, getAiInfraStoreState } from '@/store/aiInfra';
@@ -198,8 +199,11 @@ export const computeFixedContextOverheadInput = async ({
     }),
     topic?.metadata?.skillIds,
   )(getSkillStoreState());
-  const available = selectedSkillMetadata(skillIds, getSkillStoreState().installedSkills);
-  const skillsUnresolved = !!skipSkills && available.length !== skillIds.length;
+  const installed = getSkillStoreState().installedSkills;
+  const skillTools = enabledSkillToolIds(agentConfig.plugins || [], getToolStoreState());
+  const available = selectedSkillMetadata(skillIds, installed, skillTools);
+  const known = new Set(installed.map((skill) => skill.identifier));
+  const skillsUnresolved = !!skipSkills && skillIds.some((id) => !known.has(id));
   const skillInstructions = formatSkillInstructionsBlock({ available });
 
   const overheadText = fixedContextOverheadText({
