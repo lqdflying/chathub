@@ -1,17 +1,21 @@
 // @vitest-environment node
 import type { LobeChatDatabase } from '@lobechat/database';
 import { getTestDB } from '@lobechat/database/test-utils';
+import { FileSource } from '@lobechat/types';
 import { eq, inArray } from 'drizzle-orm';
 import { makeWorkerUtils } from 'graphile-worker';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { EmbeddingModel } from '@/database/models/embedding';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import {
   agents,
+  agentsFiles,
+  agentsKnowledgeBases,
   agentsToSessions,
+  asyncTasks,
   chatGroups,
   chatGroupsAgents,
   chunks,
@@ -19,6 +23,8 @@ import {
   fileChunks,
   files,
   globalFiles,
+  knowledgeBaseFiles,
+  knowledgeBases,
   knowledgePageChunks,
   knowledgePages,
   knowledgeRevisions,
@@ -36,10 +42,19 @@ import {
   prepareConversationTool,
   previewKnowledge,
 } from '../conversationTools';
-import { indexPage } from './indexing';
+import { indexPage, reindexPages } from './indexing';
+import * as pageStore from './pages';
 import { emptyTrash, getPage, pageDetail, references, writePage } from './pages';
 import { loadKnowledgeReferences } from './references';
-import { messageScope, retrieveKnowledge, scopeFiles, searchKnowledge } from './search';
+import { messageScope, notebookFileScope, retrieveKnowledge, scopeFiles, searchKnowledge } from './search';
+
+const tasks = vi.hoisted(() => ({ embed: vi.fn(), parse: vi.fn() }));
+vi.mock('@/server/services/chunk', () => ({
+  ChunkService: class {
+    asyncEmbeddingFileChunks = tasks.embed;
+    asyncParseFileToChunks = tasks.parse;
+  },
+}));
 
 const vector = () => [1, ...Array.from({ length: 1023 }, () => 0)];
 vi.mock('@/server/services/rag', () => ({
@@ -373,6 +388,133 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('assistant notebooks in PostgreS
     expect(
       await loadKnowledgeReferences(db, userId, question.id, [{ kind: 'page', id: saved.id }]),
     ).toContain('Unavailable');
+  });
+
+  it('restricts file retrieval to active pages even with old uploads, assignments and collections', async () => {
+    const [task] = await db
+      .insert(asyncTasks)
+      .values({ userId, type: 'chunk', status: 'success' })
+      .returning();
+    const base = {
+      fileType: 'text/plain',
+      name: 'unique-source-name',
+      size: 10,
+      url: 'private/test.txt',
+      userId,
+    };
+    const [shared, legacy] = await db
+      .insert(files)
+      .values([
+        { ...base, chunkTaskId: task.id },
+        { ...base, source: FileSource.KnowledgeBase },
+      ])
+      .returning();
+    const [collection] = await db
+      .insert(knowledgeBases)
+      .values({ userId, name: 'Old' })
+      .returning();
+    await db
+      .insert(knowledgeBaseFiles)
+      .values({ userId, knowledgeBaseId: collection.id, fileId: legacy.id });
+    await db
+      .insert(agentsKnowledgeBases)
+      .values({ userId, knowledgeBaseId: collection.id, agentId });
+    await db.insert(agentsFiles).values({ userId, agentId, fileId: shared.id });
+    const matches = async (books: string[]) =>
+      (await scopeFiles(db, userId, books)).filter((id) => id === shared.id || id === legacy.id);
+    const all = [agentId, second, 'library'];
+    expect(await matches(all)).toEqual([]);
+    const save = (input: Parameters<typeof writePage>[2]) =>
+      db.transaction((tx) => writePage(tx, userId, input));
+    const linked = { ...initial, markdown: attachmentMarkdown(shared) };
+    const a = await save(linked);
+    const b = await save({ ...linked, notebook: 'library' });
+    expect(await matches(all)).toEqual([shared.id]);
+    expect(await matches([second])).toEqual([]);
+    expect(await scopeFiles(db, other, all)).toEqual([]);
+    await save({ ...linked, id: a.id, revision: a.revision, markdown: '' });
+    expect(await matches([agentId])).toEqual([]);
+    expect(await matches(['library'])).toEqual([shared.id]);
+    await save({ ...linked, id: b.id, revision: b.revision, notebook: 'library', deleted: true });
+    expect(await matches(all)).toEqual([]);
+    const reindexable = await db
+      .select({ id: files.id })
+      .from(files)
+      .where(notebookFileScope(db, userId));
+    expect(reindexable.map((f) => f.id)).not.toContain(shared.id);
+    const hits = await searchKnowledge(db, userId, all, base.name);
+    expect(hits.filter((hit) => hit.kind === 'file')).toEqual([]);
+    expect(await db.select().from(files).where(eq(files.id, shared.id))).toHaveLength(1);
+  });
+
+  it('repairs only missing or failed attachment work on an explicit page reindex', async () => {
+    const task = async (type: string, status: string) =>
+      (await db.insert(asyncTasks).values({ userId, type, status }).returning())[0].id;
+    const base = {
+      fileType: 'text/plain',
+      name: 'notebook.txt',
+      size: 10,
+      url: 'test.txt',
+      userId,
+    };
+    const parsed = await task('chunk', 'success');
+    const embedded = await task('embedding', 'success');
+    const attachments = await db
+      .insert(files)
+      .values([
+        base,
+        { ...base, chunkTaskId: await task('chunk', 'error') },
+        { ...base, chunkTaskId: await task('chunk', 'processing') },
+        { ...base, chunkTaskId: parsed, embeddingTaskId: embedded },
+        { ...base, chunkTaskId: parsed, embeddingTaskId: await task('embedding', 'error') },
+        { ...base, chunkTaskId: parsed, embeddingTaskId: await task('embedding', 'pending') },
+        { ...base, chunkTaskId: parsed },
+        { ...base, chunkTaskId: parsed, embeddingTaskId: embedded },
+      ])
+      .returning();
+    const [missing, failed, , healthy, failedVector, , noVector, stale] = attachments;
+    for (const file of attachments.slice(3)) {
+      const [chunk] = await db.insert(chunks).values({ userId, text: 'sample' }).returning();
+      await db.insert(fileChunks).values({ userId, fileId: file.id, chunkId: chunk.id });
+      if (file.id === healthy.id || file.id === stale.id) {
+        await db.insert(embeddings).values({
+          userId,
+          chunkId: chunk.id,
+          embeddings: vector(),
+          model: file.id === healthy.id ? 'kb-test' : 'old',
+        });
+      }
+    }
+    const page = await db.transaction((tx) =>
+      writePage(tx, userId, {
+        ...initial,
+        markdown: attachments.map(attachmentMarkdown).join('\n\n'),
+      }),
+    );
+    onTestFinished(async () => {
+      await db.delete(knowledgePages).where(eq(knowledgePages.id, page.id));
+    });
+    tasks.parse.mockClear();
+    tasks.embed.mockClear();
+    await indexPage(db, page);
+    expect(tasks.parse.mock.calls.map(([id]) => id)).toEqual([missing.id]);
+    expect(tasks.embed).not.toHaveBeenCalled();
+    tasks.parse.mockClear();
+    const enqueued = vi.spyOn(pageStore, 'enqueuePageIndex');
+    onTestFinished(() => {
+      enqueued.mockRestore();
+    });
+    expect(await reindexPages(db, userId, page.id)).toBe(1);
+    const [, , scheduledId, revision, repairAttachments] = enqueued.mock.calls[0];
+    expect(scheduledId).toEqual(page.id);
+    expect(repairAttachments).toBe(true);
+    await indexPage(db, { id: scheduledId, repairAttachments, revision, userId });
+    expect(tasks.parse.mock.calls.map(([id]) => id).sort()).toEqual([missing.id, failed.id].sort());
+    expect(tasks.parse.mock.calls.every((call) => call[2].embedAfterParse === true)).toBe(true);
+    expect(tasks.embed.mock.calls.map(([id]) => id).sort()).toEqual(
+      [failedVector.id, noVector.id, stale.id].sort(),
+    );
+    expect((await getPage(db, userId, page.id)).indexStatus).toBe('ready');
   });
 
   it('reads extracted text from scoped attachment URLs and refuses other files', async () => {

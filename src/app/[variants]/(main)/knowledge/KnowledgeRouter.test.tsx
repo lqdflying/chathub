@@ -89,16 +89,6 @@ vi.mock('./components/RagProviderBanner', () => ({
   default: () => <div data-testid="rag-banner" />,
 }));
 
-vi.mock('./routes/KnowledgeBaseDetail', () => ({
-  default: ({ id, mobile }: { id: string; mobile?: boolean }) => (
-    <div data-id={id} data-mobile={String(mobile)} data-testid="knowledge-detail" />
-  ),
-}));
-
-vi.mock('./routes/KnowledgeBasesList', () => ({
-  default: () => <div data-testid="knowledge-bases-list" />,
-}));
-
 vi.mock('@/features/KnowledgeWorkspace', () => ({
   default: ({ mobile, id, notebookId }: any) => (
     <div
@@ -109,31 +99,12 @@ vi.mock('@/features/KnowledgeWorkspace', () => ({
     />
   ),
 }));
-vi.mock('./routes/KnowledgeHome', () => ({
-  default: ({ mobile }: { mobile?: boolean }) => (
-    <div data-mobile={String(mobile)} data-testid="knowledge-home" />
+vi.mock('@/features/KnowledgeWorkspace/Navigation', () => ({
+  default: ({ onSelect }: { onSelect: () => void }) => (
+    <button data-testid="notebook-tree" onClick={onSelect}>
+      Choose page
+    </button>
   ),
-}));
-
-vi.mock('./routes/KnowledgeHome/menu/FileMenu', () => ({
-  default: ({ onSelect }: { onSelect?: () => void }) => (
-    <div data-testid="file-menu" data-onselect={onSelect ? '1' : '0'} />
-  ),
-}));
-
-vi.mock('./routes/KnowledgeHome/menu/KnowledgeBase', () => ({
-  default: ({ onNavigate }: { onNavigate?: () => void }) => (
-    <div data-testid="knowledge-base-menu" data-onnavigate={onNavigate ? '1' : '0'} />
-  ),
-}));
-
-vi.mock('@/store/knowledgeBase', () => ({
-  knowledgeBaseSelectors: { getKnowledgeBaseNameById: () => () => 'KB Name' },
-  useKnowledgeBaseStore: () => 'KB Name',
-}));
-
-vi.mock('@/features/FileManager/Header/UploadFileButton', () => ({
-  default: () => <div data-testid="upload-button" />,
 }));
 
 vi.mock('@/components/server/MobileNavLayout', () => ({
@@ -143,10 +114,6 @@ vi.mock('@/components/server/MobileNavLayout', () => ({
       {children}
     </div>
   ),
-}));
-
-vi.mock('./hooks/useFileCategory', () => ({
-  useFileCategory: () => ['all'],
 }));
 
 beforeEach(() => {
@@ -170,16 +137,28 @@ describe('KnowledgeRouter', () => {
     expect(screen.queryByTestId('upload-button')).toBeNull();
   });
 
-  it('opens a notebook page by ID and preserves legacy file links', () => {
+  it('opens a page by ID without dropping a chunk citation', () => {
     layoutState.pathname = '/knowledge/pages/abc';
-    const view = render(<KnowledgeRouter />);
-    expect(screen.getByTestId('notebooks').getAttribute('data-page')).toBe('abc');
-    layoutState.pathname = '/knowledge';
-    layoutState.search = 'file=old';
-    view.unmount();
+    layoutState.search = 'chunk=abc';
     render(<KnowledgeRouter />);
-    expect(screen.getByTestId('knowledge-home')).toBeTruthy();
+    expect(screen.getByTestId('notebooks').getAttribute('data-page')).toBe('abc');
+    expect(routerMocks.replace.current).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['/knowledge/sources', '', false],
+    ['/knowledge/bases/kb-9', '', true],
+    ['/knowledge/bases', '', false],
+    ['/knowledge', 'file=old', true],
+    ['/knowledge', 'category=documents', false],
+    ['/knowledge', 'files=1', true],
+  ] as const)('replaces retired %s?%s with the notebook home', (pathname, search, mobile) => {
+    Object.assign(layoutState, { isMobile: mobile, pathname, search });
+    render(<KnowledgeRouter />);
+    expect(screen.getByTestId('notebooks')).toBeTruthy();
+    expect(routerMocks.replace.current).toHaveBeenCalledWith('/knowledge');
+  });
+
   it('renders a full-width root and the banner above a desktop workspace', () => {
     render(<KnowledgeRouter />);
 
@@ -208,30 +187,7 @@ describe('KnowledgeRouter', () => {
     fireEvent.click(screen.getByTestId('navigation-toggle'));
 
     expect(screen.getByTestId('knowledge-drawer')).toBeTruthy();
-    expect(screen.getByTestId('file-menu').getAttribute('data-onselect')).toBe('1');
-    expect(screen.getByTestId('knowledge-base-menu').getAttribute('data-onnavigate')).toBe('1');
-  });
-
-  it('routes /knowledge/bases/:id to the detail page with the parsed id', () => {
-    layoutState.isMobile = true;
-    layoutState.pathname = '/knowledge/bases/kb-9';
-
-    render(<KnowledgeRouter />);
-
-    const detail = screen.getByTestId('knowledge-detail');
-    expect(detail.getAttribute('data-id')).toBe('kb-9');
-    expect(detail.getAttribute('data-mobile')).toBe('true');
-  });
-
-  it('canonicalizes the desktop-only /knowledge/bases placeholder on mobile and opens the drawer', () => {
-    layoutState.isMobile = true;
-    layoutState.pathname = '/knowledge/bases';
-
-    const { container } = render(<KnowledgeRouter />);
-
-    // The canonicalization effect runs and pushes the URL to /knowledge.
-    expect(routerMocks.replace.current).toHaveBeenCalledWith('/knowledge');
-    // The effect also opens the drawer so the user can pick a base.
-    expect(screen.getByTestId('knowledge-drawer')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('notebook-tree'));
+    expect(screen.queryByTestId('knowledge-drawer')).toBeNull();
   });
 });

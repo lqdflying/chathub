@@ -24,23 +24,20 @@ import MemberCountTag from './MemberCountTag';
 import SearchTags from './SearchTags';
 
 const TitleTags = memo(() => {
-  const [model, provider, hasKnowledge, isLoading] = useAgentStore((s) => [
+  const [model, provider, isLoading] = useAgentStore((s) => [
     agentSelectors.currentAgentModel(s),
     agentSelectors.currentAgentModelProvider(s),
-    agentSelectors.hasKnowledge(s),
     agentSelectors.isAgentConfigLoading(s),
   ]);
 
   const plugins = useAgentStore(agentSelectors.displayableAgentPlugins, isEqual);
-  const legacyKnowledge = useAgentStore(agentSelectors.currentEnabledKnowledge, isEqual);
   const account = useUserStore(authSelectors.currentUserScope);
   const key = useChatStore((s) => selectionKey(account ?? '', s.activeId, s.activeTopicId));
   const selected = useNotebookSelections((s) => s[key]);
-  const enabledKnowledge = selected
-    ? selected.scope.automatic && selected.hasPages
+  const enabledKnowledge =
+    selected?.scope.automatic && selected.hasPages
       ? selected.names.map((n) => ({ ...n, type: KnowledgeType.KnowledgeBase }))
-      : []
-    : legacyKnowledge;
+      : [];
   const enableHistoryCount = useAgentStore(agentChatConfigSelectors.enableHistoryCount);
 
   const showPlugin = useModelSupportToolUse(model, provider);
@@ -66,7 +63,7 @@ const TitleTags = memo(() => {
       </ModelSwitchPanel>
       {isAgentEnableSearch && <SearchTags />}
       {showPlugin && plugins?.length > 0 && <PluginTag plugins={plugins} />}
-      {(selected || hasKnowledge) && <KnowledgeTag data={enabledKnowledge} />}
+      {selected && <KnowledgeTag data={enabledKnowledge} />}
       {enableHistoryCount && <HistoryLimitTags />}
     </Flexbox>
   );

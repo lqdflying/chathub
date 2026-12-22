@@ -10,10 +10,10 @@ semantic search, chat retrieval, and RAG evaluations are unavailable.
 
 The Next.js catch-all route opens the assistant notebook catalogue at
 `/knowledge` and the editor at `/knowledge/pages/:id`. The mobile shell
-provides the same tree in its drawer. `/knowledge/sources`, existing file
-links and `/knowledge/bases/:id` retain the file manager and chunk viewer.
-The desktop tree shares `FileSidePanel` and its saved width with the file
-manager. [DraggablePanel](https://github.com/lobehub/lobe-ui/blob/e02b7b8c85f90f00d7bf07fdc74a1121a07a2f40/src/DraggablePanel/type.ts)
+provides the same tree in its drawer. Old source, file-list and collection
+links resolve to `/knowledge`. Notebook, page and chunk links keep their targets.
+The desktop tree uses `FileSidePanel` and its saved width.
+[DraggablePanel](https://github.com/lobehub/lobe-ui/blob/e02b7b8c85f90f00d7bf07fdc74a1121a07a2f40/src/DraggablePanel/type.ts)
 reports width and visibility separately. The workspace limits the panel to
 half the available width without overwriting the saved width when the
 window shrinks.
@@ -27,12 +27,11 @@ body and queues indexing in the same transaction. Attachments reference
 owned file IDs. The authenticated `/webapi/knowledge/:id` route resolves them
 to S3 bytes. A referenced file cannot be removed while still linked.
 
-The file manager uses the same restriction for single and batch deletion.
+The file API protects attachments during single and batch deletion.
 After a foreign key violation rolls back the transaction, the file router
 looks up the selected files in `knowledge_page_files`, including pages in
 Trash. It checks ownership of both files and pages and returns `blockedBy`
-with file names and page links. The client keeps the selection. No storage
-cleanup runs on this path. Other failures propagate normally.
+with file names and page links. No storage cleanup runs on this path. Other failures propagate normally.
 
 The workspace sends `notebook.emptyTrash` the page IDs and revisions captured
 when the dialog opened. Under the same account lock as `writePage`, the transaction
@@ -132,9 +131,13 @@ While a client-generated topic ID is pending, the Knowledge control uses
 [SWR conditional fetching](https://swr.vercel.app/docs/conditional-fetching)
 to postpone `notebook.selection` until the server has saved the topic.
 Summary updates preserve the saved selection. Both chat producers resolve
-scope from persisted messages and topic ownership. The file set includes
-page attachments and enabled assistant assignments. Selecting the Library
-also includes existing Knowledge uploads and collections.
+scope from persisted messages and topic ownership. The file set comes from
+`notebookFileScope`. It checks file and page ownership and requires an
+attachment on a non-trashed page in the selected notebooks. Shared Library
+uses the same rule. The existence check returns a shared file once.
+A detached file cannot re-enter through its upload source, chunk task, agent
+assignment or legacy collection. The picker, search, tools and both chat
+paths use this rule. Stored files and compatibility tables are preserved.
 
 Graphile Worker coalesces pending `index_knowledge_page` jobs by page ID.
 The worker embeds Markdown chunks with the configured RAG provider and
@@ -176,7 +179,7 @@ the worker classification exercised by `knowledgeAttachments.test.ts`.
 
 ## Content boundary
 
-The source manager lists parseable documents. `isChunkableFile` is the deployment-aware positive
+`isChunkableFile` is the deployment-aware positive
 capability check used by upload, file queries, Knowledge Base association,
 async parse actions, and reindexing. Supported inputs are PDF, DOCX, PPTX,
 EPUB, CSV, Markdown, LaTeX, plain text, and the text/source extensions routed
@@ -206,26 +209,10 @@ This boundary does not delete or relocate other media:
 - generated images remain available through the Image workflow and Artifacts
 - an old unsupported file relation is hidden from Knowledge but the underlying file remains owned by the account
 
-Format capability and Knowledge membership are separate checks. Microsoft
-[MarkItDown](https://github.com/microsoft/markitdown) can convert images,
-including PNG, but that capability only makes a file eligible for Knowledge
-ingestion; it does not make every matching account file a Knowledge document.
-Uploads started from the Knowledge file manager carry
-`knowledgeBaseUpload: true`, and uploads into a named Knowledge Base carry
-`knowledgeBaseId`. The authenticated file router validates chunkability and
-stores `FileSource.KnowledgeBase`; clients cannot assign the raw `source`
-column.
-
-The top-level Knowledge overview sends `knowledgeBaseOnly: true`. Its positive
-membership predicate admits files with `FileSource.KnowledgeBase`, files with
-an owned `knowledge_base_files` association, and legacy files that already have
-an async Knowledge chunk task from before explicit provenance existed. A
-topic-chat attachment has none of those signals, so it remains available to the
-conversation without appearing in Knowledge even when MarkItDown supports its
-format. A named Knowledge Base continues to query its junction rows directly.
-The **Show content in Knowledge Base** control only determines whether
-associated files are included in the combined overview; it does not weaken the
-positive membership requirement.
+Notebook attachments are ordinary owned uploads. A page save derives
+membership from the Markdown attachment links. `notebook.sources` offers
+files from active notebook pages for reuse. Its result is independent of
+the file manager API and the legacy upload source column.
 
 The loader uses 1,000-character chunks with 200-character overlap. Parsed text
 is UTF-8 sanitized, trimmed, and stripped of blank chunks. Re-parsing replaces
@@ -323,8 +310,8 @@ If the current message has history and no cached RAG query, the internal query
 rewrite model first produces the semantic-search query. The optional
 Knowledge Base tool group can also search on demand. Source file parsing
 starts embedding by default. `CHUNKS_AUTO_EMBEDDING=0` disables that handoff
-for file parsing. Provider
-readiness still governs whether usable vectors exist.
+for ordinary file parsing. An explicit page reindex also requests embedding
+after a new parse. Provider readiness still governs whether usable vectors exist.
 
 The retrieval result is rendered into the full
 `<knowledge_base_qa_info>` prompt block and appended to a cloned latest-user
@@ -359,10 +346,16 @@ or included in production retrieval. Each batch locks the file row and verifies
 that its task is still current, so a superseded retry cannot overwrite vectors
 written by a newer task.
 
-Saving a provider identity change reports whether existing chunk embeddings
-need reindexing. The settings UI then offers an explicit bulk reindex of all
-owned, parsed, chunkable documents. Removing an account override can require
-the same reindex when the environment identity differs.
+Page saves queue missing parses. Explicit `notebook.reindex` marks the
+page job with `repairAttachments`. The worker checks the current revision,
+parse and embedding task states, chunk counts and the active embedding
+fingerprint. It retries missing or failed parsing, reuses extracted text
+for incomplete embeddings and skips active tasks or complete indexes.
+Page readiness and attachment readiness are independent.
+
+Provider-wide reindex selects distinct supported files with chunks on
+active pages, then schedules the page jobs. These jobs leave existing
+attachment tasks to the provider-wide pass.
 
 Query embeddings cached on message RAG records are reused only when both the
 rewrite query and active fingerprint match. Otherwise the old cached vector is
@@ -374,7 +367,7 @@ after the provider identity changes.
 Files, Knowledge Bases, junction rows, chunks, embeddings, async tasks, and
 message-query vectors are scoped to the authenticated user in both reads and
 writes. Adding existing files validates ownership and chunkability atomically.
-Knowledge expansion joins through an owned Knowledge Base and owned files.
+Notebook retrieval requires an owned active page and an owned file.
 
 Provider absence is explicit: Knowledge renders a warning banner linking to
 **Settings -> RAG Provider**, direct indexing/search calls fail a precondition,
@@ -446,10 +439,10 @@ credentials, private database identifiers, request/response bodies, or stacks.
 Each record is capped at 16 KiB. Diagnostics do not change retrieval, chunking,
 embedding, or reranking behavior.
 
-## File Preview and ChunkDrawer pagination
+## File preview and attachment chunks
 
 The shared `src/features/ChunkPager` renders Markdown one chunk at a time for
-both the chat File Preview popup and the FileManager ChunkDrawer. It is
+both the chat File Preview popup and the notebook attachment drawer. It is
 container-width responsive rather than viewport responsive: wide panes use
 numbered pages and a quick jumper, medium panes collapse the page range, and
 narrow panes use compact simple pagination. First/last `ActionIcon` jumpers
@@ -484,30 +477,12 @@ Data flow:
   by PDF page; images render natively). Non-PDF text documents with zero
   chunks fall back to `FileViewer`.
 
-The FileManager `ChunkDrawer/ChunkList` also uses
-`chunk.getAllByFileId`, with the same five-minute `staleTime` and a
-refetch-on-parsing-completion transition. It derives the selected chunk's
-provenance header from the pager page. This deliberately trades a potentially
-large text response for direct numbered navigation. Per-chunk metadata is kept
-small by the provenance-only projection; revisit server-side page loading if
-real files make the text payload too large.
-
-Every FileManager filename/card click, in both list and masonry layouts, routes
-directly to the ChunkDrawer regardless of extension. HTML, text, Markdown,
-Office, and other Knowledge files therefore use the same local chunk viewer
-instead of falling through to the fullscreen `FileViewer`. The drawer keeps a
-shared `FileBasicInfo` block above semantic search and chunk content; the same
-renderer also supplies the existing fullscreen detail panel. It shows file
-size, format, created/updated times, chunk count, embedding status, and a
-download action without a new server query.
-
-Files with zero chunks get a local empty state. It offers
-`parseFilesToChunks([fileId])` only when `isChunkableFile(name, fileType)`
-confirms that the current deployment can parse the file, polls during parsing,
-then fetches the completed chunks. Built-in DOCX/PPTX files and sidecar-enabled
-XLS/XLSX files get the action; legacy DOC/ODT/PPT and spreadsheets without a
-configured sidecar get an informative unsupported state without a failing
-action.
+The notebook attachment drawer reads `file.getFileItemById` for its own
+file and polls while the page or attachment is processing. It keys SWR
+entries by account and file, and chunk text by file version. The viewer
+calls `chunk.getAllByFileId` only when chunks exist and parsing has finished.
+It displays the current chunk’s provenance and embedding readiness without
+requiring the legacy file list to be mounted.
 
 ## Source map
 
@@ -539,11 +514,8 @@ action.
 - `packages/database/src/models/file.ts`
 - `packages/database/src/schemas/rag.ts`
 - `src/features/ChunkPager/index.tsx`
-- `src/features/FileManager/ChunkDrawer/ChunkList/index.tsx`
-- `src/features/FileManager/FileList/FileListItem/index.tsx`
-- `src/features/FileManager/FileList/MasonryFileItem/index.tsx`
-- `src/features/FileManager/index.tsx`
-- `src/features/FileManager/Header/index.tsx`
+- `src/features/KnowledgeWorkspace/AttachmentChunks.tsx`
+- `src/features/FileManager/ChunkDrawer/ChunkList/ChunkItem.tsx`
 - `src/features/Portal/FilePreview/Body/index.tsx`
 - `src/libs/langchain/loaders/markdown/tables.ts`
 - `src/server/modules/ContentChunk/index.ts`
@@ -551,5 +523,3 @@ action.
 - `src/app/[variants]/(main)/knowledge/KnowledgeRouter.tsx`
 - `src/app/[variants]/(main)/knowledge/KnowledgeRoutes.tsx`
 - `src/app/[variants]/(main)/knowledge/_layout/Mobile/index.tsx`
-- `src/app/[variants]/(main)/knowledge/hooks/useFileCategory.ts`
-- `src/app/[variants]/(main)/knowledge/shared/useFileQueryParam.ts`

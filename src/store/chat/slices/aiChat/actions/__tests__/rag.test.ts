@@ -515,13 +515,13 @@ describe('chatRAG actions', () => {
       }
     });
 
-    it('should return true if has enabled knowledge', () => {
+    it('ignores legacy agent assignments when no notebook is selected', () => {
       const { result } = renderHook(() => useChatStore());
 
       vi.spyOn(agentSelectors, 'hasEnabledKnowledge').mockReturnValue(true);
       vi.spyOn(chatSelectors, 'currentUserFiles').mockReturnValue([]);
 
-      expect(result.current.internal_shouldUseRAG()).toBe(true);
+      expect(result.current.internal_shouldUseRAG()).toBe(false);
     });
 
     it('should return false if has user files', () => {

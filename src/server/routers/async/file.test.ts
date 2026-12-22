@@ -9,6 +9,7 @@ import { UserModel } from '@/database/models/user';
 import { runWithKnowledgeDebugContext } from '@/libs/logger/knowledgeDebug';
 import { ChunkService } from '@/server/services/chunk';
 import { FileService } from '@/server/services/file';
+import { resolveRagEmbeddingConfig } from '@/server/services/rag';
 import { AsyncTaskErrorType, AsyncTaskStatus } from '@/types/asyncTask';
 
 import { fileRouter } from './file';
@@ -18,8 +19,8 @@ const mocks = vi.hoisted(() => ({
     findById: vi.fn(),
     update: vi.fn(),
   },
-  chunkModel: {},
-  chunkService: {},
+  chunkModel: { replaceFileChunks: vi.fn() },
+  chunkService: { asyncEmbeddingFileChunks: vi.fn(), chunkContent: vi.fn() },
   embeddingModel: {},
   fileModel: {
     delete: vi.fn(),
@@ -80,6 +81,30 @@ describe('async fileRouter', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
+
+  it.each([false, true])(
+    'embeds a new parse only for explicit reindex when automatic embedding is off (%s)',
+    async (embedAfterParse) => {
+      mocks.fileService.getFileByteArray.mockResolvedValue(new Uint8Array([99]));
+      mocks.chunkService.chunkContent.mockResolvedValue({ chunks: [{ text: 'body' }] });
+      vi.mocked(resolveRagEmbeddingConfig).mockResolvedValue({ config: {} } as never);
+      const caller = fileRouter.createCaller({
+        jwtPayload: {},
+        secret: 'test-internal-secret',
+        userId: 'test-user',
+      });
+      const result = await caller.parseFileToChunks({
+        embedAfterParse,
+        fileId: 'file-1',
+        taskId: 'task-1',
+      });
+      expect(result).toMatchObject({ success: true });
+      expect(mocks.chunkModel.replaceFileChunks).toHaveBeenCalledOnce();
+      expect(mocks.chunkService.asyncEmbeddingFileChunks).toHaveBeenCalledTimes(
+        embedAfterParse ? 1 : 0,
+      );
+    },
+  );
 
   it('records a recoverable task error without deleting the file row when storage is missing', async () => {
     mocks.fileService.getFileByteArray.mockRejectedValue(

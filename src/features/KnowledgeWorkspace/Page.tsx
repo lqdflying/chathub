@@ -1,6 +1,7 @@
 'use client';
 
 import type { EditorView } from '@codemirror/view';
+import { getChunkableFileExtensions, isChunkableFile } from '@lobechat/utils';
 import { useSize } from 'ahooks';
 import {
   Alert,
@@ -12,6 +13,7 @@ import {
   Segmented,
   Select,
   Space,
+  Spin,
   Tag,
   Typography,
 } from 'antd';
@@ -20,6 +22,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   type CSSProperties,
   type ReactNode,
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useMemo,
@@ -50,6 +54,8 @@ import { pageDraft } from './drafts';
 import { exportPage, uploadAttachment } from './files';
 import { useStyles } from './style';
 
+const AttachmentChunks = lazy(() => import('./AttachmentChunks'));
+
 export default function Page({
   catalog,
   detail,
@@ -78,6 +84,19 @@ export default function Page({
   const picker = useRef<HTMLInputElement>(null);
   const chooseAttachment = useCallback(() => picker.current?.click(), []);
   const [mode, setMode] = useState('live');
+  const [inspectedId, setInspectedId] = useState<string>();
+  const inspected = files.find((file) => file.id === inspectedId);
+  const pageFiles = useMemo(
+    () =>
+      files.map((file) => ({
+        ...file,
+        viewChunks:
+          !draft.deleted && isChunkableFile(file.name, file.fileType)
+            ? () => setInspectedId(file.id)
+            : undefined,
+      })),
+    [files, draft.deleted],
+  );
   const [liveFiles, setLiveFiles] = useState<string[]>([]);
   const [modal, setModal] = useState('');
   const [busy, setBusy] = useState(false);
@@ -288,7 +307,13 @@ export default function Page({
               type="text"
             />
             <input
-              accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.docx,.pptx,.md,.txt,.csv,.epub"
+              accept={[
+                'image/png',
+                'image/jpeg',
+                'image/webp',
+                'image/gif',
+                ...getChunkableFileExtensions(),
+              ].join(',')}
               hidden
               multiple
               onChange={(e) => {
@@ -347,7 +372,7 @@ export default function Page({
           value={draft.title}
           variant="borderless"
         />
-        <PageFiles.Provider value={files}>
+        <PageFiles.Provider value={pageFiles}>
           {draft.deleted || mode === 'read' ? (
             <MarkdownPreview>{draft.markdown}</MarkdownPreview>
           ) : (
@@ -365,14 +390,28 @@ export default function Page({
               value={draft.markdown}
             />
           )}
-          {files
-            .filter((f) => !f.fileType.startsWith('image/') && !inlineFiles.has(f.id))
+          {pageFiles
+            .filter(
+              (f) => (!f.fileType.startsWith('image/') || f.viewChunks) && !inlineFiles.has(f.id),
+            )
             .map((f) => (
               <div key={f.id}>
                 <Attachment id={f.id} />
               </div>
             ))}
         </PageFiles.Provider>
+        {account && inspected && !draft.deleted && (
+          <Suspense fallback={<Spin />}>
+            <AttachmentChunks
+              account={account}
+              fileId={inspected.id}
+              key={inspected.id}
+              name={inspected.name}
+              onClose={() => setInspectedId(undefined)}
+              pagePending={page.indexStatus === 'pending'}
+            />
+          </Suspense>
+        )}
         {!!backlinks.length && (
           <>
             <Typography.Title level={5}>{t('backlinks')}</Typography.Title>

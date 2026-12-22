@@ -13,8 +13,6 @@ import { chatService } from '@/services/chat';
 import { ragService } from '@/services/rag';
 import { ragProviderService } from '@/services/ragProvider';
 import { captureAccountMutationSnapshot, isAccountMutationCurrent } from '@/store/accountMutation';
-import { useAgentStore } from '@/store/agent';
-import { agentSelectors } from '@/store/agent/selectors';
 import { ChatStore } from '@/store/chat';
 import { chatSelectors } from '@/store/chat/selectors';
 import type { ConversationContext } from '@/store/chat/types';
@@ -82,8 +80,6 @@ export interface ChatRAGAction {
   internal_toggleMessageRAGLoading: (loading: boolean, id: string) => void;
   rewriteQuery: (id: string) => Promise<void>;
 }
-
-const hasEnabledKnowledge = () => agentSelectors.hasEnabledKnowledge(useAgentStore.getState());
 
 const ragRetrievalSeqByMessageId = new Map<string, number>();
 
@@ -354,7 +350,7 @@ export const chatRag: StateCreator<ChatStore, [['zustand/devtools', never]], [],
       return !!speakerIds?.some((id) => entry.speakerNotebooks?.includes(id));
     const scope = saved ?? entry?.scope;
     if (scope) return scope.automatic && scope.notebooks.length > 0 && (!entry || entry.hasPages);
-    return hasEnabledKnowledge();
+    return false;
   },
 
   internal_toggleMessageRAGLoading: (loading, id) => {

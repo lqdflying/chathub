@@ -56,14 +56,11 @@ export function references(markdown: string, origin = process.env.APP_URL) {
 export async function listNotebooks(db: Database, userId: string) {
   const rows = await db.execute<{
     count: number;
-    hasSources: boolean;
     id: string;
     inbox: boolean;
     title: string;
   }>(sql`
     SELECT a.id, coalesce(nullif(a.title,''), s.title, a.id) AS title, coalesce(s.slug = 'inbox',false) AS inbox,
-      (EXISTS(SELECT 1 FROM agents_files WHERE agent_id=a.id AND user_id=${userId} AND enabled)
-       OR EXISTS(SELECT 1 FROM agents_knowledge_bases WHERE agent_id=a.id AND user_id=${userId} AND enabled)) AS "hasSources",
       (SELECT count(*)::int FROM knowledge_pages p WHERE p.user_id=${userId} AND p.agent_id=a.id AND NOT p.deleted) AS count
     FROM agents a LEFT JOIN LATERAL (
       SELECT s.slug,s.title FROM agents_to_sessions x JOIN sessions s ON s.id=x.session_id
@@ -79,7 +76,7 @@ export async function listNotebooks(db: Database, userId: string) {
   );
   return [
     ...rows.rows,
-    { count: library.count, hasSources: true, id: LibraryId, inbox: false, title: 'Library' },
+    { count: library.count, id: LibraryId, inbox: false, title: 'Library' },
   ];
 }
 
@@ -97,6 +94,7 @@ export const enqueuePageIndex = async (
   userId: string,
   id: string,
   revision: number,
+  repairAttachments = false,
 ) => {
   const available = await db.execute(sql`SELECT to_regnamespace('graphile_worker') AS queue`);
   if (!available.rows[0]?.queue) {
@@ -108,7 +106,7 @@ export const enqueuePageIndex = async (
   }
   await db.execute(sql`
     SELECT graphile_worker.add_job('index_knowledge_page',
-        ${JSON.stringify({ id, revision, userId })}::json, run_at := now()+interval '4 seconds',
+        ${JSON.stringify({ id, repairAttachments, revision, userId })}::json, run_at := now()+interval '4 seconds',
         job_key := ${'knowledge:' + id}, job_key_mode := 'replace', max_attempts := 3)
   `);
 };

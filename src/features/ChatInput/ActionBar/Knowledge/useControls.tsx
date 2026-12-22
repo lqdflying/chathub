@@ -60,9 +60,9 @@ export const useControls = ({
     useNotebookSelections.setState({
       [key]: {
         ...(speakerDefault && {
-          speakerNotebooks: choices.filter((n) => n.count > 0 || n.hasSources).map((n) => n.id),
+          speakerNotebooks: choices.filter((n) => n.count > 0).map((n) => n.id),
         }),
-        hasPages: books.some((n) => n.count > 0 || n.hasSources),
+        hasPages: books.some((n) => n.count > 0),
         names: books.map((n) => ({ id: n.id, name: title(n) })),
         scope: value,
       },

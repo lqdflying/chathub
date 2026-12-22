@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { RAG_CHAT_RESULT_LIMIT } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -9,8 +10,6 @@ import { LobeChatDatabase } from '../../type';
 import { ChunkModel } from '../chunk';
 import { getTestDB } from './_util';
 import { codeEmbedding, designThinkingQuery, designThinkingQuery2 } from './fixtures/embedding';
-
-import { uuid } from '@/utils/uuid';
 
 const serverDB: LobeChatDatabase = await getTestDB();
 
@@ -176,22 +175,25 @@ describe('ChunkModel', () => {
   describe('semanticSearch', () => {
     it('should perform semantic search and return results', async () => {
       const fileId = '1';
-      const [chunk1, chunk2] = await serverDB
+      const [chunk1, chunk2, unrelated] = await serverDB
         .insert(chunks)
         .values([
           { text: 'Test Chunk 1', userId },
           { text: 'Test Chunk 2', userId },
+          { text: 'Unrelated code', userId },
         ])
         .returning();
 
       await serverDB.insert(fileChunks).values([
         { fileId, chunkId: chunk1.id, userId },
         { fileId, chunkId: chunk2.id, userId },
+        { fileId, chunkId: unrelated.id, userId },
       ]);
 
       await serverDB.insert(embeddings).values([
-        { chunkId: chunk1.id, embeddings: designThinkingQuery, userId },
-        { chunkId: chunk2.id, embeddings: codeEmbedding, userId },
+        { chunkId: chunk1.id, embeddings: designThinkingQuery2, userId },
+        { chunkId: chunk2.id, embeddings: designThinkingQuery, userId },
+        { chunkId: unrelated.id, embeddings: codeEmbedding, userId },
       ]);
 
       const result = await chunkModel.semanticSearch({
@@ -271,7 +273,7 @@ describe('ChunkModel', () => {
     });
 
     // 补充无文件 ID 的搜索场景
-    it('should perform semantic search without fileIds', async () => {
+    it('searches linked files and excludes orphan chunks without a file filter', async () => {
       const [chunk1, chunk2] = await serverDB
         .insert(chunks)
         .values([
@@ -280,9 +282,10 @@ describe('ChunkModel', () => {
         ])
         .returning();
 
+      await serverDB.insert(fileChunks).values({ fileId: '1', chunkId: chunk1.id, userId });
       await serverDB.insert(embeddings).values([
         { chunkId: chunk1.id, embeddings: designThinkingQuery, userId },
-        { chunkId: chunk2.id, embeddings: codeEmbedding, userId },
+        { chunkId: chunk2.id, embeddings: designThinkingQuery2, userId },
       ]);
 
       const result = await chunkModel.semanticSearch({
@@ -291,8 +294,7 @@ describe('ChunkModel', () => {
         query: 'design thinking',
       });
 
-      expect(result).toBeDefined();
-      expect(result).toHaveLength(2);
+      expect(result.map((item) => item.id)).toEqual([chunk1.id]);
     });
 
     // 测试空结果场景
@@ -444,22 +446,25 @@ describe('ChunkModel', () => {
   describe('semanticSearchForChat', () => {
     it('should perform semantic search for chat and return results', async () => {
       const fileId = '1';
-      const [chunk1, chunk2] = await serverDB
+      const [chunk1, chunk2, unrelated] = await serverDB
         .insert(chunks)
         .values([
           { text: 'Test Chunk 1', userId },
           { text: 'Test Chunk 2', userId },
+          { text: 'Unrelated code', userId },
         ])
         .returning();
 
       await serverDB.insert(fileChunks).values([
         { fileId, chunkId: chunk1.id, userId },
         { fileId, chunkId: chunk2.id, userId },
+        { fileId, chunkId: unrelated.id, userId },
       ]);
 
       await serverDB.insert(embeddings).values([
-        { chunkId: chunk1.id, embeddings: designThinkingQuery, userId },
-        { chunkId: chunk2.id, embeddings: codeEmbedding, userId },
+        { chunkId: chunk1.id, embeddings: designThinkingQuery2, userId },
+        { chunkId: chunk2.id, embeddings: designThinkingQuery, userId },
+        { chunkId: unrelated.id, embeddings: codeEmbedding, userId },
       ]);
 
       const result = await chunkModel.semanticSearchForChat({
@@ -565,7 +570,7 @@ content in Table html is below:
     });
 
     // 测试结果限制
-    it('should limit results to 15 items', async () => {
+    it('limits eligible results to the chat retrieval limit', async () => {
       const fileId = '1';
       // Create 24 chunks
       const chunkResult = await serverDB
@@ -599,7 +604,7 @@ content in Table html is below:
         query: 'test',
       });
 
-      expect(result).toHaveLength(15);
+      expect(result).toHaveLength(RAG_CHAT_RESULT_LIMIT);
     });
   });
 });

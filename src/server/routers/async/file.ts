@@ -234,6 +234,7 @@ export const fileRouter = router({
   parseFileToChunks: fileProcedure
     .input(
       z.object({
+        embedAfterParse: z.boolean().optional(),
         fileId: z.string(),
         service: z.enum(['markitdown']).optional(),
         taskId: z.string(),
@@ -364,9 +365,9 @@ export const fileRouter = router({
             unstructuredChunkCount: unstructuredChunks.length,
           });
 
-          // if enable auto embedding, trigger the embedding task
+          // Explicit notebook reindex includes embedding even when ordinary uploads wait.
           const resolved = await resolveRagEmbeddingConfig(ctx.serverDB, ctx.userId);
-          if (fileEnv.CHUNKS_AUTO_EMBEDDING && resolved.config) {
+          if ((input.embedAfterParse || fileEnv.CHUNKS_AUTO_EMBEDDING) && resolved.config) {
             await chunkService.asyncEmbeddingFileChunks(input.fileId, ctx.jwtPayload);
           }
 

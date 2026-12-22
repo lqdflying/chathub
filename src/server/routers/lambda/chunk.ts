@@ -70,11 +70,9 @@ export const chunkRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const asyncTaskId = await ctx.chunkService.asyncParseFileToChunks(
-        input.id,
-        ctx.jwtPayload,
-        input.skipExist,
-      );
+      const asyncTaskId = await ctx.chunkService.asyncParseFileToChunks(input.id, ctx.jwtPayload, {
+        skipExist: input.skipExist,
+      });
 
       return { id: asyncTaskId, success: true };
     }),
@@ -155,12 +153,9 @@ export const chunkRouter = router({
       }
 
       // 2. create a new asyncTask for chunking
-      const asyncTaskId = await ctx.chunkService.asyncParseFileToChunks(
-        input.id,
-        ctx.jwtPayload,
-        undefined,
-        input.service,
-      );
+      const asyncTaskId = await ctx.chunkService.asyncParseFileToChunks(input.id, ctx.jwtPayload, {
+        service: input.service,
+      });
 
       return { id: asyncTaskId, success: true };
     }),

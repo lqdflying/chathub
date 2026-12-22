@@ -1,9 +1,13 @@
 import type { LobeChatDatabase } from '@lobechat/database';
+import { AsyncTaskStatus, AsyncTaskType } from '@lobechat/types';
 import { isChunkableFile } from '@lobechat/utils';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { getServerDB } from '@/database/core/db-adaptor';
+import { AsyncTaskModel } from '@/database/models/asyncTask';
+import { ChunkModel } from '@/database/models/chunk';
+import { EmbeddingModel } from '@/database/models/embedding';
 import {
   chunks,
   embeddings,
@@ -17,12 +21,93 @@ import { RagEmbeddingService, resolveRagEmbeddingConfig } from '@/server/service
 
 import { enqueuePageIndex } from './pages';
 
-const job = z.object({ id: z.string(), revision: z.number().int(), userId: z.string() });
+const job = z.object({
+  id: z.string(),
+  repairAttachments: z.boolean().optional(),
+  revision: z.number().int(),
+  userId: z.string(),
+});
 
-export async function indexPage(
+const running = (status?: string | null) =>
+  status === AsyncTaskStatus.Pending || status === AsyncTaskStatus.Processing;
+
+async function indexAttachments(
   db: LobeChatDatabase,
-  { id, revision, userId }: z.infer<typeof job>,
+  { id, repairAttachments, revision, userId }: z.infer<typeof job>,
+  fingerprint?: string,
 ) {
+  const rows = await db
+    .select({
+      chunkTaskId: files.chunkTaskId,
+      embeddingTaskId: files.embeddingTaskId,
+      fileType: files.fileType,
+      id: files.id,
+      name: files.name,
+    })
+    .from(knowledgePageFiles)
+    .innerJoin(pages, eq(pages.id, knowledgePageFiles.pageId))
+    .innerJoin(files, eq(files.id, knowledgePageFiles.fileId))
+    .where(
+      and(
+        eq(pages.id, id),
+        eq(pages.userId, userId),
+        eq(pages.revision, revision),
+        eq(pages.deleted, false),
+        eq(files.userId, userId),
+        repairAttachments ? undefined : isNull(files.chunkTaskId),
+      ),
+    );
+  const supported = rows.filter((file) => isChunkableFile(file.name, file.fileType));
+  if (!supported.length) return;
+
+  const ids = supported.map((file) => file.id);
+  const tasks = new AsyncTaskModel(db, userId);
+  const [parses, embeddings, counts, vectors] = await Promise.all([
+    tasks.findByIds(
+      supported.flatMap((f) => f.chunkTaskId ?? []),
+      AsyncTaskType.Chunking,
+    ),
+    tasks.findByIds(
+      supported.flatMap((f) => f.embeddingTaskId ?? []),
+      AsyncTaskType.Embedding,
+    ),
+    new ChunkModel(db, userId).countByFileIds(ids),
+    repairAttachments && fingerprint
+      ? new EmbeddingModel(db, userId).countByFileIds(ids, fingerprint)
+      : [],
+  ]);
+  const status = new Map([...parses, ...embeddings].map((t) => [t.id, t.status]));
+  const chunkCounts = new Map(counts.map((row) => [row.id, row.count]));
+  const embeddedCounts = new Map(vectors.map((row) => [row.id, row.count]));
+  const { ChunkService } = await import('@/server/services/chunk');
+  const service = new ChunkService(db, userId);
+
+  for (const file of supported) {
+    const parse = file.chunkTaskId && status.get(file.chunkTaskId);
+    const embedding = file.embeddingTaskId && status.get(file.embeddingTaskId);
+    if (running(parse) || running(embedding)) continue;
+    const count = chunkCounts.get(file.id);
+    if (!count || parse === AsyncTaskStatus.Error) {
+      await service.asyncParseFileToChunks(
+        file.id,
+        {},
+        {
+          embedAfterParse: repairAttachments,
+          skipExist: !file.chunkTaskId,
+        },
+      );
+    } else if (
+      repairAttachments &&
+      fingerprint &&
+      (embedding !== AsyncTaskStatus.Success || embeddedCounts.get(file.id) !== count)
+    ) {
+      await service.asyncEmbeddingFileChunks(file.id, {});
+    }
+  }
+}
+
+export async function indexPage(db: LobeChatDatabase, input: z.infer<typeof job>) {
+  const { id, revision, userId } = input;
   const current = and(
     eq(pages.userId, userId),
     eq(pages.id, id),
@@ -32,19 +117,8 @@ export async function indexPage(
   const [page] = await db.select().from(pages).where(current);
   if (!page) return;
   try {
-    const unparsed = await db
-      .select({ fileType: files.fileType, id: files.id, name: files.name })
-      .from(knowledgePageFiles)
-      .innerJoin(files, eq(files.id, knowledgePageFiles.fileId))
-      .where(
-        and(eq(knowledgePageFiles.pageId, id), eq(files.userId, userId), isNull(files.chunkTaskId)),
-      );
-    for (const file of unparsed) {
-      if (!isChunkableFile(file.name, file.fileType)) continue;
-      const { ChunkService } = await import('@/server/services/chunk');
-      await new ChunkService(db, userId).asyncParseFileToChunks(file.id, {}, true);
-    }
     const { config, fingerprint } = await resolveRagEmbeddingConfig(db, userId);
+    await indexAttachments(db, input, config ? fingerprint : undefined);
     if (!config || !fingerprint) {
       await db.update(pages).set({ indexStatus: 'unconfigured' }).where(current);
       return;
@@ -102,7 +176,8 @@ export async function reindexPages(db: LobeChatDatabase, userId: string, id?: st
       and(eq(pages.userId, userId), eq(pages.deleted, false), id ? eq(pages.id, id) : undefined),
     )
     .returning({ id: pages.id, revision: pages.revision });
-  for (const row of rows) await enqueuePageIndex(db, userId, row.id, row.revision);
+  // Provider-wide reindex already dispatches each shared file once.
+  for (const row of rows) await enqueuePageIndex(db, userId, row.id, row.revision, !!id);
   return rows.length;
 }
 

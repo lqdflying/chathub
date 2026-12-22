@@ -4,7 +4,7 @@ import {
   RAG_CHAT_MINIMUM_SIMILARITY,
   RAG_CHAT_RESULT_LIMIT,
 } from '@lobechat/types';
-import { and, cosineDistance, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, cosineDistance, desc, eq, exists, inArray, isNotNull, sql } from 'drizzle-orm';
 
 import { serverFeatureFlags } from '@/config/featureFlags';
 import { ChunkModel } from '@/database/models/chunk';
@@ -13,13 +13,15 @@ import {
   chatGroupsAgents,
   chunks,
   embeddings,
+  files,
+  knowledgePageFiles,
   messages,
   knowledgePages as pages,
   knowledgePageChunks as relations,
   topics,
 } from '@/database/schemas';
 import { RagEmbeddingService, resolveRagEmbeddingConfig } from '@/server/services/rag';
-import { type KnowledgeScope, LibraryId, knowledgeScope } from '@/tools/knowledge/model';
+import { type KnowledgeScope, knowledgeScope } from '@/tools/knowledge/model';
 
 import { type Database, missing } from './pages';
 
@@ -92,22 +94,33 @@ export async function messageScope(
   return { automatic: true, notebooks: rows.map((r) => r.id) };
 }
 
+// A file can be shared by several pages. Require a live attachment in the
+// requested notebooks and count the file only once, regardless of upload origin.
+export const notebookFileScope = (db: Database, userId: string, notebooks?: string[]) =>
+  and(
+    eq(files.userId, userId),
+    exists(
+      db
+        .select({ id: knowledgePageFiles.fileId })
+        .from(knowledgePageFiles)
+        .innerJoin(pages, eq(pages.id, knowledgePageFiles.pageId))
+        .where(
+          and(
+            eq(knowledgePageFiles.fileId, files.id),
+            eq(pages.userId, userId),
+            eq(pages.deleted, false),
+            notebooks && inArray(notebookOf, notebooks),
+          ),
+        ),
+    ),
+  );
+
 export async function scopeFiles(db: Database, userId: string, notebooks: string[]) {
   if (!notebooks.length) return [];
-  const ids = JSON.stringify(notebooks);
-  const { rows } = await db.execute<{ id: string }>(sql`
-    WITH selected AS (SELECT jsonb_array_elements_text(${ids}::jsonb) AS id)
-    SELECT f.id FROM files f WHERE f.user_id=${userId} AND (
-      EXISTS (SELECT 1 FROM knowledge_page_files x JOIN knowledge_pages p ON p.id=x.page_id
-        WHERE x.file_id=f.id AND p.user_id=${userId} AND NOT p.deleted AND coalesce(p.agent_id,'library') IN (SELECT id FROM selected))
-      OR EXISTS (SELECT 1 FROM agents_files af WHERE af.file_id=f.id AND af.enabled AND af.user_id=${userId} AND af.agent_id IN (SELECT id FROM selected))
-      OR EXISTS (SELECT 1 FROM knowledge_base_files k JOIN knowledge_bases b ON b.id=k.knowledge_base_id
-        WHERE k.file_id=f.id AND b.user_id=${userId} AND k.user_id=${userId} AND
-        (${notebooks.includes(LibraryId)} OR EXISTS (SELECT 1 FROM agents_knowledge_bases a WHERE a.knowledge_base_id=b.id AND a.enabled AND a.user_id=${userId} AND a.agent_id IN (SELECT id FROM selected))))
-      OR (${notebooks.includes(LibraryId)} AND (f.source='knowledge_base' OR (f.chunk_task_id IS NOT NULL AND f.source IS NULL AND NOT EXISTS
-        (SELECT 1 FROM knowledge_page_files x WHERE x.file_id=f.id))))
-    )
-  `);
+  const rows = await db
+    .select({ id: files.id })
+    .from(files)
+    .where(notebookFileScope(db, userId, notebooks));
   return rows.map((r) => r.id);
 }
 

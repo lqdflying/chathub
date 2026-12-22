@@ -116,8 +116,15 @@ export class ChunkService {
   async asyncParseFileToChunks(
     fileId: string,
     payload: ClientSecretPayload,
-    skipExist?: boolean,
-    service?: 'markitdown',
+    {
+      embedAfterParse,
+      service,
+      skipExist,
+    }: {
+      embedAfterParse?: boolean;
+      service?: 'markitdown';
+      skipExist?: boolean;
+    } = {},
   ) {
     return runWithKnowledgeDebugOperation(
       { operation: 'chunking_task', runtime: 'lambda', transport: 'internal_http' },
@@ -150,7 +157,7 @@ export class ChunkService {
           taskId: asyncTaskId,
         });
         asyncCaller.file
-          .parseFileToChunks({ fileId: fileId, service, taskId: asyncTaskId })
+          .parseFileToChunks({ embedAfterParse, fileId, service, taskId: asyncTaskId })
           .then(() => {
             logKnowledgeDebugSafe('task_dispatch_settled', {
               durationMs: Date.now() - startedAt,

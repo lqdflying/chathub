@@ -8,6 +8,9 @@ import type { Catalog, Detail } from './catalog';
 vi.stubGlobal('React', React);
 vi.mock('./catalog', () => ({ api: {} }));
 vi.mock('./files', () => ({}));
+vi.mock('./AttachmentChunks', () => ({
+  default: ({ fileId }: { fileId: string }) => <div>Inspect {fileId}</div>,
+}));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({}),
   useSearchParams: () => new URLSearchParams(),
@@ -60,6 +63,8 @@ it.each([
   const label = await screen.findByText('View report');
   expect(label.closest('a')?.getAttribute('href')).toBe('/webapi/knowledge/file_1');
   expectOneDownload();
+  fireEvent.click(screen.getByRole('button', { name: 'viewChunks' }));
+  expect(await screen.findByText('Inspect file_1')).toBeTruthy();
   fireEvent.click(screen.getByText('source'));
   expect(await screen.findByText('Report.pdf')).toBeTruthy();
   expectOneDownload();

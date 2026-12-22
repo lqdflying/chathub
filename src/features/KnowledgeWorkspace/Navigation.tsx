@@ -2,7 +2,7 @@
 
 import { Button, Empty, Input, Modal, Spin, Tree, Typography } from 'antd';
 import type { DataNode } from 'antd/es/tree';
-import { BookOpen, FileText, FolderOpen, Import, Plus, Trash2 } from 'lucide-react';
+import { BookOpen, FileText, Import, Plus, Trash2 } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -268,13 +268,6 @@ export default function Navigation({ onSelect }: { onSelect?: () => void }) {
           treeData={tree}
         />
       )}
-      <Button
-        icon={<FolderOpen size={16} />}
-        onClick={() => navigate('/knowledge/sources')}
-        type="text"
-      >
-        {t('sources')}
-      </Button>
     </div>
   );
 }

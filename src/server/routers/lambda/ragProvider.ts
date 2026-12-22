@@ -13,6 +13,7 @@ import { keyVaults, serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { ChunkService } from '@/server/services/chunk';
 import { reindexPages } from '@/server/services/knowledge/indexing';
+import { notebookFileScope } from '@/server/services/knowledge/search';
 import {
   RagEmbeddingService,
   RagKeyVaultsUnreadableError,
@@ -107,7 +108,7 @@ export const ragProviderRouter = router({
         and(eq(fileChunks.fileId, files.id), eq(fileChunks.userId, ctx.userId)),
       )
       .innerJoin(chunks, and(eq(chunks.id, fileChunks.chunkId), eq(chunks.userId, ctx.userId)))
-      .where(eq(files.userId, ctx.userId));
+      .where(notebookFileScope(ctx.serverDB, ctx.userId));
 
     const taskIds = await pMap(
       rows.filter(({ fileType, name }) => isChunkableFile(name, fileType)),

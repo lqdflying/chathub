@@ -2,7 +2,7 @@
 
 import { Markdown } from '@lobehub/ui';
 import { Link, type LinkProps } from '@lobehub/ui/mdx';
-import { CodeXml, Download, FileText } from 'lucide-react';
+import { CodeXml, Download, FileBox, FileText } from 'lucide-react';
 import { type ReactNode, createContext, memo, useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -20,7 +20,8 @@ import { attachmentRoot } from '@/tools/knowledge/model';
 import type { Detail } from './catalog';
 import { notebookBlocks } from './reading';
 
-export const PageFiles = createContext<Detail['files']>([]);
+type PageFile = Detail['files'][number] & { viewChunks?: () => void };
+export const PageFiles = createContext<PageFile[]>([]);
 
 export function Attachment({ id, label }: { id: string; label?: ReactNode }) {
   const { t } = useTranslation('file', { keyPrefix: 'workspace' });
@@ -33,6 +34,17 @@ export function Attachment({ id, label }: { id: string; label?: ReactNode }) {
         <span>{label || file?.name || id}</span>
         {file && <small>{Math.ceil(file.size / 1024)} KB</small>}
       </a>
+      {file?.viewChunks && (
+        <button
+          aria-label={t('viewChunks', { name: file.name })}
+          onClick={file.viewChunks}
+          onMouseDown={(event) => event.preventDefault()}
+          title={t('viewChunks', { name: file.name })}
+          type="button"
+        >
+          <FileBox size={16} />
+        </button>
+      )}
       <a aria-label={t('download')} download={file?.name || true} href={href} title={t('download')}>
         <Download size={16} />
       </a>

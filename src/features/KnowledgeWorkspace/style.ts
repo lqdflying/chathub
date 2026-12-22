@@ -402,7 +402,19 @@ export const useStyles = createStyles(({ css, token }) => ({
         white-space: nowrap;
         color: ${token.colorTextTertiary};
       }
-      > a:last-child {
+      > button {
+        display: inline-flex;
+        align-items: center;
+        align-self: stretch;
+        padding-inline: 12px;
+        border: 0;
+        background: transparent;
+        cursor: pointer;
+        &:hover svg, &:focus-visible svg {
+          color: ${token.colorPrimary};
+        }
+      }
+      > button, > a:last-child {
         flex: none;
         border-inline-start: 1px solid ${token.colorBorderSecondary};
       }
